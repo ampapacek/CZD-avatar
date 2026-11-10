@@ -35,8 +35,10 @@ def clear_collections_cache() -> None:
 class MSearchRetriever:
     """Fetch mSearch documents and normalize passages to avatar chunk records."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
         self.settings = settings
+        # Tests pass a transport that answers in memory; None is the real network.
+        self._transport = transport
 
     def _fetch_collections(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         """All mSearch collections (raw dicts), cached for ``msearch_collections_cache_ttl_seconds``.
@@ -56,7 +58,7 @@ class MSearchRetriever:
             return cached.collections
 
         try:
-            with httpx.Client(timeout=min(self.settings.msearch_timeout, 10.0)) as client:
+            with httpx.Client(timeout=min(self.settings.msearch_timeout, 10.0), transport=self._transport) as client:
                 response = client.get(
                     f"{self.base_url}/msearch/collections",
                     params={"include_public": "false", "reload": "false"},
@@ -148,7 +150,7 @@ class MSearchRetriever:
         return self.settings.msearch_base_url.rstrip("/")
 
     def _search(self, payload: dict[str, Any]) -> dict[str, Any]:
-        with httpx.Client(timeout=self.settings.msearch_timeout) as client:
+        with httpx.Client(timeout=self.settings.msearch_timeout, transport=self._transport) as client:
             response = client.post(
                 f"{self.base_url}/msearch/collections/search",
                 auth=(self.settings.msearch_username, self.settings.msearch_password),

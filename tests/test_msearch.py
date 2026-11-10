@@ -1,12 +1,39 @@
+import json
 import time
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from app.config import Settings, get_settings
 from app.rag import msearch
-from app.rag.msearch import MSearchRetriever, _group_collections_by_prefix, _records_from_response
+from app.rag.msearch import MSearchRetriever, _group_collections_by_prefix
 from app.rag.pipeline import RAGPipeline
 from app.rag.prompts import format_context
+
+
+def _msearch(documents: list[dict], **env: str) -> tuple[MSearchRetriever, list[dict]]:
+    """A retriever whose mSearch answers with `documents`, and the search payloads it sent."""
+
+    payloads: list[dict] = []
+
+    def search(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        payloads.append(payload)
+        return httpx.Response(200, json={"documents": documents[: payload["max_results"]]})
+
+    settings = Settings(
+        MSEARCH_USERNAME="user",
+        MSEARCH_PASSWORD="password",
+        MSEARCH_BASE_URL="https://msearch.example.test",
+        **env,
+    )
+    return MSearchRetriever(settings, transport=httpx.MockTransport(search)), payloads
+
+
+def _retrieve(response: dict, top_k: int = 10, **options) -> list[dict]:
+    retriever, _ = _msearch(response["documents"])
+    return retriever.retrieve("query", top_k, **options)
 
 
 # Shape mirrors a real mSearch hybrid response: when `highlight: true` is sent,
@@ -95,7 +122,7 @@ NAMED_COLLECTION_RESPONSE = {
 
 class MSearchCollectionNameTests(unittest.TestCase):
     def test_collection_name_becomes_title_and_citation_is_carried(self) -> None:
-        records = _records_from_response(NAMED_COLLECTION_RESPONSE, limit=10)
+        records = _retrieve(NAMED_COLLECTION_RESPONSE)
         cited, named, plain = (record["metadata"] for record in records)
 
         self.assertEqual(cited["title"], "Svazek StB Jako Historický Pramen")
@@ -108,7 +135,7 @@ class MSearchCollectionNameTests(unittest.TestCase):
         self.assertIsNone(plain["source_citation"])
 
     def test_msearch_citation_is_kept_out_of_the_prompt(self) -> None:
-        records = _records_from_response(NAMED_COLLECTION_RESPONSE, limit=10)
+        records = _retrieve(NAMED_COLLECTION_RESPONSE)
         context = format_context(records)
 
         self.assertIn("Svazek StB Jako Historický Pramen", context)
@@ -126,7 +153,7 @@ class MSearchCollectionNameTests(unittest.TestCase):
 
 class MSearchTextTests(unittest.TestCase):
     def test_keyword_hit_uses_full_content_not_highlight_tokens(self) -> None:
-        records = _records_from_response(KEYWORD_HIT_RESPONSE, limit=10)
+        records = _retrieve(KEYWORD_HIT_RESPONSE)
 
         self.assertEqual(len(records), 1)
         text = records[0]["text"]
@@ -139,7 +166,7 @@ class MSearchTextTests(unittest.TestCase):
         self.assertGreater(len(text.split()), 20)
 
     def test_url_gets_page_fragment_when_page_number_present(self) -> None:
-        records = _records_from_response(KEYWORD_HIT_RESPONSE, limit=10)
+        records = _retrieve(KEYWORD_HIT_RESPONSE)
 
         self.assertEqual(len(records), 1)
         metadata = records[0]["metadata"]
@@ -168,7 +195,7 @@ class MSearchTextTests(unittest.TestCase):
                 }
             ]
         }
-        records = _records_from_response(response, limit=10)
+        records = _retrieve(response)
 
         self.assertEqual(len(records), 1)
         metadata = records[0]["metadata"]
@@ -198,7 +225,7 @@ class MSearchTextTests(unittest.TestCase):
             ]
         }
 
-        records = _records_from_response(response, limit=10)
+        records = _retrieve(response)
 
         self.assertEqual(
             [record["metadata"]["retrieval_channel"] for record in records],
@@ -228,7 +255,7 @@ class MSearchTextTests(unittest.TestCase):
             ]
         }
 
-        records = _records_from_response(response, limit=10)
+        records = _retrieve(response)
 
         self.assertIsNone(records[0]["metadata"]["retrieval_channel"])
 
@@ -272,7 +299,7 @@ class MSearchTextTests(unittest.TestCase):
             ],
         }
 
-        records = _records_from_response(response, limit=10)
+        records = _retrieve(response)
 
         self.assertEqual([record["chunk_id"] for record in records], ["msearch:useful-1"])
         self.assertEqual(records[0]["citation_id"], "Z1")
@@ -331,76 +358,76 @@ def _tiny_doc(index: int) -> dict:
     }
 
 
-class _FakeMSearchResponse:
-    def __init__(self, data):
-        self.data = data
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self.data
-
-
-class _FakeMSearchClient:
-    payloads = []
-    documents = []
-
-    def __init__(self, *args, **kwargs):
-        return None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        return False
-
-    def post(self, *args, **kwargs):
-        payload = kwargs["json"]
-        self.payloads.append(payload)
-        return _FakeMSearchResponse({"documents": self.documents[: payload["max_results"]]})
-
-
 class MSearchRetrieveTests(unittest.TestCase):
-    def setUp(self) -> None:
-        _FakeMSearchClient.payloads = []
-        _FakeMSearchClient.documents = []
-
-    def _retriever(self) -> MSearchRetriever:
-        settings = Settings(
-            MSEARCH_USERNAME="user",
-            MSEARCH_PASSWORD="password",
-            MSEARCH_BASE_URL="https://msearch.example.test",
-        )
-        return MSearchRetriever(settings)
-
     def test_retrieve_asks_for_top_k_when_first_page_is_usable(self) -> None:
-        retriever = self._retriever()
-        _FakeMSearchClient.documents = [_full_doc(index) for index in range(8)]
-        with patch("app.rag.msearch.httpx.Client", _FakeMSearchClient):
-            records = retriever.retrieve("query", top_k=4)
+        retriever, payloads = _msearch([_full_doc(index) for index in range(8)])
 
-        self.assertEqual([payload["max_results"] for payload in _FakeMSearchClient.payloads], [4])
+        records = retriever.retrieve("query", top_k=4)
+
+        self.assertEqual([payload["max_results"] for payload in payloads], [4])
         self.assertEqual(len(records), 4)
 
     def test_retrieve_expands_once_when_first_page_loses_filtered_fragments(self) -> None:
-        retriever = self._retriever()
-        _FakeMSearchClient.documents = [
-            _tiny_doc(0),
-            _tiny_doc(1),
-            _full_doc(2),
-            _full_doc(3),
-            _full_doc(4),
-            _full_doc(5),
-            _full_doc(6),
-            _full_doc(7),
-        ]
-        with patch("app.rag.msearch.httpx.Client", _FakeMSearchClient):
-            records = retriever.retrieve("query", top_k=4)
+        retriever, payloads = _msearch([_tiny_doc(0), _tiny_doc(1), *(_full_doc(index) for index in range(2, 8))])
 
-        self.assertEqual([payload["max_results"] for payload in _FakeMSearchClient.payloads], [4, 8])
+        records = retriever.retrieve("query", top_k=4)
+
+        self.assertEqual([payload["max_results"] for payload in payloads], [4, 8])
         self.assertEqual(len(records), 4)
         self.assertEqual([record["chunk_id"] for record in records], ["msearch:doc-2", "msearch:doc-3", "msearch:doc-4", "msearch:doc-5"])
+
+    def test_search_request_carries_the_chosen_options(self) -> None:
+        retriever, payloads = _msearch([_full_doc(0)])
+
+        retriever.retrieve(
+            "query", top_k=4, collection_id="chosen", mode="semantic", min_confidence=0.4, rescore_method="cross_encoder"
+        )
+
+        self.assertEqual(
+            payloads[0],
+            {
+                "collections": ["chosen"],
+                "query": "query",
+                "max_results": 4,
+                "mode": "semantic",
+                "include_content": ["full"],
+                "result_format": "flat",
+                "highlight": True,
+                "min_confidence": 0.4,
+                "rescore_method": "cross_encoder",
+            },
+        )
+
+    def test_unset_options_fall_back_to_the_configured_defaults(self) -> None:
+        retriever, payloads = _msearch([_full_doc(0)], MSEARCH_COLLECTION="configured", MSEARCH_MODE="keyword")
+
+        retriever.retrieve("query", top_k=4)
+
+        self.assertEqual(payloads[0]["collections"], ["configured"])
+        self.assertEqual(payloads[0]["mode"], "keyword")
+        # No confidence floor and no rescoring unless asked for.
+        self.assertNotIn("min_confidence", payloads[0])
+        self.assertNotIn("rescore_method", payloads[0])
+
+    def test_thresholds_rank_by_score_and_renumber_the_citations(self) -> None:
+        # mSearch does not promise score order; index 5 has the best score here.
+        documents = [_full_doc(index) for index in (30, 5, 80, 90)]
+
+        ranked = _msearch(documents)[0].retrieve("query", top_k=4)
+        absolute = _msearch(documents)[0].retrieve("query", top_k=4, min_score=0.15)
+        relative = _msearch(documents)[0].retrieve("query", top_k=4, min_relative_score=0.5)
+
+        self.assertEqual([record["chunk_id"] for record in ranked], [f"msearch:doc-{index}" for index in (5, 30, 80, 90)])
+        self.assertEqual([record["citation_id"] for record in ranked], ["Z1", "Z2", "Z3", "Z4"])
+        self.assertEqual([record["chunk_id"] for record in absolute], [f"msearch:doc-{index}" for index in (5, 30, 80)])
+        self.assertEqual([record["chunk_id"] for record in relative], ["msearch:doc-5", "msearch:doc-30"])
+        self.assertEqual([record["citation_id"] for record in relative], ["Z1", "Z2"])
+
+    def test_retrieval_without_credentials_is_refused(self) -> None:
+        retriever = MSearchRetriever(Settings(MSEARCH_USERNAME="", MSEARCH_PASSWORD=""))
+
+        with self.assertRaises(RuntimeError):
+            retriever.retrieve("query", top_k=4)
 
 
 class _RecordingMSearchRetriever:
