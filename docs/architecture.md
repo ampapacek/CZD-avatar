@@ -113,7 +113,8 @@ The Python tests never read `.env`: `tests/conftest.py` gives them a fixed fake 
 - `app/main.py` — routes, model presets, public settings, lifespan shutdown
 - `app/config.py`, `app/models.py`, `app/logging_config.py`
 - `app/accounts.py`, `app/auth.py` — optional user accounts, login gate and daily request limit ([User accounts](accounts.md))
-- `app/rag/` — ingestion, chunking, retrieval, prompting, vector store, pipeline
+- `app/rag/` — prompting, token budget, reranking, LLM providers, pipeline
+- `app/retrieval/` — retrieval behind one interface: `base.py` (the `Retriever` interface, `Snippet`, `RetrievalParams`, the shared score-threshold filter), `registry.py` (retriever types and the retrievers built from them), `msearch.py`, and `local/` (Qdrant + BM25, embeddings, chunking, ingestion). See [Retrieval](retrieval.md#how-retrieval-is-wired).
 - `app/rag/wp_config.py` — loads and validates the instance config (WPs, built-in prompts, collections, questions, provider restriction); the code itself knows no specific WP
 - `instance.example.toml` — documented template for a server's instance config ([Instance config](prompts.md#instance-config))
 - `app/rag/placeholders.py` — placeholder engine + `DEFAULT_PLACEHOLDERS` floor
@@ -137,7 +138,7 @@ The Python tests never read `.env`: `tests/conftest.py` gives them a fixed fake 
 - Test non-trivial changes and report what was and was not verified.
 - When changing a user-visible feature (profiles, sharing, history, conversation, settings), update the Help dialog in `app/static/index.html` (`#helpDialog`).
 - Rebuild `app/static/avatar.bundle.js` after editing modules under `frontend/` and include it with the source changes.
-- Tests must not depend on `.env`, gitignored files, the network, or torch. Keep torch imports lazy in `app/rag/embeddings.py` and `app/rag/reranker.py`; CI installs dependencies from `uv.lock` without sentence-transformers.
+- Tests must not depend on `.env`, gitignored files, the network, or torch. Retrieval in tests goes through the in-memory `FakeRetriever` (`tests/fake_retriever.py`), which `tests/conftest.py` puts in place of the app's retrievers. Keep the heavy imports lazy: Qdrant, BM25 and the embedding model load only when the registry builds the local retriever, torch only inside `app/retrieval/local/embeddings.py` and `app/rag/reranker.py`. `tests/test_retriever_registry.py` fails when importing the app loads any of them. CI installs dependencies from `uv.lock` without sentence-transformers.
 
 ## Sources, history, and conversation state
 

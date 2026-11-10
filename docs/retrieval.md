@@ -1,6 +1,14 @@
 # Retrieval and reranking
 
-The supported setup uses the private mSearch service from MAMA AI. mSearch is also part of WP collection configuration, discovery, AI-Ufal gating, and `/settings`; retrieval backends do not share a general plugin interface.
+The supported setup uses the private mSearch service from MAMA AI. Local retrieval (Qdrant + BM25) remains as reference code.
+
+## How retrieval is wired
+
+Every retriever implements one interface (`Retriever` in `app/retrieval/base.py`): `retrieve(query, collection, limit, options)` returns `Snippet`s, best first, with the citations numbered. A retriever reads the options it knows and falls back to its configured default for the rest, so the pipeline does not know which options belong to which retriever. A retriever may also list the collections it can search (`list_collections`); mSearch does, and `/settings` groups that list by the WPs' `collection_prefix`.
+
+`app/retrieval/registry.py` holds the retriever types and builds each retriever on first use. There are two, `msearch` and `local`, named by the request's `retrieval_backend`; the endpoints turn the request's retrieval fields into one `RetrievalParams` and the pipeline asks the registry for the retriever. Whatever a type needs is imported when it is built, so a server that only uses mSearch never loads Qdrant, BM25 or the embedding model.
+
+To add a retriever type, implement the interface, add it to `RETRIEVER_TYPES` and allow its name in `RetrievalBackend` (`app/models.py`). The retrievers' settings come from `.env`.
 
 ## Retrieval Controls
 
