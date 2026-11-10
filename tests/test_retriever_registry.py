@@ -127,6 +127,11 @@ class RequestToRetrieverTests(unittest.TestCase):
         (call,) = retriever.calls
         return call, response.json()
 
+    def test_settings_offer_the_registered_retrievers(self) -> None:
+        payload = TestClient(main.app).get("/settings").json()
+
+        self.assertEqual(payload["retrieval_backends"], main.pipeline.retrievers.ids())
+
     def test_every_retrieval_field_is_passed_on(self) -> None:
         call, payload = self.retrieve(
             {

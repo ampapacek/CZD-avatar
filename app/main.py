@@ -715,7 +715,7 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
         **_llm_settings_payload(),
         "collection": settings.qdrant_collection,
         "retrieval_backend": settings.retrieval_backend,
-        "retrieval_backends": ["msearch", "local"],
+        "retrieval_backends": pipeline.retrievers.ids(),
         "retrieval_defaults": {
             "dense_weight": 0.7,
             "bm25_weight": 0.3,
