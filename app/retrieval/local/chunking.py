@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.rag.documents import Document
+from app.retrieval.local.documents import Document
 
 
 @dataclass(slots=True)

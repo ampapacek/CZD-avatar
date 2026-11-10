@@ -8,7 +8,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
-from app.rag.chunking import Chunk
+from app.retrieval.local.chunking import Chunk
 
 
 class QdrantVectorStore:

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.rag.chunking import Chunk
+from app.retrieval.local.chunking import Chunk
 
 
 def save_chunk_catalog(path: Path, chunks: list[Chunk]) -> None:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.config import Settings
 from app.rag.pipeline import RAGPipeline
-from app.rag.retrieval import HybridRetriever
+from app.retrieval.local.hybrid import HybridRetriever
 
 CATALOG = [
     {"chunk_id": "a", "text": "Husité a táborité", "metadata": {"title": "Husité"}},

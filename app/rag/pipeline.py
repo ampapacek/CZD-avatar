@@ -12,11 +12,11 @@ from app.config import Settings
 from app.analytics import bind_context, current_context
 from app.models import ChatResponse, RetrievedChunk, Source
 from app.rag.answer_cleanup import strip_model_source_list
-from app.rag.catalog import save_chunk_catalog
-from app.rag.chunking import chunk_documents
-from app.rag.documents import load_documents
+from app.retrieval.local.catalog import save_chunk_catalog
+from app.retrieval.local.chunking import chunk_documents
+from app.retrieval.local.documents import load_documents
 from app.rag.links import rewrite_chunk_links
-from app.rag.embeddings import SentenceTransformerEmbeddings
+from app.retrieval.local.embeddings import SentenceTransformerEmbeddings
 from app.rag.llm import OpenAICompatibleLLM
 from app.rag.llm_providers import (
     available_llm_providers,
@@ -27,7 +27,7 @@ from app.rag.llm_providers import (
 )
 from app.retrieval.msearch import MSearchRetriever
 from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
-from app.rag.retrieval import HybridRetriever
+from app.retrieval.local.hybrid import HybridRetriever
 from app.rag.token_budget import (
     PromptBudgetConfig,
     conversation_history_tokens,
@@ -35,7 +35,7 @@ from app.rag.token_budget import (
     prepare_prompt_budget,
     truncate_text_to_token_limit,
 )
-from app.rag.vector_store import QdrantVectorStore
+from app.retrieval.local.vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 

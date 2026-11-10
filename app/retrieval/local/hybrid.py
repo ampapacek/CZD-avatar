@@ -7,9 +7,9 @@ from typing import Any
 
 from rank_bm25 import BM25Okapi
 
-from app.rag.catalog import load_chunk_catalog
-from app.rag.embeddings import EmbeddingProvider
-from app.rag.vector_store import QdrantVectorStore
+from app.retrieval.local.catalog import load_chunk_catalog
+from app.retrieval.local.embeddings import EmbeddingProvider
+from app.retrieval.local.vector_store import QdrantVectorStore
 from app.retrieval.base import filter_by_thresholds
 
 
