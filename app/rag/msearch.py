@@ -9,6 +9,7 @@ import httpx
 
 from app.config import Settings
 from app.rag.wp_config import restricted_collection_prefixes, wp_collection_prefixes
+from app.retrieval.base import filter_by_thresholds
 
 
 # mSearch publishes new collection versions rarely, so the full collection list
@@ -132,7 +133,7 @@ class MSearchRetriever:
             payload["min_confidence"] = resolved_min_confidence
         # cross_encoder/llm rescoring reorders the list server-side and rescales the
         # scores; "none" (or omitting it) keeps mSearch's default ordering. The
-        # rescaled scores are what _filter_by_thresholds below then sees, so
+        # rescaled scores are what filter_by_thresholds below then sees, so
         # min_score/min_relative_score apply to the rescored values.
         if rescore_method and rescore_method != "none":
             payload["rescore_method"] = rescore_method
@@ -143,7 +144,7 @@ class MSearchRetriever:
             expanded_payload = {**payload, "max_results": top_k * 2}
             data = self._search(expanded_payload)
             records = _records_from_response(data, top_k * 2)
-        return _filter_by_thresholds(records, min_score, min_relative_score)[:top_k]
+        return filter_by_thresholds(records, min_score, min_relative_score)[:top_k]
 
     @property
     def base_url(self) -> str:
@@ -330,22 +331,3 @@ def _url_with_page(url: str, page_number: int | None) -> str:
         return url
     return f"{url}#page={page_number}"
 
-
-def _filter_by_thresholds(
-    records: list[dict[str, Any]],
-    min_score: float | None,
-    min_relative_score: float | None,
-) -> list[dict[str, Any]]:
-    if not records:
-        return []
-    ranked = sorted(records, key=lambda item: float(item.get("score") or 0.0), reverse=True)
-    best_score = float(ranked[0].get("score") or 0.0)
-    filtered = ranked
-    if min_score is not None:
-        filtered = [record for record in filtered if float(record.get("score") or 0.0) >= min_score]
-    if min_relative_score is not None and best_score > 0:
-        threshold = best_score * min_relative_score
-        filtered = [record for record in filtered if float(record.get("score") or 0.0) >= threshold]
-    for index, record in enumerate(filtered, start=1):
-        record["citation_id"] = f"Z{index}"
-    return filtered

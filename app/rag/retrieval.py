@@ -10,6 +10,7 @@ from rank_bm25 import BM25Okapi
 from app.rag.catalog import load_chunk_catalog
 from app.rag.embeddings import EmbeddingProvider
 from app.rag.vector_store import QdrantVectorStore
+from app.retrieval.base import filter_by_thresholds
 
 
 TOKEN_RE = re.compile(r"[\wÁ-ž]+", flags=re.UNICODE)
@@ -62,11 +63,7 @@ class HybridRetriever:
                 item["bm25_score"] = record["score"]
                 merged[item["chunk_id"]] = item
 
-        ranked = sorted(merged.values(), key=lambda item: item["score"], reverse=True)
-        ranked = _filter_by_thresholds(ranked, min_score, min_relative_score)
-        for index, item in enumerate(ranked[:top_k], start=1):
-            item["citation_id"] = f"Z{index}"
-        return ranked[:top_k]
+        return filter_by_thresholds(list(merged.values()), min_score, min_relative_score)[:top_k]
 
     def _bm25_search(self, question: str, limit: int) -> list[dict[str, Any]]:
         catalog = self._load_catalog()
@@ -130,19 +127,3 @@ def _normalize_weights(dense_weight: float, bm25_weight: float) -> tuple[float, 
         return 0.7, 0.3
     return dense_weight / total, bm25_weight / total
 
-
-def _filter_by_thresholds(
-    records: list[dict[str, Any]],
-    min_score: float | None,
-    min_relative_score: float | None,
-) -> list[dict[str, Any]]:
-    if not records:
-        return []
-    best_score = float(records[0].get("score") or 0.0)
-    filtered = records
-    if min_score is not None:
-        filtered = [record for record in filtered if float(record.get("score") or 0.0) >= min_score]
-    if min_relative_score is not None and best_score > 0:
-        threshold = best_score * min_relative_score
-        filtered = [record for record in filtered if float(record.get("score") or 0.0) >= threshold]
-    return filtered
