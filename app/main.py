@@ -86,7 +86,7 @@ from app.models import (
     UnlockResponse,
 )
 from app.rag.answer_cleanup import strip_model_source_list
-from app.rag.msearch import clear_collections_cache
+from app.retrieval.msearch import clear_collections_cache
 from app.rag.model_metadata import (
     ReasoningSupport,
     load_model_metadata,

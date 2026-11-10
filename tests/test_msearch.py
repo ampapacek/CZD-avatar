@@ -6,8 +6,8 @@ from unittest.mock import patch
 import httpx
 
 from app.config import Settings, get_settings
-from app.rag import msearch
-from app.rag.msearch import MSearchRetriever, _group_collections_by_prefix
+from app.retrieval import msearch
+from app.retrieval.msearch import MSearchRetriever, _group_collections_by_prefix
 from app.rag.pipeline import RAGPipeline
 from app.rag.prompts import format_context
 

@@ -25,7 +25,7 @@ from app.rag.llm_providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.rag.msearch import MSearchRetriever
+from app.retrieval.msearch import MSearchRetriever
 from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
 from app.rag.retrieval import HybridRetriever
 from app.rag.token_budget import (
