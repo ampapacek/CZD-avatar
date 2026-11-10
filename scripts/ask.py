@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 from app.config import get_settings  # noqa: E402
 from app.logging_config import configure_logging  # noqa: E402
 from app.rag.pipeline import RAGPipeline  # noqa: E402
+from app.retrieval.base import RetrievalParams  # noqa: E402
 from app.rag.placeholders import (  # noqa: E402
     DEFAULT_PLACEHOLDERS,
     load_placeholders,
@@ -90,7 +91,7 @@ def main() -> None:
         selections=selections,
         system_prompt=system_template,
         user_prompt_template=user_template,
-        top_k=args.top_k,
+        retrieval=RetrievalParams(top_k=args.top_k),
         use_sources=not args.no_sources,
     )
     print(response.answer)

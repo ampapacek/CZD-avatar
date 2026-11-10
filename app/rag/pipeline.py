@@ -4,7 +4,7 @@ import copy
 import logging
 import time
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app.config import Settings
@@ -21,7 +21,6 @@ from app.rag.llm_providers import (
     resolve_llm_provider,
 )
 from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
-from app.retrieval.registry import Retrievers
 from app.rag.token_budget import (
     PromptBudgetConfig,
     conversation_history_tokens,
@@ -29,6 +28,8 @@ from app.rag.token_budget import (
     prepare_prompt_budget,
     truncate_text_to_token_limit,
 )
+from app.retrieval.base import RetrievalParams
+from app.retrieval.registry import Retrievers
 
 logger = logging.getLogger(__name__)
 
@@ -119,62 +120,10 @@ class RAGPipeline:
             )
         return self._llm
 
-    def retrieve(
-        self,
-        question: str,
-        top_k: int | None = None,
-        dense_weight: float = 0.7,
-        bm25_weight: float = 0.3,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
-        retrieval_backend: str | None = None,
-        llm_provider: str | None = None,
-        msearch_collection: str | None = None,
-        msearch_mode: str | None = None,
-        msearch_min_confidence: float | None = None,
-        msearch_rescore: bool | None = None,
-        rerank_enabled: bool | None = None,
-        rerank_weight: float | None = None,
-        rerank_candidates: int | None = None,
-        timings: dict[str, float | None] | None = None,
-    ) -> list[dict[str, Any]]:
-        chunks, _ = self.retrieve_with_baseline(
-            question,
-            top_k,
-            dense_weight=dense_weight,
-            bm25_weight=bm25_weight,
-            min_score=min_score,
-            min_relative_score=min_relative_score,
-            retrieval_backend=retrieval_backend,
-            llm_provider=llm_provider,
-            msearch_collection=msearch_collection,
-            msearch_mode=msearch_mode,
-            msearch_min_confidence=msearch_min_confidence,
-            msearch_rescore=msearch_rescore,
-            rerank_enabled=rerank_enabled,
-            rerank_weight=rerank_weight,
-            rerank_candidates=rerank_candidates,
-            timings=timings,
-        )
-        return chunks
-
     def retrieve_with_baseline(
         self,
         question: str,
-        top_k: int | None = None,
-        dense_weight: float = 0.7,
-        bm25_weight: float = 0.3,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
-        retrieval_backend: str | None = None,
-        llm_provider: str | None = None,
-        msearch_collection: str | None = None,
-        msearch_mode: str | None = None,
-        msearch_min_confidence: float | None = None,
-        msearch_rescore: bool | None = None,
-        rerank_enabled: bool | None = None,
-        rerank_weight: float | None = None,
-        rerank_candidates: int | None = None,
+        params: RetrievalParams,
         timings: dict[str, float | None] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Retrieve chunks and, when reranking is active, the pre-rerank ordering.
@@ -182,28 +131,12 @@ class RAGPipeline:
         The second list is the top_k the user would have seen without the local
         cross-encoder (a snapshot taken before blending), so the UI can show the
         two orderings side by side. It is empty when local reranking is inactive.
-        Note that when ``msearch_rescore`` is on, the candidate pool is already
+        Note that when mSearch rescoring is on, the candidate pool is already
         cross-encoder-reordered by mSearch, so the baseline reflects that order and
         the local rerank only shows what it adds on top.
         """
         retrieval_started = time.perf_counter()
-        candidates = self.retrieve_candidates(
-            question,
-            top_k,
-            dense_weight=dense_weight,
-            bm25_weight=bm25_weight,
-            min_score=min_score,
-            min_relative_score=min_relative_score,
-            retrieval_backend=retrieval_backend,
-            llm_provider=llm_provider,
-            msearch_collection=msearch_collection,
-            msearch_mode=msearch_mode,
-            msearch_min_confidence=msearch_min_confidence,
-            msearch_rescore=msearch_rescore,
-            rerank_enabled=rerank_enabled,
-            rerank_weight=rerank_weight,
-            rerank_candidates=rerank_candidates,
-        )
+        candidates = self.retrieve_candidates(question, params)
         retrieval_seconds = time.perf_counter() - retrieval_started
         rerank_started = time.perf_counter()
         reranked = self.apply_rerank(question, candidates)
@@ -212,68 +145,42 @@ class RAGPipeline:
             timings.update(retrieval_seconds=retrieval_seconds, rerank_seconds=rerank_seconds)
         return reranked, candidates.baseline
 
-    def retrieve_candidates(
-        self,
-        question: str,
-        top_k: int | None = None,
-        dense_weight: float = 0.7,
-        bm25_weight: float = 0.3,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
-        retrieval_backend: str | None = None,
-        llm_provider: str | None = None,
-        msearch_collection: str | None = None,
-        msearch_mode: str | None = None,
-        msearch_min_confidence: float | None = None,
-        msearch_rescore: bool | None = None,
-        rerank_enabled: bool | None = None,
-        rerank_weight: float | None = None,
-        rerank_candidates: int | None = None,
-    ) -> RetrievalCandidates:
+    def retrieve_candidates(self, question: str, params: RetrievalParams) -> RetrievalCandidates:
         """Run only the first stage and snapshot the pre-rerank top_k.
 
         Reranking is deferred to :meth:`apply_rerank` so callers (e.g. the
         streaming endpoint) can surface the baseline before the cross-encoder runs.
         """
-        resolved_top_k = self.settings.top_k if top_k is None else top_k
-        if resolved_top_k <= 0:
-            logger.info(
-                "Retrieved 0 chunks for top_k=%s; retrieval disabled",
-                resolved_top_k,
-            )
+        top_k = self.settings.top_k if params.top_k is None else params.top_k
+        if top_k <= 0:
+            logger.info("Retrieved 0 chunks for top_k=%s; retrieval disabled", top_k)
             return RetrievalCandidates()
 
-        resolved_rerank_weight = self.settings.reranker_weight if rerank_weight is None else rerank_weight
+        rerank_weight = self.settings.reranker_weight if params.rerank_weight is None else params.rerank_weight
         rerank_active = (
-            self.settings.reranker_enabled if rerank_enabled is None else rerank_enabled
-        ) and resolved_rerank_weight > 0
-        resolved_candidates = self.settings.reranker_candidates if rerank_candidates is None else rerank_candidates
+            self.settings.reranker_enabled if params.rerank_enabled is None else params.rerank_enabled
+        ) and rerank_weight > 0
+        rerank_candidates = (
+            self.settings.reranker_candidates if params.rerank_candidates is None else params.rerank_candidates
+        )
         # When reranking, pull a larger candidate pool for the cross-encoder to
         # reorder, then truncate back to top_k after blending.
-        candidate_k = max(resolved_top_k, resolved_candidates) if rerank_active else resolved_top_k
+        candidate_k = max(top_k, rerank_candidates) if rerank_active else top_k
 
-        retriever_id = retrieval_backend or self.settings.retrieval_backend
+        retriever_id = params.retriever or self.settings.retrieval_backend
         chunks = self.retrievers.get(retriever_id).retrieve(
             question,
-            collection=msearch_collection,
+            collection=params.collection,
             limit=candidate_k,
-            options={
-                "mode": msearch_mode,
-                "min_confidence": msearch_min_confidence,
-                "rescore": msearch_rescore,
-                "min_score": min_score,
-                "min_relative_score": min_relative_score,
-                "dense_weight": dense_weight,
-                "bm25_weight": bm25_weight,
-            },
+            options=params.options,
         )
         logger.info(
             "Retrieved %s chunks from %s top_k=%s candidates=%s collection=%s",
             len(chunks),
             retriever_id,
-            resolved_top_k,
+            top_k,
             candidate_k,
-            msearch_collection,
+            params.collection,
         )
 
         # Point source links at their public form before anything shows or
@@ -282,13 +189,13 @@ class RAGPipeline:
 
         # Snapshot the pre-rerank top_k before apply_rerank mutates the records
         # in place (it rewrites score/citation_id during blending).
-        baseline = [copy.deepcopy(chunk) for chunk in chunks[:resolved_top_k]] if rerank_active else []
+        baseline = [copy.deepcopy(chunk) for chunk in chunks[:top_k]] if rerank_active else []
         return RetrievalCandidates(
             candidates=chunks,
             baseline=baseline,
             rerank_active=rerank_active,
-            rerank_weight=resolved_rerank_weight,
-            resolved_top_k=resolved_top_k,
+            rerank_weight=rerank_weight,
+            resolved_top_k=top_k,
         )
 
     def apply_rerank(self, question: str, candidates: RetrievalCandidates) -> list[dict[str, Any]]:
@@ -395,11 +302,10 @@ class RAGPipeline:
         user_prompt_template: str | None = None,
         conversation_history: list[dict[str, str]] | None = None,
         conversation_summary: str | None = None,
-        top_k: int | None = None,
+        retrieval: RetrievalParams = RetrievalParams(),
         model: str | None = None,
         llm_api_key: str | None = None,
         llm_base_url: str | None = None,
-        llm_provider: str | None = None,
         context_window_tokens: int | None = None,
         output_token_budget_short: int | None = None,
         output_token_budget_medium: int | None = None,
@@ -407,18 +313,6 @@ class RAGPipeline:
         min_prompt_chunks: int | None = None,
         token_budget_safety_margin: float | None = None,
         conversation_summary_trigger_tokens: int | None = None,
-        dense_weight: float = 0.7,
-        bm25_weight: float = 0.3,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
-        retrieval_backend: str | None = None,
-        msearch_collection: str | None = None,
-        msearch_mode: str | None = None,
-        msearch_min_confidence: float | None = None,
-        msearch_rescore: bool | None = None,
-        rerank_enabled: bool | None = None,
-        rerank_weight: float | None = None,
-        rerank_candidates: int | None = None,
         rewrite_query_for_retrieval: bool = False,
         retrieval_query_override: str | None = None,
         use_retrieval_query_for_answer: bool = False,
@@ -427,7 +321,7 @@ class RAGPipeline:
     ) -> ChatResponse:
         started = time.perf_counter()
         resolved_model = model or self.llm.model
-        use_sources = self.retrieval_enabled(use_sources=use_sources, top_k=top_k)
+        use_sources = self.retrieval_enabled(use_sources=use_sources, top_k=retrieval.top_k)
         budget_config = PromptBudgetConfig.from_settings(
             self.settings,
             context_window_tokens=context_window_tokens,
@@ -508,20 +402,7 @@ class RAGPipeline:
         retrieval_timings: dict[str, float | None] = {}
         retrieved, baseline_retrieved = self.retrieve_with_baseline(
             retrieval_query,
-            top_k if use_sources else 0,
-            dense_weight=dense_weight,
-            bm25_weight=bm25_weight,
-            min_score=min_score,
-            min_relative_score=min_relative_score,
-            retrieval_backend=retrieval_backend,
-            llm_provider=llm_provider,
-            msearch_collection=msearch_collection,
-            msearch_mode=msearch_mode,
-            msearch_min_confidence=msearch_min_confidence,
-            msearch_rescore=msearch_rescore,
-            rerank_enabled=rerank_enabled,
-            rerank_weight=rerank_weight,
-            rerank_candidates=rerank_candidates,
+            retrieval if use_sources else replace(retrieval, top_k=0),
             timings=retrieval_timings,
         )
         retrieval_seconds = retrieval_timings.get("retrieval_seconds") or 0.0

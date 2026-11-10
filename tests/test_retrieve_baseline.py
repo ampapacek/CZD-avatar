@@ -6,6 +6,7 @@ from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline, RetrievalCandidates
 from app.rag.reranker import blend_and_rank
+from app.retrieval.base import RetrievalParams
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 
@@ -21,6 +22,11 @@ def _candidates():
         }
         for i in range(1, 6)
     ]
+
+
+# Top 3 of the 5 candidates, with and without the cross-encoder.
+RERANKED = RetrievalParams(retriever="local", top_k=3, rerank_enabled=True, rerank_weight=1.0, rerank_candidates=5)
+NOT_RERANKED = RetrievalParams(retriever="local", top_k=3, rerank_enabled=False, rerank_weight=0.0)
 
 
 def _pipeline(reranker) -> RAGPipeline:
@@ -48,9 +54,7 @@ class _StreamingReverseReranker(_ReverseReranker):
 class ApplyRerankIterTests(unittest.TestCase):
     def test_streams_eta_progress_then_result_and_seeds_estimator(self):
         pipeline = _pipeline(_StreamingReverseReranker())
-        candidates = pipeline.retrieve_candidates(
-            "q", top_k=3, retrieval_backend="local", rerank_enabled=True, rerank_weight=1.0, rerank_candidates=5
-        )
+        candidates = pipeline.retrieve_candidates("q", RERANKED)
         events = list(pipeline.apply_rerank_iter("q", candidates))
 
         # First event is the up-front ETA seed (None on this first run).
@@ -66,9 +70,7 @@ class ApplyRerankIterTests(unittest.TestCase):
 
     def test_inactive_rerank_yields_only_result(self):
         pipeline = _pipeline(_StreamingReverseReranker())
-        candidates = pipeline.retrieve_candidates(
-            "q", top_k=3, retrieval_backend="local", rerank_enabled=False, rerank_weight=0.0
-        )
+        candidates = pipeline.retrieve_candidates("q", NOT_RERANKED)
         events = list(pipeline.apply_rerank_iter("q", candidates))
         self.assertEqual([e[0] for e in events], ["result"])
         self.assertEqual([c["chunk_id"] for c in events[0][1]], ["c1", "c2", "c3"])
@@ -78,14 +80,7 @@ class ApplyRerankIterTests(unittest.TestCase):
 class RetrieveWithBaselineTests(unittest.TestCase):
     def test_baseline_is_pre_rerank_topk_untouched_by_blending(self):
         pipeline = _pipeline(_ReverseReranker())
-        reranked, baseline = pipeline.retrieve_with_baseline(
-            "q",
-            top_k=3,
-            retrieval_backend="local",
-            rerank_enabled=True,
-            rerank_weight=1.0,
-            rerank_candidates=5,
-        )
+        reranked, baseline = pipeline.retrieve_with_baseline("q", RERANKED)
         # Baseline is the first 3 candidates by retrieval score, original order.
         self.assertEqual([chunk["chunk_id"] for chunk in baseline], ["c1", "c2", "c3"])
         # The reranker reverses the pool, so the top reranked chunk is the last candidate.
@@ -96,14 +91,7 @@ class RetrieveWithBaselineTests(unittest.TestCase):
 
     def test_two_phase_baseline_available_before_rerank(self):
         pipeline = _pipeline(_ReverseReranker())
-        candidates = pipeline.retrieve_candidates(
-            "q",
-            top_k=3,
-            retrieval_backend="local",
-            rerank_enabled=True,
-            rerank_weight=1.0,
-            rerank_candidates=5,
-        )
+        candidates = pipeline.retrieve_candidates("q", RERANKED)
         # Phase 1 exposes the first-stage top_k before any reranking runs.
         self.assertTrue(candidates.rerank_active)
         self.assertEqual([chunk["chunk_id"] for chunk in candidates.baseline], ["c1", "c2", "c3"])
@@ -114,13 +102,7 @@ class RetrieveWithBaselineTests(unittest.TestCase):
 
     def test_no_baseline_when_reranking_inactive(self):
         pipeline = _pipeline(_ReverseReranker())
-        reranked, baseline = pipeline.retrieve_with_baseline(
-            "q",
-            top_k=3,
-            retrieval_backend="local",
-            rerank_enabled=False,
-            rerank_weight=0.0,
-        )
+        reranked, baseline = pipeline.retrieve_with_baseline("q", NOT_RERANKED)
         self.assertEqual(baseline, [])
         self.assertEqual([chunk["chunk_id"] for chunk in reranked], ["c1", "c2", "c3"])
 

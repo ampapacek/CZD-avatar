@@ -12,6 +12,8 @@ from app.rag.llm import LLMGeneration
 from app.rag.pipeline import RAGPipeline
 from app.rag.prompts import NO_SOURCES_CONTEXT, build_messages
 from app.rag.wp_config import restricted_msearch_collection_ids
+from app.retrieval.base import RetrievalParams
+from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 
 class _FakeLLM:
@@ -41,7 +43,8 @@ class NoSourcesMessagesTests(unittest.TestCase):
 
 class NoSourcesPipelineTests(unittest.TestCase):
     def _pipeline(self) -> tuple[RAGPipeline, _FakeLLM]:
-        pipeline = RAGPipeline(get_settings())
+        self.retriever = FakeRetriever()
+        pipeline = RAGPipeline(get_settings(), retrievers=fake_retrievers(msearch=self.retriever))
         llm = _FakeLLM()
         pipeline._llm = llm
         return pipeline, llm
@@ -60,14 +63,16 @@ class NoSourcesPipelineTests(unittest.TestCase):
         )
 
     def test_no_sources_and_top_k_zero_skip_retrieval_and_the_rewrite_alike(self) -> None:
-        for kwargs in ({"top_k": 10, "use_sources": False}, {"top_k": 0}):
-            with self.subTest(**kwargs):
+        for top_k, use_sources in ((10, False), (0, True)):
+            with self.subTest(top_k=top_k, use_sources=use_sources):
                 pipeline, llm = self._pipeline()
-                pipeline.msearch_retriever.retrieve = lambda *args, **kw: self.fail("must not retrieve")
 
-                response = self._chat_with_history(pipeline, **kwargs)
+                response = self._chat_with_history(
+                    pipeline, retrieval=RetrievalParams(top_k=top_k), use_sources=use_sources
+                )
 
                 # Only the answer call: no query rewrite, no retrieval.
+                self.assertEqual(self.retriever.calls, [])
                 self.assertEqual(len(llm.calls), 1)
                 self.assertEqual(llm.calls[0][0]["role"], "system")
                 self.assertIn(NO_SOURCES_CONTEXT, llm.calls[0][-1]["content"])
@@ -81,7 +86,7 @@ class NoSourcesPipelineTests(unittest.TestCase):
         response = pipeline.chat(
             "Původní dotaz",
             "medium",
-            top_k=10,
+            retrieval=RetrievalParams(top_k=10),
             model="selected-model",
             retrieval_query_override="Translated question",
             use_retrieval_query_for_answer=True,

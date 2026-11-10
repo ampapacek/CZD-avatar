@@ -14,6 +14,7 @@ import threading
 import time
 import httpx
 from collections import Counter
+from dataclasses import replace
 from collections.abc import Iterator
 from html import escape
 from pathlib import Path
@@ -86,6 +87,7 @@ from app.models import (
     UnlockResponse,
 )
 from app.rag.answer_cleanup import strip_model_source_list
+from app.retrieval.base import RetrievalParams
 from app.retrieval.msearch import clear_collections_cache
 from app.rag.model_metadata import (
     ReasoningSupport,
@@ -530,6 +532,26 @@ def _enforce_retrieval_backend_policy(wp_id: str | None, retrieval_backend: str 
             status_code=400,
             detail=f"Local retrieval is {available}. Use mSearch for {resolved_wp_id}.",
         )
+
+
+def _retrieval_params(request: ChatRequest | RetrieveRequest) -> RetrievalParams:
+    return RetrievalParams(
+        retriever=request.retrieval_backend,
+        collection=request.msearch_collection,
+        top_k=request.top_k,
+        options={
+            "mode": request.msearch_mode,
+            "min_confidence": request.msearch_min_confidence,
+            "rescore": request.msearch_rescore,
+            "min_score": request.min_score,
+            "min_relative_score": request.min_relative_score,
+            "dense_weight": request.dense_weight,
+            "bm25_weight": request.bm25_weight,
+        },
+        rerank_enabled=request.rerank_enabled,
+        rerank_weight=request.rerank_weight,
+        rerank_candidates=request.rerank_candidates,
+    )
 
 
 def _retrieval_enabled(request: ChatRequest) -> bool:
@@ -1516,19 +1538,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         retrieval_timings: dict[str, float | None] = {}
         chunks, baseline_chunks = pipeline.retrieve_with_baseline(
             retrieval_query,
-            request.top_k,
-            dense_weight=request.dense_weight,
-            bm25_weight=request.bm25_weight,
-            min_score=request.min_score,
-            min_relative_score=request.min_relative_score,
-            retrieval_backend=request.retrieval_backend,
-            msearch_collection=request.msearch_collection,
-            msearch_mode=request.msearch_mode,
-            msearch_min_confidence=request.msearch_min_confidence,
-            msearch_rescore=request.msearch_rescore,
-            rerank_enabled=request.rerank_enabled,
-            rerank_weight=request.rerank_weight,
-            rerank_candidates=request.rerank_candidates,
+            _retrieval_params(request),
             timings=retrieval_timings,
         )
         retrieval_ms = ms(retrieval_timings.get("retrieval_seconds") or 0.0)
@@ -1573,22 +1583,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             if not retrieval_query:
                 raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
             retrieval_started = time.perf_counter()
-            candidates = pipeline.retrieve_candidates(
-                retrieval_query,
-                request.top_k,
-                dense_weight=request.dense_weight,
-                bm25_weight=request.bm25_weight,
-                min_score=request.min_score,
-                min_relative_score=request.min_relative_score,
-                retrieval_backend=request.retrieval_backend,
-                msearch_collection=request.msearch_collection,
-                msearch_mode=request.msearch_mode,
-                msearch_min_confidence=request.msearch_min_confidence,
-                msearch_rescore=request.msearch_rescore,
-                rerank_enabled=request.rerank_enabled,
-                rerank_weight=request.rerank_weight,
-                rerank_candidates=request.rerank_candidates,
-            )
+            candidates = pipeline.retrieve_candidates(retrieval_query, _retrieval_params(request))
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
             baseline_payload = [_serialize_retrieved_chunk(chunk) for chunk in candidates.baseline]
             if candidates.rerank_active and candidates.baseline:
@@ -1717,11 +1712,10 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             user_prompt_template=request.user_prompt_template,
             conversation_history=request.conversation_history,
             conversation_summary=request.conversation_summary,
-            top_k=request.top_k,
+            retrieval=_retrieval_params(request),
             model=resolved_model,
             llm_api_key=resolved_api_key,
             llm_base_url=resolved_base_url,
-            llm_provider=resolved_provider,
             context_window_tokens=request.context_window_tokens,
             output_token_budget_short=request.output_token_budget_short,
             output_token_budget_medium=request.output_token_budget_medium,
@@ -1729,18 +1723,6 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             min_prompt_chunks=request.min_prompt_chunks,
             token_budget_safety_margin=request.token_budget_safety_margin,
             conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
-            dense_weight=request.dense_weight,
-            bm25_weight=request.bm25_weight,
-            min_score=request.min_score,
-            min_relative_score=request.min_relative_score,
-            retrieval_backend=request.retrieval_backend,
-            msearch_collection=request.msearch_collection,
-            msearch_mode=request.msearch_mode,
-            msearch_min_confidence=request.msearch_min_confidence,
-            msearch_rescore=request.msearch_rescore,
-            rerank_enabled=request.rerank_enabled,
-            rerank_weight=request.rerank_weight,
-            rerank_candidates=request.rerank_candidates,
             rewrite_query_for_retrieval=request.rewrite_query_for_retrieval,
             retrieval_query_override=request.retrieval_query,
                 use_retrieval_query_for_answer=request.use_retrieval_query_for_answer,
@@ -2225,22 +2207,9 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                 else request.question
             )
             retrieval_started = time.perf_counter()
+            retrieval = _retrieval_params(request)
             candidates = pipeline.retrieve_candidates(
-                retrieval_query,
-                request.top_k if use_sources else 0,
-                dense_weight=request.dense_weight,
-                bm25_weight=request.bm25_weight,
-                min_score=request.min_score,
-                min_relative_score=request.min_relative_score,
-                retrieval_backend=request.retrieval_backend,
-                llm_provider=resolved_provider,
-                msearch_collection=request.msearch_collection,
-                msearch_mode=request.msearch_mode,
-                msearch_min_confidence=request.msearch_min_confidence,
-                msearch_rescore=request.msearch_rescore,
-                rerank_enabled=request.rerank_enabled,
-                rerank_weight=request.rerank_weight,
-                rerank_candidates=request.rerank_candidates,
+                retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
             )
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
             baseline_payload = [_serialize_retrieved_chunk(chunk) for chunk in candidates.baseline]

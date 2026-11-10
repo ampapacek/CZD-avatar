@@ -7,6 +7,7 @@ from unittest.mock import patch
 from app.rag import wp_config
 from app.rag.links import public_url, rewrite_chunk_links, rewrite_url
 from app.rag.wp_config import InstanceConfigError, LinkRewrite, parse_instance_config
+from app.retrieval.base import RetrievalParams
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 PRIVATE = "https://storage.test/lib/repo-id/file/v1/"
@@ -108,7 +109,9 @@ class PipelineHookTests(unittest.TestCase):
         previous = wp_config.set_instance_config(instance)
         try:
             with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([chunk]))):
-                candidates = main.pipeline.retrieve_candidates("q", top_k=1, retrieval_backend="msearch", rerank_enabled=False)
+                candidates = main.pipeline.retrieve_candidates(
+                    "q", RetrievalParams(retriever="msearch", top_k=1, rerank_enabled=False)
+                )
         finally:
             wp_config.set_instance_config(previous)
         self.assertEqual(candidates.candidates[0]["metadata"]["url"], PUBLIC + "d.pdf#page=2")

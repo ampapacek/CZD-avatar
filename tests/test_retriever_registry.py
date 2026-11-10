@@ -4,9 +4,14 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
+from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline
+from app.retrieval.base import RetrievalParams
 from app.retrieval.registry import Retrievers, RetrieverType
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
@@ -77,54 +82,106 @@ class PipelineRetrieverChoiceTests(unittest.TestCase):
         self.pipeline = RAGPipeline(get_settings(), retrievers=fake_retrievers(msearch=self.first, local=self.second))
 
     def test_the_named_retriever_gets_the_query_collection_and_options(self) -> None:
+        options = {"mode": "semantic", "rescore": True, "min_score": 0.4}
+
         self.pipeline.retrieve_candidates(
-            "q",
-            top_k=5,
-            retrieval_backend="local",
-            msearch_collection="chosen",
-            msearch_mode="semantic",
-            msearch_rescore=True,
-            min_score=0.4,
-            dense_weight=0.9,
-            bm25_weight=0.1,
+            "q", RetrievalParams(retriever="local", collection="chosen", top_k=5, options=options)
         )
 
         self.assertEqual(self.first.calls, [])
         (call,) = self.second.calls
         self.assertEqual((call["query"], call["collection"], call["limit"]), ("q", "chosen", 5))
-        self.assertEqual(
-            call["options"],
-            {
-                "mode": "semantic",
-                "min_confidence": None,
-                "rescore": True,
-                "min_score": 0.4,
-                "min_relative_score": None,
-                "dense_weight": 0.9,
-                "bm25_weight": 0.1,
-            },
-        )
+        self.assertEqual(call["options"], options)
 
     def test_the_configured_retriever_is_the_default(self) -> None:
-        self.pipeline.retrieve_candidates("q", top_k=5)
+        self.pipeline.retrieve_candidates("q", RetrievalParams(top_k=5))
 
         self.assertEqual(len(self.first.calls), 1)
         self.assertEqual(self.second.calls, [])
 
     def test_reranking_asks_for_the_larger_candidate_pool(self) -> None:
-        self.pipeline.retrieve_candidates("q", top_k=5, rerank_enabled=True, rerank_weight=1.0, rerank_candidates=40)
+        self.pipeline.retrieve_candidates(
+            "q", RetrievalParams(top_k=5, rerank_enabled=True, rerank_weight=1.0, rerank_candidates=40)
+        )
 
         self.assertEqual(self.first.calls[0]["limit"], 40)
 
     def test_top_k_zero_asks_no_retriever(self) -> None:
-        candidates = self.pipeline.retrieve_candidates("q", top_k=0)
+        candidates = self.pipeline.retrieve_candidates("q", RetrievalParams(top_k=0))
 
         self.assertEqual(candidates.candidates, [])
         self.assertEqual(self.first.calls, [])
 
     def test_an_unknown_retriever_is_an_error(self) -> None:
         with self.assertRaises(RuntimeError):
-            self.pipeline.retrieve_candidates("q", top_k=5, retrieval_backend="other")
+            self.pipeline.retrieve_candidates("q", RetrievalParams(retriever="other", top_k=5))
+
+
+class RequestToRetrieverTests(unittest.TestCase):
+    """The flat request fields reach the retriever as collection, limit and options."""
+
+    def retrieve(self, body: dict) -> tuple[dict, dict]:
+        retriever = FakeRetriever(
+            [{"chunk_id": "c1", "text": "text", "metadata": {"title": "Doc"}, "score": 0.9}]
+        )
+        with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=retriever)):
+            response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
+        self.assertEqual(response.status_code, 200, response.text)
+        (call,) = retriever.calls
+        return call, response.json()
+
+    def test_every_retrieval_field_is_passed_on(self) -> None:
+        call, payload = self.retrieve(
+            {
+                "top_k": 4,
+                "retrieval_backend": "msearch",
+                "msearch_collection": "chosen",
+                "msearch_mode": "semantic",
+                "msearch_min_confidence": 0.4,
+                "msearch_rescore": True,
+                "min_score": 0.1,
+                "min_relative_score": 0.2,
+                "dense_weight": 0.6,
+                "bm25_weight": 0.4,
+            }
+        )
+
+        self.assertEqual(
+            call,
+            {
+                "query": "q",
+                "collection": "chosen",
+                "limit": 4,
+                "options": {
+                    "mode": "semantic",
+                    "min_confidence": 0.4,
+                    "rescore": True,
+                    "min_score": 0.1,
+                    "min_relative_score": 0.2,
+                    "dense_weight": 0.6,
+                    "bm25_weight": 0.4,
+                },
+            },
+        )
+        self.assertEqual([chunk["chunk_id"] for chunk in payload["retrieved_chunks"]], ["c1"])
+        self.assertEqual(payload["retrieved_chunks"][0]["citation_id"], "Z1")
+
+    def test_omitted_fields_leave_the_defaults_to_the_retriever(self) -> None:
+        call, _ = self.retrieve({})
+
+        self.assertEqual((call["collection"], call["limit"]), (None, get_settings().top_k))
+        self.assertEqual(
+            call["options"],
+            {
+                "mode": None,
+                "min_confidence": None,
+                "rescore": None,
+                "min_score": None,
+                "min_relative_score": None,
+                "dense_weight": 0.7,
+                "bm25_weight": 0.3,
+            },
+        )
 
 
 if __name__ == "__main__":
