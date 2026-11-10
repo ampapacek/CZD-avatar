@@ -4,6 +4,7 @@ import unittest
 import httpx
 
 from app.config import Settings
+from app.retrieval.base import Snippet
 from app.retrieval.msearch import MSearchRetriever
 from app.rag.prompts import format_context
 
@@ -122,7 +123,7 @@ NAMED_COLLECTION_RESPONSE = {
 class MSearchCollectionNameTests(unittest.TestCase):
     def test_collection_name_becomes_title_and_citation_is_carried(self) -> None:
         records = _retrieve(NAMED_COLLECTION_RESPONSE)
-        cited, named, plain = (record["metadata"] for record in records)
+        cited, named, plain = (record.metadata for record in records)
 
         self.assertEqual(cited["title"], "Svazek StB Jako Historický Pramen")
         self.assertTrue(cited["source_citation"].startswith("Tomek, P. (2005)."))
@@ -142,11 +143,12 @@ class MSearchCollectionNameTests(unittest.TestCase):
         self.assertNotIn("Tomek, P. (2005)", context)
 
     def test_local_citation_still_reaches_the_prompt(self) -> None:
-        chunk = {
-            "citation_id": "Z1",
-            "text": "Text.",
-            "metadata": {"title": "Kniha", "source_citation": "Autor, A. (2020). Kniha."},
-        }
+        chunk = Snippet(
+            id="c1",
+            citation_id="Z1",
+            text="Text.",
+            metadata={"title": "Kniha", "source_citation": "Autor, A. (2020). Kniha."},
+        )
         self.assertIn("Citace zdroje: Autor, A. (2020). Kniha.", format_context([chunk]))
 
 
@@ -155,7 +157,7 @@ class MSearchTextTests(unittest.TestCase):
         records = _retrieve(KEYWORD_HIT_RESPONSE)
 
         self.assertEqual(len(records), 1)
-        text = records[0]["text"]
+        text = records[0].text
 
         # The chunk must be the real passage, not the highlight token salad.
         self.assertIn("Churchill", text)
@@ -168,7 +170,7 @@ class MSearchTextTests(unittest.TestCase):
         records = _retrieve(KEYWORD_HIT_RESPONSE)
 
         self.assertEqual(len(records), 1)
-        metadata = records[0]["metadata"]
+        metadata = records[0].metadata
         self.assertEqual(metadata["page_number"], 108)
         # The page fragment is baked into every URL field so PDF links open at
         # the cited page.
@@ -197,7 +199,7 @@ class MSearchTextTests(unittest.TestCase):
         records = _retrieve(response)
 
         self.assertEqual(len(records), 1)
-        metadata = records[0]["metadata"]
+        metadata = records[0].metadata
         self.assertIsNone(metadata["page_number"])
         self.assertEqual(metadata["url"], "https://storage.ufal.mff.cuni.cz/some-doc.pdf")
 
@@ -227,12 +229,12 @@ class MSearchTextTests(unittest.TestCase):
         records = _retrieve(response)
 
         self.assertEqual(
-            [record["metadata"]["retrieval_channel"] for record in records],
+            [record.metadata["retrieval_channel"] for record in records],
             ["sem", "key", "sem-key"],
         )
         # The channel scores are unchanged: only "sem"/"key" map onto one.
         self.assertEqual(
-            [(record["dense_score"], record["bm25_score"]) for record in records],
+            [(record.dense_score, record.bm25_score) for record in records],
             [(0.53, None), (None, 0.53), (None, None)],
         )
 
@@ -256,7 +258,7 @@ class MSearchTextTests(unittest.TestCase):
 
         records = _retrieve(response)
 
-        self.assertIsNone(records[0]["metadata"]["retrieval_channel"])
+        self.assertIsNone(records[0].metadata["retrieval_channel"])
 
     def test_passage_only_keyword_fragments_are_omitted(self) -> None:
         response = {
@@ -300,8 +302,8 @@ class MSearchTextTests(unittest.TestCase):
 
         records = _retrieve(response)
 
-        self.assertEqual([record["chunk_id"] for record in records], ["msearch:useful-1"])
-        self.assertEqual(records[0]["citation_id"], "Z1")
+        self.assertEqual([record.id for record in records], ["msearch:useful-1"])
+        self.assertEqual(records[0].citation_id, "Z1")
 
 
 def _full_doc(index: int) -> dict:
@@ -343,7 +345,7 @@ class MSearchRetrieveTests(unittest.TestCase):
 
         self.assertEqual([payload["max_results"] for payload in payloads], [4, 8])
         self.assertEqual(len(records), 4)
-        self.assertEqual([record["chunk_id"] for record in records], ["msearch:doc-2", "msearch:doc-3", "msearch:doc-4", "msearch:doc-5"])
+        self.assertEqual([record.id for record in records], ["msearch:doc-2", "msearch:doc-3", "msearch:doc-4", "msearch:doc-5"])
 
     def test_search_request_carries_the_chosen_options(self) -> None:
         retriever, payloads = _msearch([_full_doc(0)])
@@ -405,13 +407,13 @@ class MSearchRetrieveTests(unittest.TestCase):
         relative = retrieve(min_score=0, min_relative_score=0.5)
         configured = retrieve()
 
-        self.assertEqual([record["chunk_id"] for record in ranked], [f"msearch:doc-{index}" for index in (5, 30, 80, 90)])
-        self.assertEqual([record["citation_id"] for record in ranked], ["Z1", "Z2", "Z3", "Z4"])
-        self.assertEqual([record["chunk_id"] for record in absolute], [f"msearch:doc-{index}" for index in (5, 30, 80)])
-        self.assertEqual([record["chunk_id"] for record in relative], ["msearch:doc-5", "msearch:doc-30"])
-        self.assertEqual([record["citation_id"] for record in relative], ["Z1", "Z2"])
+        self.assertEqual([record.id for record in ranked], [f"msearch:doc-{index}" for index in (5, 30, 80, 90)])
+        self.assertEqual([record.citation_id for record in ranked], ["Z1", "Z2", "Z3", "Z4"])
+        self.assertEqual([record.id for record in absolute], [f"msearch:doc-{index}" for index in (5, 30, 80)])
+        self.assertEqual([record.id for record in relative], ["msearch:doc-5", "msearch:doc-30"])
+        self.assertEqual([record.citation_id for record in relative], ["Z1", "Z2"])
         # Without the option, the configured MIN_SCORE applies.
-        self.assertEqual([record["chunk_id"] for record in configured], ["msearch:doc-5", "msearch:doc-30"])
+        self.assertEqual([record.id for record in configured], ["msearch:doc-5", "msearch:doc-30"])
 
     def test_retrieval_without_credentials_is_refused(self) -> None:
         retriever = MSearchRetriever(Settings(MSEARCH_USERNAME="", MSEARCH_PASSWORD=""))

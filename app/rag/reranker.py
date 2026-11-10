@@ -4,7 +4,9 @@ import logging
 import time
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Iterator
+
+from app.retrieval.base import Snippet
 
 logger = logging.getLogger(__name__)
 
@@ -123,19 +125,19 @@ class CrossEncoderReranker:
     def rerank(
         self,
         question: str,
-        records: list[dict[str, Any]],
+        records: list[Snippet],
         weight: float,
         top_k: int,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Snippet]:
         if not records or top_k <= 0:
             return records[:top_k]
-        rerank_scores = self.score_pairs(question, [record.get("text", "") for record in records])
+        rerank_scores = self.score_pairs(question, [record.text for record in records])
         return blend_and_rank(records, rerank_scores, weight, top_k)
 
     def rerank_iter(
         self,
         question: str,
-        records: list[dict[str, Any]],
+        records: list[Snippet],
         weight: float,
         top_k: int,
     ) -> Iterator[tuple]:
@@ -149,7 +151,7 @@ class CrossEncoderReranker:
         if not records or top_k <= 0:
             yield ("result", records[:top_k])
             return
-        pairs = [(question, record.get("text", "") or "") for record in records]
+        pairs = [(question, record.text or "") for record in records]
         total = len(pairs)
         scores: list[float] = []
         started = time.perf_counter()
@@ -162,11 +164,11 @@ class CrossEncoderReranker:
 
 
 def blend_and_rank(
-    records: list[dict[str, Any]],
+    records: list[Snippet],
     rerank_scores: list[float],
     weight: float,
     top_k: int,
-) -> list[dict[str, Any]]:
+) -> list[Snippet]:
     """Blend first-stage and reranker scores, then sort and truncate to top_k.
 
     Both signals are min-max normalized across the candidate set so the blend
@@ -175,15 +177,14 @@ def blend_and_rank(
     if not records:
         return []
     weight = min(max(weight, 0.0), 1.0)
-    retrieval_norm = _minmax([float(record.get("score") or 0.0) for record in records])
+    retrieval_norm = _minmax([record.score for record in records])
     rerank_norm = _minmax([float(score) for score in rerank_scores])
     for record, raw, retrieval_n, rerank_n in zip(records, rerank_scores, retrieval_norm, rerank_norm, strict=True):
-        record["retrieval_score"] = record.get("score")
-        record["rerank_score"] = float(raw)
-        record["score"] = (1.0 - weight) * retrieval_n + weight * rerank_n
-    ranked = sorted(records, key=lambda record: float(record.get("score") or 0.0), reverse=True)[:top_k]
+        record.rerank_score = float(raw)
+        record.score = (1.0 - weight) * retrieval_n + weight * rerank_n
+    ranked = sorted(records, key=lambda record: record.score, reverse=True)[:top_k]
     for index, record in enumerate(ranked, start=1):
-        record["citation_id"] = f"Z{index}"
+        record.citation_id = f"Z{index}"
     return ranked
 
 

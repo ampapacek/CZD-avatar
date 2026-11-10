@@ -7,7 +7,7 @@ from unittest.mock import patch
 from app.rag import wp_config
 from app.rag.links import public_url, rewrite_chunk_links, rewrite_url
 from app.rag.wp_config import InstanceConfigError, LinkRewrite, parse_instance_config
-from app.retrieval.base import RetrievalParams
+from app.retrieval.base import RetrievalParams, Snippet
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 PRIVATE = "https://storage.test/lib/repo-id/file/v1/"
@@ -52,16 +52,21 @@ class RewriteUrlTests(unittest.TestCase):
         self.assertEqual(rewrite_url(PRIVATE + "d.pdf", [RULE, second]), PUBLIC + "d.pdf")
 
     def test_chunk_metadata_urls_are_rewritten_in_place(self) -> None:
-        chunks = [
-            {"metadata": {"url": PRIVATE + "d.pdf#page=3", "document_url": PRIVATE + "d.pdf", "source_url": None}},
-            {"metadata": {"url": "https://wiki.test/x"}},
-            {"text": "no metadata"},
+        snippets = [
+            Snippet(
+                id="a",
+                text="t",
+                metadata={"url": PRIVATE + "d.pdf#page=3", "document_url": PRIVATE + "d.pdf", "source_url": None},
+            ),
+            Snippet(id="b", text="t", metadata={"url": "https://wiki.test/x"}),
+            Snippet(id="c", text="no metadata"),
         ]
-        rewrite_chunk_links(chunks, [RULE])
-        self.assertEqual(chunks[0]["metadata"]["url"], PUBLIC + "d.pdf#page=3")
-        self.assertEqual(chunks[0]["metadata"]["document_url"], PUBLIC + "d.pdf")
-        self.assertIsNone(chunks[0]["metadata"]["source_url"])
-        self.assertEqual(chunks[1]["metadata"]["url"], "https://wiki.test/x")
+        rewrite_chunk_links(snippets, [RULE])
+        self.assertEqual(snippets[0].metadata["url"], PUBLIC + "d.pdf#page=3")
+        self.assertEqual(snippets[0].metadata["document_url"], PUBLIC + "d.pdf")
+        self.assertIsNone(snippets[0].metadata["source_url"])
+        self.assertEqual(snippets[1].metadata["url"], "https://wiki.test/x")
+        self.assertEqual(snippets[2].metadata, {})
 
     def test_public_url_uses_the_active_instance(self) -> None:
         instance = parse_instance_config({**MINIMAL, "link_rewrites": [{"from": PRIVATE, "to": PUBLIC}]})
@@ -101,20 +106,31 @@ class LinkRewriteConfigTests(unittest.TestCase):
 
 
 class PipelineHookTests(unittest.TestCase):
-    def test_retrieved_chunks_carry_public_links(self) -> None:
-        from app import main
-
-        chunk = {"citation_id": "Z1", "text": "t", "score": 1.0, "metadata": {"url": PRIVATE + "d.pdf#page=2"}}
+    def setUp(self) -> None:
         instance = parse_instance_config({**MINIMAL, "link_rewrites": [{"from": PRIVATE, "to": PUBLIC}]})
         previous = wp_config.set_instance_config(instance)
-        try:
-            with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([chunk]))):
-                candidates = main.pipeline.retrieve_candidates(
-                    "q", RetrievalParams(retriever="msearch", top_k=1, rerank_enabled=False)
-                )
-        finally:
-            wp_config.set_instance_config(previous)
-        self.assertEqual(candidates.candidates[0]["metadata"]["url"], PUBLIC + "d.pdf#page=2")
+        self.addCleanup(wp_config.set_instance_config, previous)
+        self.snippet = Snippet(id="a", text="t", score=1.0, citation_id="Z1", metadata={"url": PRIVATE + "d.pdf#page=2"})
+
+    def test_retrieved_snippets_carry_public_links(self) -> None:
+        from app import main
+
+        with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([self.snippet]))):
+            candidates = main.pipeline.retrieve_candidates(
+                "q", RetrievalParams(retriever="msearch", top_k=1, rerank_enabled=False)
+            )
+        self.assertEqual(candidates.candidates[0].metadata["url"], PUBLIC + "d.pdf#page=2")
+
+    def test_retrieve_endpoint_returns_public_links(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app import main
+
+        main.pipeline.retrievers.get("msearch").snippets = [self.snippet]
+        response = TestClient(main.app).post("/retrieve", json={"question": "q", "wp_id": "A", "top_k": 1})
+        self.assertEqual(response.status_code, 200, response.text)
+        (chunk,) = response.json()["retrieved_chunks"]
+        self.assertEqual(chunk["metadata"]["url"], PUBLIC + "d.pdf#page=2")
 
 
 if __name__ == "__main__":

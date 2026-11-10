@@ -8,14 +8,14 @@ from typing import Any
 import httpx
 
 from app.config import Settings
-from app.retrieval.base import filter_by_thresholds, option
+from app.retrieval.base import Snippet, filter_by_thresholds, option
 
 
 _MIN_FALLBACK_UNIQUE_WORDS = 10
 
 
 class MSearchRetriever:
-    """Fetch mSearch documents and normalize passages to avatar chunk records."""
+    """Fetch mSearch documents and normalize their passages to snippets."""
 
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
         self.settings = settings
@@ -78,7 +78,7 @@ class MSearchRetriever:
         collection: str | None,
         limit: int,
         options: Mapping[str, Any],
-    ) -> list[dict[str, Any]]:
+    ) -> list[Snippet]:
         """Options: ``mode``, ``min_confidence``, ``rescore`` (server-side
         cross-encoder), ``min_score`` and ``min_relative_score``."""
 
@@ -134,12 +134,12 @@ class MSearchRetriever:
         return data if isinstance(data, dict) else {}
 
 
-def _records_from_response(data: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+def _records_from_response(data: dict[str, Any], limit: int) -> list[Snippet]:
     documents = data.get("documents") if isinstance(data, dict) else None
     if not isinstance(documents, list):
         return []
 
-    records: list[dict[str, Any]] = []
+    records: list[Snippet] = []
     for index, item in enumerate(documents[:limit], start=1):
         if not isinstance(item, dict):
             continue
@@ -169,11 +169,10 @@ def _records_from_response(data: dict[str, Any], limit: int) -> list[dict[str, A
         retrieval_channel = _string(item.get("source")) or None
 
         records.append(
-            {
-                "citation_id": f"Z{len(records) + 1}",
-                "chunk_id": f"msearch:{raw_id}",
-                "text": text,
-                "metadata": {
+            Snippet(
+                id=f"msearch:{raw_id}",
+                text=text,
+                metadata={
                     "source_kind": "msearch",
                     "title": title,
                     "source_path": display_id,
@@ -186,10 +185,10 @@ def _records_from_response(data: dict[str, Any], limit: int) -> list[dict[str, A
                     "source_citation": source_citation,
                     "retrieval_channel": retrieval_channel,
                 },
-                "score": score,
-                "dense_score": score if item.get("source") == "sem" else None,
-                "bm25_score": score if item.get("source") == "key" else None,
-            }
+                score=score,
+                dense_score=score if item.get("source") == "sem" else None,
+                bm25_score=score if item.get("source") == "key" else None,
+            )
         )
     return records
 

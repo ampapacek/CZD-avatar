@@ -7,15 +7,15 @@ from collections.abc import Mapping
 from typing import Any
 
 from app.config import get_settings
-from app.retrieval.base import filter_by_thresholds
+from app.retrieval.base import Snippet, filter_by_thresholds
 from app.retrieval.registry import Retrievers, RetrieverType
 
 
 class FakeRetriever:
     """Returns the snippets it was given and remembers what it was asked."""
 
-    def __init__(self, records: list[dict[str, Any]] | None = None, collections: list[dict[str, str]] | None = None):
-        self.records = records or []
+    def __init__(self, snippets: list[Snippet] | None = None, collections: list[dict[str, str]] | None = None):
+        self.snippets = snippets or []
         self.collections = collections or []
         self.calls: list[dict[str, Any]] = []
         self.collection_refreshes: list[bool] = []
@@ -28,10 +28,10 @@ class FakeRetriever:
         collection: str | None,
         limit: int,
         options: Mapping[str, Any],
-    ) -> list[dict[str, Any]]:
+    ) -> list[Snippet]:
         self.calls.append({"query": query, "collection": collection, "limit": limit, "options": dict(options)})
-        records = copy.deepcopy(self.records)
-        return filter_by_thresholds(records, options.get("min_score"), options.get("min_relative_score"))[:limit]
+        snippets = copy.deepcopy(self.snippets)
+        return filter_by_thresholds(snippets, options.get("min_score"), options.get("min_relative_score"))[:limit]
 
     def list_collections(self, force_refresh: bool = False) -> list[dict[str, str]]:
         self.collection_refreshes.append(force_refresh)

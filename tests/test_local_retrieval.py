@@ -66,54 +66,54 @@ class HybridRetrievalTests(unittest.TestCase):
         # Dense scores normalize to a=1.0, b=0.5, c=0.0; BM25 finds only c (1.0).
         records = self.retrieve("normalizace")
 
-        self.assertEqual([record["chunk_id"] for record in records], ["a", "b", "c"])
-        self.assertEqual([record["citation_id"] for record in records], ["Z1", "Z2", "Z3"])
+        self.assertEqual([record.id for record in records], ["a", "b", "c"])
+        self.assertEqual([record.citation_id for record in records], ["Z1", "Z2", "Z3"])
         for record, score in zip(records, (0.7, 0.35, 0.3), strict=True):
-            self.assertAlmostEqual(record["score"], score)
-        self.assertEqual([(record["dense_score"], record["bm25_score"]) for record in records],
+            self.assertAlmostEqual(record.score, score)
+        self.assertEqual([(record.dense_score, record.bm25_score) for record in records],
                          [(1.0, 0.0), (0.5, 0.0), (0.0, 1.0)])
-        self.assertEqual(records[0]["metadata"], {"title": "Husité"})
+        self.assertEqual(records[0].metadata, {"title": "Husité"})
 
     def test_bm25_only_hit_joins_the_dense_hits(self) -> None:
         records = self.retrieve("barokní")
 
-        self.assertEqual([record["chunk_id"] for record in records], ["a", "b", "d", "c"])
+        self.assertEqual([record.id for record in records], ["a", "b", "d", "c"])
         baroque = records[2]
-        self.assertAlmostEqual(baroque["score"], 0.3)
-        self.assertEqual((baroque["dense_score"], baroque["bm25_score"]), (0.0, 1.0))
-        self.assertEqual(baroque["metadata"], {"title": "Baroko"})
+        self.assertAlmostEqual(baroque.score, 0.3)
+        self.assertEqual((baroque.dense_score, baroque.bm25_score), (0.0, 1.0))
+        self.assertEqual(baroque.metadata, {"title": "Baroko"})
 
     def test_weights_are_normalized_and_fall_back_when_zero(self) -> None:
-        expected = [record["score"] for record in self.retrieve("normalizace")]
+        expected = [record.score for record in self.retrieve("normalizace")]
 
         for weights in ({"dense_weight": 7, "bm25_weight": 3}, {"dense_weight": 0, "bm25_weight": 0}):
             with self.subTest(**weights):
-                scores = [record["score"] for record in self.retrieve("normalizace", **weights)]
+                scores = [record.score for record in self.retrieve("normalizace", **weights)]
                 for score, wanted in zip(scores, expected, strict=True):
                     self.assertAlmostEqual(score, wanted)
 
     def test_bm25_weight_alone_ranks_by_keywords(self) -> None:
         records = self.retrieve("normalizace", dense_weight=0, bm25_weight=1)
 
-        self.assertEqual(records[0]["chunk_id"], "c")
-        self.assertAlmostEqual(records[0]["score"], 1.0)
+        self.assertEqual(records[0].id, "c")
+        self.assertAlmostEqual(records[0].score, 1.0)
 
     def test_thresholds_drop_weak_hits(self) -> None:
         # Scores are a=0.7, b=0.35, c=0.3.
         absolute = self.retrieve("normalizace", min_score=0.32)
         relative = self.retrieve("normalizace", min_relative_score=0.6)
 
-        self.assertEqual([record["chunk_id"] for record in absolute], ["a", "b"])
-        self.assertEqual([record["chunk_id"] for record in relative], ["a"])
+        self.assertEqual([record.id for record in absolute], ["a", "b"])
+        self.assertEqual([record.id for record in relative], ["a"])
 
     def test_configured_thresholds_apply_unless_the_request_sets_them(self) -> None:
         self.retriever = self.build(min_score=0.32)
 
-        self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace")], ["a", "b"])
-        self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace", min_score=0)], ["a", "b", "c"])
+        self.assertEqual([record.id for record in self.retrieve("normalizace")], ["a", "b"])
+        self.assertEqual([record.id for record in self.retrieve("normalizace", min_score=0)], ["a", "b", "c"])
 
     def test_top_k_truncates_and_zero_retrieves_nothing(self) -> None:
-        self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace", top_k=2)], ["a", "b"])
+        self.assertEqual([record.id for record in self.retrieve("normalizace", top_k=2)], ["a", "b"])
         self.assertEqual(self.retrieve("normalizace", top_k=0), [])
 
 
@@ -149,10 +149,10 @@ class IngestThenRetrieveTests(unittest.TestCase):
         records = retriever.retrieve("Kdo byli husité?", collection=None, limit=1, options={})
 
         self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["citation_id"], "Z1")
-        self.assertEqual(records[0]["text"], "Husité bojovali u Lipan.")
-        self.assertEqual(records[0]["metadata"]["title"], "Husitské války")
-        self.assertEqual(records[0]["metadata"]["url"], "https://example.test/husite")
+        self.assertEqual(records[0].citation_id, "Z1")
+        self.assertEqual(records[0].text, "Husité bojovali u Lipan.")
+        self.assertEqual(records[0].metadata["title"], "Husitské války")
+        self.assertEqual(records[0].metadata["url"], "https://example.test/husite")
 
 
 if __name__ == "__main__":

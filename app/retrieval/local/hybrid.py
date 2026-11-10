@@ -11,7 +11,7 @@ from rank_bm25 import BM25Okapi
 from app.retrieval.local.catalog import load_chunk_catalog
 from app.retrieval.local.embeddings import EmbeddingProvider
 from app.retrieval.local.vector_store import QdrantVectorStore
-from app.retrieval.base import filter_by_thresholds, option
+from app.retrieval.base import Snippet, filter_by_thresholds, option
 
 
 TOKEN_RE = re.compile(r"[\wÁ-ž]+", flags=re.UNICODE)
@@ -44,7 +44,7 @@ class HybridRetriever:
         collection: str | None,
         limit: int,
         options: Mapping[str, Any],
-    ) -> list[dict[str, Any]]:
+    ) -> list[Snippet]:
         """Options: ``dense_weight``, ``bm25_weight``, ``min_score`` and
         ``min_relative_score``. There is one corpus, so ``collection`` is ignored."""
 
@@ -58,25 +58,17 @@ class HybridRetriever:
         dense = self.vector_store.search(self.embeddings.embed_query(query), limit=dense_limit)
         bm25 = self._bm25_search(query, limit=dense_limit)
 
-        merged: dict[str, dict[str, Any]] = {}
-        for record in _normalize_scores(dense):
-            item = dict(record)
-            item["score"] = dense_weight * record["score"]
-            item["dense_score"] = record["score"]
-            item["bm25_score"] = 0.0
-            merged[item["chunk_id"]] = item
+        merged: dict[str, Snippet] = {}
+        for hit in _normalize_scores(dense):
+            merged[hit["chunk_id"]] = _snippet(hit, score=dense_weight * hit["score"], dense_score=hit["score"])
 
-        for record in _normalize_scores(bm25):
-            existing = merged.get(record["chunk_id"])
+        for hit in _normalize_scores(bm25):
+            existing = merged.get(hit["chunk_id"])
             if existing:
-                existing["score"] += bm25_weight * record["score"]
-                existing["bm25_score"] = record["score"]
+                existing.score += bm25_weight * hit["score"]
+                existing.bm25_score = hit["score"]
             else:
-                item = dict(record)
-                item["score"] = bm25_weight * record["score"]
-                item["dense_score"] = 0.0
-                item["bm25_score"] = record["score"]
-                merged[item["chunk_id"]] = item
+                merged[hit["chunk_id"]] = _snippet(hit, score=bm25_weight * hit["score"], bm25_score=hit["score"])
 
         return filter_by_thresholds(
             list(merged.values()),
@@ -120,6 +112,17 @@ class HybridRetriever:
             tokenized = [_tokenize(record["text"]) for record in self._load_catalog()]
             self._bm25 = BM25Okapi(tokenized)
         return self._bm25
+
+
+def _snippet(hit: dict[str, Any], *, score: float, dense_score: float = 0.0, bm25_score: float = 0.0) -> Snippet:
+    return Snippet(
+        id=hit["chunk_id"],
+        text=hit["text"],
+        metadata=hit.get("metadata", {}),
+        score=score,
+        dense_score=dense_score,
+        bm25_score=bm25_score,
+    )
 
 
 def _tokenize(text: str) -> list[str]:

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, replace
 
 from app.config import Settings
 from app.rag.prompts import PlaceholderDef, build_messages, format_context
+from app.retrieval.base import Snippet
 
 try:
     import tiktoken
@@ -122,8 +122,8 @@ class PromptBudgetConfig:
 @dataclass(slots=True)
 class PromptBudgetResult:
     messages: list[dict[str, str]]
-    used_chunks: list[dict[str, Any]]
-    omitted_chunks: list[dict[str, Any]]
+    used_chunks: list[Snippet]
+    omitted_chunks: list[Snippet]
     warnings: list[str] = field(default_factory=list)
     context_window_tokens: int = 0
     usable_input_tokens: int = 0
@@ -271,7 +271,7 @@ def _history_turns_newest_first(history: list[dict[str, str]]) -> list[list[dict
 def prepare_prompt_budget(
     *,
     question: str,
-    retrieved_chunks: list[dict[str, Any]],
+    retrieved_chunks: list[Snippet],
     length: str,
     model: str,
     config: PromptBudgetConfig,
@@ -288,7 +288,7 @@ def prepare_prompt_budget(
     last_turn = _last_complete_turn(clean_history)
 
     def prompt_messages(
-        chunks: list[dict[str, Any]],
+        chunks: list[Snippet],
         history: list[dict[str, str]],
         *,
         summary: str | None = conversation_summary,
@@ -378,13 +378,13 @@ def prepare_prompt_budget(
     source_tokens = max(0, estimate_messages_tokens(messages, model) - non_source_tokens)
     total_input_tokens = non_source_tokens + source_tokens
     history_tokens = conversation_history_tokens(selected_history, model)
-    used_ids = {chunk.get("chunk_id") for chunk in used_chunks}
+    used_ids = {chunk.id for chunk in used_chunks}
     omitted_chunks = [
         _mark_chunk(chunk, "omitted")
         for chunk in retrieved_chunks
-        if chunk.get("chunk_id") not in used_ids
+        if chunk.id not in used_ids
     ]
-    trimmed_count = sum(1 for chunk in used_chunks if chunk.get("metadata", {}).get("budget_status") == "trimmed")
+    trimmed_count = sum(1 for chunk in used_chunks if chunk.metadata.get("budget_status") == "trimmed")
     if omitted_chunks:
         warnings.append(f"Kvůli limitu kontextu nebylo modelu posláno {len(omitted_chunks)} nalezených chunků.")
     if trimmed_count:
@@ -429,17 +429,17 @@ def conversation_history_tokens(history: list[dict[str, str]] | None, model: str
 def _fit_chunks(
     *,
     question: str,
-    chunks: list[dict[str, Any]],
+    chunks: list[Snippet],
     source_budget: int,
     min_prompt_chunks: int,
     model: str,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+) -> tuple[list[Snippet], list[Snippet], list[str]]:
     warnings: list[str] = []
     original_chunks = chunks
     if not chunks or source_budget <= 0:
         return [], [_mark_chunk(chunk, "omitted") for chunk in chunks], warnings
 
-    selected: list[dict[str, Any]] = []
+    selected: list[Snippet] = []
     for chunk in chunks:
         candidate = [*selected, _mark_chunk(chunk, "used")]
         if estimate_text_tokens(format_context(candidate), model) <= source_budget:
@@ -448,21 +448,21 @@ def _fit_chunks(
             break
 
     if len(selected) >= min(min_prompt_chunks, len(chunks)) or len(selected) == len(chunks):
-        omitted_ids = {chunk.get("chunk_id") for chunk in selected}
-        omitted = [_mark_chunk(chunk, "omitted") for chunk in chunks if chunk.get("chunk_id") not in omitted_ids]
+        omitted_ids = {chunk.id for chunk in selected}
+        omitted = [_mark_chunk(chunk, "omitted") for chunk in chunks if chunk.id not in omitted_ids]
         return selected, omitted, warnings
 
     target_count = min(max(min_prompt_chunks, 0), len(chunks))
     if target_count <= 0:
-        omitted_ids = {chunk.get("chunk_id") for chunk in selected}
-        omitted = [_mark_chunk(chunk, "omitted") for chunk in chunks if chunk.get("chunk_id") not in omitted_ids]
+        omitted_ids = {chunk.id for chunk in selected}
+        omitted = [_mark_chunk(chunk, "omitted") for chunk in chunks if chunk.id not in omitted_ids]
         return selected, omitted, warnings
 
     trimmed = [_trim_chunk(chunk, question, max(40, source_budget // target_count), model) for chunk in chunks[:target_count]]
     while trimmed and estimate_text_tokens(format_context(trimmed), model) > source_budget:
-        largest = max(range(len(trimmed)), key=lambda index: estimate_text_tokens(trimmed[index].get("text", ""), model))
-        text_budget = max(24, math.floor(estimate_text_tokens(trimmed[largest].get("text", ""), model) * 0.72))
-        if text_budget >= estimate_text_tokens(trimmed[largest].get("text", ""), model):
+        largest = max(range(len(trimmed)), key=lambda index: estimate_text_tokens(trimmed[index].text, model))
+        text_budget = max(24, math.floor(estimate_text_tokens(trimmed[largest].text, model) * 0.72))
+        if text_budget >= estimate_text_tokens(trimmed[largest].text, model):
             break
         trimmed[largest] = _trim_chunk(trimmed[largest], question, text_budget, model)
 
@@ -470,26 +470,24 @@ def _fit_chunks(
         trimmed.pop()
         target_count -= 1
 
-    used_ids = {chunk.get("chunk_id") for chunk in trimmed}
-    omitted = [_mark_chunk(chunk, "omitted") for chunk in original_chunks if chunk.get("chunk_id") not in used_ids]
+    used_ids = {chunk.id for chunk in trimmed}
+    omitted = [_mark_chunk(chunk, "omitted") for chunk in original_chunks if chunk.id not in used_ids]
     if len(trimmed) < min(min_prompt_chunks, len(original_chunks)):
         warnings.append("The source budget was too small to include the requested minimum number of chunks.")
     return trimmed, omitted, warnings
 
 
-def _trim_chunk(chunk: dict[str, Any], question: str, text_budget: int, model: str) -> dict[str, Any]:
-    original_text = str(chunk.get("text") or "")
-    trimmed_text = _sentence_window(original_text, question, text_budget, model)
-    if not trimmed_text or trimmed_text == original_text:
+def _trim_chunk(chunk: Snippet, question: str, text_budget: int, model: str) -> Snippet:
+    trimmed_text = _sentence_window(chunk.text, question, text_budget, model)
+    if not trimmed_text or trimmed_text == chunk.text:
         return _mark_chunk(chunk, "used")
-    marked = _mark_chunk(chunk, "trimmed")
-    metadata = dict(marked.get("metadata") or {})
-    metadata["original_text"] = original_text
-    metadata["budget_status"] = "trimmed"
-    metadata["budget_note"] = "Only this excerpt was sent to the model."
-    marked["metadata"] = metadata
-    marked["text"] = trimmed_text
-    return marked
+    metadata = {
+        **chunk.metadata,
+        "original_text": chunk.text,
+        "budget_status": "trimmed",
+        "budget_note": "Only this excerpt was sent to the model.",
+    }
+    return replace(chunk, metadata=metadata, text=trimmed_text)
 
 
 def _sentence_window(text: str, question: str, budget: int, model: str) -> str:
@@ -561,12 +559,8 @@ def _trim_to_budget(text: str, budget: int, model: str) -> str:
     return best
 
 
-def _mark_chunk(chunk: dict[str, Any], status: str) -> dict[str, Any]:
-    marked = dict(chunk)
-    metadata = dict(marked.get("metadata") or {})
-    metadata["budget_status"] = status
-    marked["metadata"] = metadata
-    return marked
+def _mark_chunk(chunk: Snippet, status: str) -> Snippet:
+    return replace(chunk, metadata={**chunk.metadata, "budget_status": status})
 
 
 def _split_sentences(text: str) -> list[str]:

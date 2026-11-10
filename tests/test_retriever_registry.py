@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline
-from app.retrieval.base import RetrievalParams
+from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval.registry import Retrievers, RetrieverType
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
@@ -121,7 +121,7 @@ class RequestToRetrieverTests(unittest.TestCase):
 
     def retrieve(self, body: dict) -> tuple[dict, dict]:
         retriever = main.pipeline.retrievers.get("msearch")
-        retriever.records = [{"chunk_id": "c1", "text": "text", "metadata": {"title": "Doc"}, "score": 0.9}]
+        retriever.snippets = [Snippet(id="c1", text="text", metadata={"title": "Doc"}, score=0.9)]
         response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
         self.assertEqual(response.status_code, 200, response.text)
         (call,) = retriever.calls

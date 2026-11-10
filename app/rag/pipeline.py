@@ -9,7 +9,7 @@ from typing import Any
 
 from app.config import Settings
 from app.analytics import bind_context, current_context
-from app.models import ChatResponse, RetrievedChunk, Source
+from app.models import ChatResponse
 from app.rag.answer_cleanup import strip_model_source_list
 from app.rag.links import rewrite_chunk_links
 from app.rag.llm import OpenAICompatibleLLM
@@ -28,7 +28,7 @@ from app.rag.token_budget import (
     prepare_prompt_budget,
     truncate_text_to_token_limit,
 )
-from app.retrieval.base import RetrievalParams
+from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval.registry import Retrievers
 
 logger = logging.getLogger(__name__)
@@ -58,10 +58,10 @@ class RetrievalCandidates:
     (slower) cross-encoder finishes.
     """
 
-    candidates: list[dict[str, Any]] = field(default_factory=list)
+    candidates: list[Snippet] = field(default_factory=list)
     # Pre-rerank top_k snapshot (deep-copied so later blending can't mutate it).
     # Empty when reranking is inactive.
-    baseline: list[dict[str, Any]] = field(default_factory=list)
+    baseline: list[Snippet] = field(default_factory=list)
     rerank_active: bool = False
     rerank_weight: float = 0.0
     resolved_top_k: int = 0
@@ -121,7 +121,7 @@ class RAGPipeline:
         question: str,
         params: RetrievalParams,
         timings: dict[str, float | None] | None = None,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[Snippet], list[Snippet]]:
         """Retrieve chunks and, when reranking is active, the pre-rerank ordering.
 
         The second list is the top_k the user would have seen without the local
@@ -194,7 +194,7 @@ class RAGPipeline:
             resolved_top_k=top_k,
         )
 
-    def apply_rerank(self, question: str, candidates: RetrievalCandidates) -> list[dict[str, Any]]:
+    def apply_rerank(self, question: str, candidates: RetrievalCandidates) -> list[Snippet]:
         """Blend in the cross-encoder (when active) and truncate to top_k."""
         chunks = self._maybe_rerank(
             question,
@@ -207,11 +207,7 @@ class RAGPipeline:
             logger.debug(
                 "Top retrieved: %s",
                 [
-                    {
-                        "citation_id": chunk.get("citation_id"),
-                        "title": chunk.get("metadata", {}).get("title"),
-                        "score": round(float(chunk.get("score") or 0.0), 3),
-                    }
+                    {"citation_id": chunk.citation_id, "title": chunk.metadata.get("title"), "score": round(chunk.score, 3)}
                     for chunk in chunks[:5]
                 ],
             )
@@ -230,11 +226,11 @@ class RAGPipeline:
             yield ("result", candidates.candidates[: candidates.resolved_top_k], 0.0)
             return
 
-        texts = [record.get("text", "") for record in candidates.candidates]
+        texts = [record.text for record in candidates.candidates]
         yield ("eta", self._rerank_eta.seed_seconds(texts))
 
         started = time.perf_counter()
-        result: list[dict[str, Any]] = []
+        result: list[Snippet] = []
         for event in self.reranker.rerank_iter(
             question, candidates.candidates, candidates.rerank_weight, candidates.resolved_top_k
         ):
@@ -256,11 +252,7 @@ class RAGPipeline:
             logger.debug(
                 "Top retrieved: %s",
                 [
-                    {
-                        "citation_id": chunk.get("citation_id"),
-                        "title": chunk.get("metadata", {}).get("title"),
-                        "score": round(float(chunk.get("score") or 0.0), 3),
-                    }
+                    {"citation_id": chunk.citation_id, "title": chunk.metadata.get("title"), "score": round(chunk.score, 3)}
                     for chunk in result[:5]
                 ],
             )
@@ -269,11 +261,11 @@ class RAGPipeline:
     def _maybe_rerank(
         self,
         question: str,
-        chunks: list[dict[str, Any]],
+        chunks: list[Snippet],
         rerank_active: bool,
         weight: float,
         top_k: int,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Snippet]:
         if not rerank_active or not chunks:
             return chunks[:top_k]
         started = time.perf_counter()
@@ -451,11 +443,11 @@ class RAGPipeline:
             retrieval_query_was_rewritten=retrieval_query != question,
             retrieval_query_rewrite_attempted=rewrite_attempted,
             retrieval_query_rewrite_skip_reason=rewrite_skip_reason,
-            sources=[_source_from_chunk(chunk) for chunk in budget.used_chunks],
-            retrieved_chunks=[_retrieved_chunk_from_record(chunk) for chunk in budget.used_chunks],
-            used_chunks=[_retrieved_chunk_from_record(chunk) for chunk in budget.used_chunks],
-            omitted_chunks=[_retrieved_chunk_from_record(chunk) for chunk in budget.omitted_chunks],
-            baseline_chunks=[_retrieved_chunk_from_record(chunk) for chunk in baseline_retrieved],
+            sources=[chunk.as_source() for chunk in budget.used_chunks],
+            retrieved_chunks=[chunk.as_chunk() for chunk in budget.used_chunks],
+            used_chunks=[chunk.as_chunk() for chunk in budget.used_chunks],
+            omitted_chunks=[chunk.as_chunk() for chunk in budget.omitted_chunks],
+            baseline_chunks=[chunk.as_chunk() for chunk in baseline_retrieved],
             token_budget=budget.metadata(),
             chunk_budget_warnings=budget.warnings,
             conversation_summary=conversation.summary,
@@ -474,7 +466,7 @@ class RAGPipeline:
         self,
         *,
         question: str,
-        retrieved: list[dict[str, Any]],
+        retrieved: list[Snippet],
         length: str,
         model: str,
         placeholder_defs: dict[str, Any] | None = None,
@@ -852,34 +844,3 @@ class RAGPipeline:
             generation = self.llm.generate(messages, model=model, api_key=api_key, base_url=base_url)
         return truncate_text_to_token_limit(generation.answer, target_tokens, model)
 
-
-def _retrieved_chunk_from_record(record: dict[str, Any]) -> RetrievedChunk:
-    return RetrievedChunk(
-        citation_id=record.get("citation_id", ""),
-        chunk_id=record.get("chunk_id", ""),
-        text=record.get("text", ""),
-        metadata=record.get("metadata", {}),
-        score=float(record.get("score") or 0.0),
-        dense_score=float(record["dense_score"]) if record.get("dense_score") is not None else None,
-        bm25_score=float(record["bm25_score"]) if record.get("bm25_score") is not None else None,
-        rerank_score=float(record["rerank_score"]) if record.get("rerank_score") is not None else None,
-    )
-
-
-def _source_from_chunk(record: dict[str, Any]) -> Source:
-    metadata = record.get("metadata", {})
-    return Source(
-        citation_id=record.get("citation_id", ""),
-        chunk_id=record.get("chunk_id", ""),
-        source_kind=metadata.get("source_kind"),
-        title=metadata.get("title"),
-        source_path=metadata.get("source_path"),
-        source_path_display=metadata.get("source_path_display"),
-        page_number=metadata.get("page_number"),
-        url=metadata.get("url"),
-        document_url=metadata.get("document_url"),
-        source_url=metadata.get("source_url"),
-        source_name=metadata.get("source_name"),
-        source_citation=metadata.get("source_citation"),
-        score=float(record.get("score") or 0.0),
-    )

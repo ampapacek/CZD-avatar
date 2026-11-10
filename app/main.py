@@ -1571,8 +1571,8 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         question=request.question,
         original_question=request.question,
         retrieval_query=retrieval_query,
-        retrieved_chunks=[_serialize_retrieved_chunk(chunk) for chunk in chunks],
-        baseline_chunks=[_serialize_retrieved_chunk(chunk) for chunk in baseline_chunks],
+        retrieved_chunks=[chunk.as_chunk() for chunk in chunks],
+        baseline_chunks=[chunk.as_chunk() for chunk in baseline_chunks],
     )
 
 
@@ -1601,7 +1601,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             retrieval_started = time.perf_counter()
             candidates = pipeline.retrieve_candidates(retrieval_query, _retrieval_params(request))
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
-            baseline_payload = [_serialize_retrieved_chunk(chunk) for chunk in candidates.baseline]
+            baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
             if candidates.rerank_active and candidates.baseline:
                 preliminary_ms = ms(time.perf_counter() - started)
                 yield _sse_event(
@@ -1611,7 +1611,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
                         "original_question": request.question,
                         "retrieval_query": retrieval_query,
                         "retrieved_chunks": baseline_payload,
-                        "sources": [_serialize_source(chunk) for chunk in candidates.baseline],
+                        "sources": [chunk.as_source() for chunk in candidates.baseline],
                     },
                 )
 
@@ -1637,9 +1637,9 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
                 "question": request.question,
                 "original_question": request.question,
                 "retrieval_query": retrieval_query,
-                "retrieved_chunks": [_serialize_retrieved_chunk(chunk) for chunk in retrieved],
+                "retrieved_chunks": [chunk.as_chunk() for chunk in retrieved],
                 "baseline_chunks": baseline_payload,
-                "sources": [_serialize_source(chunk) for chunk in retrieved],
+                "sources": [chunk.as_source() for chunk in retrieved],
                 "rerank_time_seconds": round(rerank_seconds, 3) if candidates.rerank_active else None,
             }
             final_sources_ms = ms(time.perf_counter() - started)
@@ -2228,7 +2228,7 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                 retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
             )
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
-            baseline_payload = [_serialize_retrieved_chunk(chunk) for chunk in candidates.baseline]
+            baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
             # When reranking is active, show the first-stage hits immediately so the
             # user is not staring at an empty panel while the cross-encoder runs;
             # the final "sources" event below replaces them with the reranked order.
@@ -2245,7 +2245,7 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                         "retrieval_query_rewrite_attempted": rewrite_attempted,
                         "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
                         "retrieved_chunks": baseline_payload,
-                        "sources": [_serialize_source(chunk) for chunk in candidates.baseline],
+                        "sources": [chunk.as_source() for chunk in candidates.baseline],
                     },
                 )
             retrieved: list = []
@@ -2302,11 +2302,11 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                     "retrieval_query_was_rewritten": retrieval_query != request.question,
                     "retrieval_query_rewrite_attempted": rewrite_attempted,
                     "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-                    "retrieved_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.used_chunks],
-                    "used_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.used_chunks],
-                    "omitted_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.omitted_chunks],
+                    "retrieved_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
+                    "used_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
+                    "omitted_chunks": [chunk.as_chunk() for chunk in budget.omitted_chunks],
                     "baseline_chunks": baseline_payload,
-                    "sources": [_serialize_source(chunk) for chunk in budget.used_chunks],
+                    "sources": [chunk.as_source() for chunk in budget.used_chunks],
                     "token_budget": budget.metadata(),
                     "chunk_budget_warnings": budget.warnings,
                     "conversation_summary": conversation.summary,
@@ -2374,10 +2374,10 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                 "retrieval_query_was_rewritten": retrieval_query != request.question,
                 "retrieval_query_rewrite_attempted": rewrite_attempted,
                 "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-                "sources": [_serialize_source(chunk) for chunk in budget.used_chunks],
-                "retrieved_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.used_chunks],
-                "used_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.used_chunks],
-                "omitted_chunks": [_serialize_retrieved_chunk(chunk) for chunk in budget.omitted_chunks],
+                "sources": [chunk.as_source() for chunk in budget.used_chunks],
+                "retrieved_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
+                "used_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
+                "omitted_chunks": [chunk.as_chunk() for chunk in budget.omitted_chunks],
                 "baseline_chunks": baseline_payload,
                 "token_budget": budget.metadata(),
                 "chunk_budget_warnings": warnings,
@@ -2743,34 +2743,3 @@ def _sse_event(event: str, payload: dict[str, object]) -> str:
     lines.extend(f"data: {line}" for line in data.splitlines() or [""])
     return "\n".join(lines) + "\n\n"
 
-
-def _serialize_retrieved_chunk(chunk: dict[str, object]) -> dict[str, object]:
-    return {
-        "citation_id": chunk.get("citation_id", ""),
-        "chunk_id": chunk.get("chunk_id", ""),
-        "text": chunk.get("text", ""),
-        "metadata": chunk.get("metadata", {}),
-        "score": float(chunk.get("score") or 0.0),
-        "dense_score": float(chunk["dense_score"]) if chunk.get("dense_score") is not None else None,
-        "bm25_score": float(chunk["bm25_score"]) if chunk.get("bm25_score") is not None else None,
-        "rerank_score": float(chunk["rerank_score"]) if chunk.get("rerank_score") is not None else None,
-    }
-
-
-def _serialize_source(chunk: dict[str, object]) -> dict[str, object]:
-    metadata = chunk.get("metadata", {})
-    return {
-        "citation_id": chunk.get("citation_id", ""),
-        "chunk_id": chunk.get("chunk_id", ""),
-        "source_kind": metadata.get("source_kind"),
-        "title": metadata.get("title"),
-        "source_path": metadata.get("source_path"),
-        "source_path_display": metadata.get("source_path_display"),
-        "page_number": metadata.get("page_number"),
-        "url": metadata.get("url"),
-        "document_url": metadata.get("document_url"),
-        "source_url": metadata.get("source_url"),
-        "source_name": metadata.get("source_name"),
-        "source_citation": metadata.get("source_citation"),
-        "score": float(chunk.get("score") or 0.0),
-    }

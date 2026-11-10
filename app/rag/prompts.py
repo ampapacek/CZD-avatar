@@ -3,7 +3,8 @@ from __future__ import annotations
 import string
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+
+from app.retrieval.base import Snippet
 
 
 # System placeholders are filled automatically by the server and are never
@@ -149,7 +150,7 @@ Vlastní instrukce uživatele (může být prázdné):
 
 def build_messages(
     question: str,
-    retrieved_chunks: list[dict[str, Any]],
+    retrieved_chunks: list[Snippet],
     placeholder_defs: dict[str, PlaceholderDef] | None = None,
     selections: dict[str, str] | None = None,
     conversation_history: list[dict[str, str]] | None = None,
@@ -251,11 +252,11 @@ def template_placeholder_names(template: str) -> set[str]:
     return names
 
 
-def format_context(chunks: list[dict[str, Any]]) -> str:
+def format_context(chunks: list[Snippet]) -> str:
     lines: list[str] = []
     for index, chunk in enumerate(chunks, start=1):
-        citation_id = chunk.get("citation_id") or f"Z{index}"
-        metadata = chunk.get("metadata", {})
+        citation_id = chunk.citation_id or f"Z{index}"
+        metadata = chunk.metadata
         title = metadata.get("title") or "Neznámý dokument"
         source_path = metadata.get("source_path") or ""
         source_name = metadata.get("source_name")
@@ -270,6 +271,6 @@ def format_context(chunks: list[dict[str, Any]]) -> str:
         if source_citation:
             header_parts.append(f"Citace zdroje: {source_citation}")
         lines.append(" | ".join(header_parts))
-        lines.append(chunk.get("text", "").strip())
+        lines.append(chunk.text.strip())
         lines.append("")
     return "\n".join(lines).strip()

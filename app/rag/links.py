@@ -9,10 +9,10 @@ share link ``.../files/?p=/<path>``), and the ``#page=N`` fragment is kept.
 
 from __future__ import annotations
 
-from typing import Any
 from urllib.parse import quote, unquote
 
 from app.rag.wp_config import LinkRewrite, link_rewrites
+from app.retrieval.base import Snippet
 
 URL_METADATA_KEYS = ("url", "document_url", "source_url")
 
@@ -36,14 +36,14 @@ def public_url(url: str) -> str:
     return rewrite_url(url, link_rewrites())
 
 
-def rewrite_chunk_links(chunks: list[dict[str, Any]], rewrites: list[LinkRewrite] | None = None) -> None:
-    """Rewrite the URL fields of retrieved chunks' metadata in place."""
+def rewrite_chunk_links(snippets: list[Snippet], rewrites: list[LinkRewrite] | None = None) -> None:
+    """Rewrite the URL fields of retrieved snippets' metadata in place."""
 
     active = link_rewrites() if rewrites is None else rewrites
     if not active:
         return
-    for chunk in chunks:
-        metadata = chunk.get("metadata")
+    for snippet in snippets:
+        metadata = snippet.metadata
         if not isinstance(metadata, dict):
             continue
         for key in URL_METADATA_KEYS:
