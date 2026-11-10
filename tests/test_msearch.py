@@ -5,11 +5,13 @@ from unittest.mock import patch
 
 import httpx
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.retrieval import msearch
 from app.retrieval.msearch import MSearchRetriever, _group_collections_by_prefix
-from app.rag.pipeline import RAGPipeline
 from app.rag.prompts import format_context
+
+
+NO_THRESHOLDS = {"min_score": 0, "min_relative_score": 0}
 
 
 def _msearch(documents: list[dict], **env: str) -> tuple[MSearchRetriever, list[dict]]:
@@ -31,9 +33,9 @@ def _msearch(documents: list[dict], **env: str) -> tuple[MSearchRetriever, list[
     return MSearchRetriever(settings, transport=httpx.MockTransport(search)), payloads
 
 
-def _retrieve(response: dict, top_k: int = 10, **options) -> list[dict]:
+def _retrieve(response: dict) -> list[dict]:
     retriever, _ = _msearch(response["documents"])
-    return retriever.retrieve("query", top_k, **options)
+    return retriever.retrieve("query", collection=None, limit=10, options=NO_THRESHOLDS)
 
 
 # Shape mirrors a real mSearch hybrid response: when `highlight: true` is sent,
@@ -362,7 +364,7 @@ class MSearchRetrieveTests(unittest.TestCase):
     def test_retrieve_asks_for_top_k_when_first_page_is_usable(self) -> None:
         retriever, payloads = _msearch([_full_doc(index) for index in range(8)])
 
-        records = retriever.retrieve("query", top_k=4)
+        records = retriever.retrieve("query", collection=None, limit=4, options=NO_THRESHOLDS)
 
         self.assertEqual([payload["max_results"] for payload in payloads], [4])
         self.assertEqual(len(records), 4)
@@ -370,7 +372,7 @@ class MSearchRetrieveTests(unittest.TestCase):
     def test_retrieve_expands_once_when_first_page_loses_filtered_fragments(self) -> None:
         retriever, payloads = _msearch([_tiny_doc(0), _tiny_doc(1), *(_full_doc(index) for index in range(2, 8))])
 
-        records = retriever.retrieve("query", top_k=4)
+        records = retriever.retrieve("query", collection=None, limit=4, options=NO_THRESHOLDS)
 
         self.assertEqual([payload["max_results"] for payload in payloads], [4, 8])
         self.assertEqual(len(records), 4)
@@ -380,7 +382,10 @@ class MSearchRetrieveTests(unittest.TestCase):
         retriever, payloads = _msearch([_full_doc(0)])
 
         retriever.retrieve(
-            "query", top_k=4, collection_id="chosen", mode="semantic", min_confidence=0.4, rescore_method="cross_encoder"
+            "query",
+            collection="chosen",
+            limit=4,
+            options={"mode": "semantic", "min_confidence": 0.4, "rescore": True},
         )
 
         self.assertEqual(
@@ -401,7 +406,8 @@ class MSearchRetrieveTests(unittest.TestCase):
     def test_unset_options_fall_back_to_the_configured_defaults(self) -> None:
         retriever, payloads = _msearch([_full_doc(0)], MSEARCH_COLLECTION="configured", MSEARCH_MODE="keyword")
 
-        retriever.retrieve("query", top_k=4)
+        # An option that is None counts as unset, as the request sends it.
+        retriever.retrieve("query", collection=None, limit=4, options={"mode": None, "rescore": None})
 
         self.assertEqual(payloads[0]["collections"], ["configured"])
         self.assertEqual(payloads[0]["mode"], "keyword")
@@ -409,61 +415,42 @@ class MSearchRetrieveTests(unittest.TestCase):
         self.assertNotIn("min_confidence", payloads[0])
         self.assertNotIn("rescore_method", payloads[0])
 
+    def test_configured_rescoring_and_confidence_apply_unless_overridden(self) -> None:
+        retriever, payloads = _msearch([_full_doc(0)], MSEARCH_RESCORE="true", MSEARCH_MIN_CONFIDENCE="0.3")
+
+        retriever.retrieve("query", collection=None, limit=4, options={})
+        retriever.retrieve("query", collection=None, limit=4, options={"rescore": False, "min_confidence": 0.6})
+
+        self.assertEqual((payloads[0]["rescore_method"], payloads[0]["min_confidence"]), ("cross_encoder", 0.3))
+        self.assertNotIn("rescore_method", payloads[1])
+        self.assertEqual(payloads[1]["min_confidence"], 0.6)
+
     def test_thresholds_rank_by_score_and_renumber_the_citations(self) -> None:
         # mSearch does not promise score order; index 5 has the best score here.
         documents = [_full_doc(index) for index in (30, 5, 80, 90)]
 
-        ranked = _msearch(documents)[0].retrieve("query", top_k=4)
-        absolute = _msearch(documents)[0].retrieve("query", top_k=4, min_score=0.15)
-        relative = _msearch(documents)[0].retrieve("query", top_k=4, min_relative_score=0.5)
+        def retrieve(**thresholds: float) -> list[dict]:
+            retriever, _ = _msearch(documents, MIN_SCORE="0.6", MIN_RELATIVE_SCORE="0")
+            return retriever.retrieve("query", collection=None, limit=4, options=thresholds)
+
+        ranked = retrieve(min_score=0)
+        absolute = retrieve(min_score=0.15)
+        relative = retrieve(min_score=0, min_relative_score=0.5)
+        configured = retrieve()
 
         self.assertEqual([record["chunk_id"] for record in ranked], [f"msearch:doc-{index}" for index in (5, 30, 80, 90)])
         self.assertEqual([record["citation_id"] for record in ranked], ["Z1", "Z2", "Z3", "Z4"])
         self.assertEqual([record["chunk_id"] for record in absolute], [f"msearch:doc-{index}" for index in (5, 30, 80)])
         self.assertEqual([record["chunk_id"] for record in relative], ["msearch:doc-5", "msearch:doc-30"])
         self.assertEqual([record["citation_id"] for record in relative], ["Z1", "Z2"])
+        # Without the option, the configured MIN_SCORE applies.
+        self.assertEqual([record["chunk_id"] for record in configured], ["msearch:doc-5", "msearch:doc-30"])
 
     def test_retrieval_without_credentials_is_refused(self) -> None:
         retriever = MSearchRetriever(Settings(MSEARCH_USERNAME="", MSEARCH_PASSWORD=""))
 
         with self.assertRaises(RuntimeError):
-            retriever.retrieve("query", top_k=4)
-
-
-class _RecordingMSearchRetriever:
-    """Captures the kwargs the pipeline passes to mSearch retrieval."""
-
-    def __init__(self):
-        self.calls = []
-
-    def retrieve(self, question, top_k, **kwargs):
-        self.calls.append(kwargs)
-        return []
-
-
-class MSearchRescoreWiringTests(unittest.TestCase):
-    def _pipeline(self):
-        pipeline = RAGPipeline(get_settings())
-        recorder = _RecordingMSearchRetriever()
-        pipeline._msearch_retriever = recorder
-        return pipeline, recorder
-
-    def test_rescore_enabled_passes_cross_encoder(self):
-        pipeline, recorder = self._pipeline()
-        pipeline.retrieve_candidates("q", top_k=5, retrieval_backend="msearch", msearch_rescore=True)
-        self.assertEqual(recorder.calls[0]["rescore_method"], "cross_encoder")
-
-    def test_rescore_disabled_passes_none(self):
-        pipeline, recorder = self._pipeline()
-        pipeline.retrieve_candidates("q", top_k=5, retrieval_backend="msearch", msearch_rescore=False)
-        self.assertIsNone(recorder.calls[0]["rescore_method"])
-
-    def test_rescore_default_follows_settings(self):
-        pipeline, recorder = self._pipeline()
-        # msearch_rescore=None means "use the configured default" (False by default).
-        pipeline.retrieve_candidates("q", top_k=5, retrieval_backend="msearch")
-        expected = "cross_encoder" if pipeline.settings.msearch_rescore else None
-        self.assertEqual(recorder.calls[0]["rescore_method"], expected)
+            retriever.retrieve("query", collection=None, limit=4, options={})
 
 
 class CollectionsCacheTtlTests(unittest.TestCase):

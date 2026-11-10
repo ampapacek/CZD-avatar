@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import get_settings  # noqa: E402
 from app.logging_config import configure_logging  # noqa: E402
-from app.rag.pipeline import RAGPipeline  # noqa: E402
+from app.retrieval.local.ingest import ingest  # noqa: E402
 
 
 def main() -> None:
@@ -21,7 +21,7 @@ def main() -> None:
     configure_logging("ingest")
     settings = get_settings()
     path = Path(args.path) if args.path else settings.raw_data_dir
-    result = RAGPipeline(settings).ingest(path, reset=not args.no_reset)
+    result = ingest(settings, path, reset=not args.no_reset)
     print(f"Loaded documents: {result['documents_loaded']}")
     print(f"Indexed chunks: {result['chunks_indexed']}")
     print(f"Collection: {result['collection']}")

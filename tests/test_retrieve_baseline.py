@@ -1,14 +1,12 @@
 import unittest
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline, RetrievalCandidates
 from app.rag.reranker import blend_and_rank
-
-skip_local_rerank = pytest.mark.skip(reason="local cross-encoder reranking is not used by the deployed app (msearch only)")
+from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 
 def _candidates():
@@ -25,12 +23,8 @@ def _candidates():
     ]
 
 
-class _FakeRetriever:
-    def __init__(self, chunks):
-        self._chunks = chunks
-
-    def retrieve(self, question, candidate_k, **kwargs):
-        return [dict(chunk) for chunk in self._chunks][:candidate_k]
+def _pipeline(reranker) -> RAGPipeline:
+    return RAGPipeline(get_settings(), retrievers=fake_retrievers(local=FakeRetriever(_candidates())), reranker=reranker)
 
 
 class _ReverseReranker:
@@ -52,15 +46,8 @@ class _StreamingReverseReranker(_ReverseReranker):
 
 
 class ApplyRerankIterTests(unittest.TestCase):
-    def _pipeline(self):
-        pipeline = RAGPipeline(get_settings())
-        pipeline._retriever = _FakeRetriever(_candidates())
-        pipeline._reranker = _StreamingReverseReranker()
-        return pipeline
-
-    @skip_local_rerank
     def test_streams_eta_progress_then_result_and_seeds_estimator(self):
-        pipeline = self._pipeline()
+        pipeline = _pipeline(_StreamingReverseReranker())
         candidates = pipeline.retrieve_candidates(
             "q", top_k=3, retrieval_backend="local", rerank_enabled=True, rerank_weight=1.0, rerank_candidates=5
         )
@@ -78,7 +65,7 @@ class ApplyRerankIterTests(unittest.TestCase):
         self.assertIsNotNone(pipeline._rerank_eta.seed_seconds([c["text"] for c in candidates.candidates]))
 
     def test_inactive_rerank_yields_only_result(self):
-        pipeline = self._pipeline()
+        pipeline = _pipeline(_StreamingReverseReranker())
         candidates = pipeline.retrieve_candidates(
             "q", top_k=3, retrieval_backend="local", rerank_enabled=False, rerank_weight=0.0
         )
@@ -89,15 +76,8 @@ class ApplyRerankIterTests(unittest.TestCase):
 
 
 class RetrieveWithBaselineTests(unittest.TestCase):
-    def _pipeline(self):
-        pipeline = RAGPipeline(get_settings())
-        pipeline._retriever = _FakeRetriever(_candidates())
-        pipeline._reranker = _ReverseReranker()
-        return pipeline
-
-    @skip_local_rerank
     def test_baseline_is_pre_rerank_topk_untouched_by_blending(self):
-        pipeline = self._pipeline()
+        pipeline = _pipeline(_ReverseReranker())
         reranked, baseline = pipeline.retrieve_with_baseline(
             "q",
             top_k=3,
@@ -114,9 +94,8 @@ class RetrieveWithBaselineTests(unittest.TestCase):
         self.assertEqual(baseline[0]["citation_id"], "Z1")
         self.assertAlmostEqual(baseline[0]["score"], 1.0)
 
-    @skip_local_rerank
     def test_two_phase_baseline_available_before_rerank(self):
-        pipeline = self._pipeline()
+        pipeline = _pipeline(_ReverseReranker())
         candidates = pipeline.retrieve_candidates(
             "q",
             top_k=3,
@@ -134,7 +113,7 @@ class RetrieveWithBaselineTests(unittest.TestCase):
         self.assertEqual([chunk["chunk_id"] for chunk in candidates.baseline], ["c1", "c2", "c3"])
 
     def test_no_baseline_when_reranking_inactive(self):
-        pipeline = self._pipeline()
+        pipeline = _pipeline(_ReverseReranker())
         reranked, baseline = pipeline.retrieve_with_baseline(
             "q",
             top_k=3,
@@ -147,7 +126,6 @@ class RetrieveWithBaselineTests(unittest.TestCase):
 
 
 class RetrieveStreamEndpointTests(unittest.TestCase):
-    @skip_local_rerank
     def test_streams_msearch_rescored_sources_before_local_rerank_finishes(self):
         baseline = _candidates()[:3]
         final = list(reversed(_candidates()))[:3]

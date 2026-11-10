@@ -11,8 +11,9 @@ import unittest
 from pathlib import Path
 
 from app.config import Settings
-from app.rag.pipeline import RAGPipeline
+from app.retrieval.local import build_retriever
 from app.retrieval.local.hybrid import HybridRetriever
+from app.retrieval.local.ingest import ingest
 
 CATALOG = [
     {"chunk_id": "a", "text": "Husité a táborité", "metadata": {"title": "Husité"}},
@@ -51,12 +52,15 @@ class HybridRetrievalTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        catalog_path = Path(folder.name) / "chunks.jsonl"
-        catalog_path.write_text("\n".join(json.dumps(record) for record in CATALOG), encoding="utf-8")
-        self.retriever = HybridRetriever(_KeywordEmbeddings(), _FixedVectorStore(), catalog_path)
+        self.catalog_path = Path(folder.name) / "chunks.jsonl"
+        self.catalog_path.write_text("\n".join(json.dumps(record) for record in CATALOG), encoding="utf-8")
+        self.retriever = self.build()
+
+    def build(self, **defaults) -> HybridRetriever:
+        return HybridRetriever(_KeywordEmbeddings(), _FixedVectorStore(), self.catalog_path, **defaults)
 
     def retrieve(self, query: str, top_k: int = 10, **options) -> list[dict]:
-        return self.retriever.retrieve(query, top_k, **options)
+        return self.retriever.retrieve(query, collection=None, limit=top_k, options=options)
 
     def test_blends_normalized_dense_and_bm25_scores(self) -> None:
         # Dense scores normalize to a=1.0, b=0.5, c=0.0; BM25 finds only c (1.0).
@@ -102,6 +106,12 @@ class HybridRetrievalTests(unittest.TestCase):
         self.assertEqual([record["chunk_id"] for record in absolute], ["a", "b"])
         self.assertEqual([record["chunk_id"] for record in relative], ["a"])
 
+    def test_configured_thresholds_apply_unless_the_request_sets_them(self) -> None:
+        self.retriever = self.build(min_score=0.32)
+
+        self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace")], ["a", "b"])
+        self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace", min_score=0)], ["a", "b", "c"])
+
     def test_top_k_truncates_and_zero_retrieves_nothing(self) -> None:
         self.assertEqual([record["chunk_id"] for record in self.retrieve("normalizace", top_k=2)], ["a", "b"])
         self.assertEqual(self.retrieve("normalizace", top_k=0), [])
@@ -126,17 +136,17 @@ class IngestThenRetrieveTests(unittest.TestCase):
             MIN_SCORE="0",
             MIN_RELATIVE_SCORE="0",
         )
-        pipeline = RAGPipeline(settings)
-        pipeline._embeddings = _KeywordEmbeddings()
-        self.addCleanup(pipeline.close)
+        embeddings = _KeywordEmbeddings()
 
-        result = pipeline.ingest(raw)
+        result = ingest(settings, raw, embeddings=embeddings)
 
         self.assertEqual(result, {"documents_loaded": 2, "chunks_indexed": 2, "collection": "test_chunks"})
         catalog = [json.loads(line) for line in settings.chunk_catalog_path.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(sorted(record["metadata"]["title"] for record in catalog), ["Husitské války", "Karel IV."])
 
-        records = pipeline.retrieve("Kdo byli husité?", top_k=1, retrieval_backend="local")
+        retriever = build_retriever(settings, embeddings=embeddings)
+        self.addCleanup(retriever.close)
+        records = retriever.retrieve("Kdo byli husité?", collection=None, limit=1, options={})
 
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["citation_id"], "Z1")

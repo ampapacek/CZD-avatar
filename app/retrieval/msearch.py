@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,7 +10,7 @@ import httpx
 
 from app.config import Settings
 from app.rag.wp_config import restricted_collection_prefixes, wp_collection_prefixes
-from app.retrieval.base import filter_by_thresholds
+from app.retrieval.base import filter_by_thresholds, option
 
 
 # mSearch publishes new collection versions rarely, so the full collection list
@@ -103,48 +104,50 @@ class MSearchRetriever:
 
     def retrieve(
         self,
-        question: str,
-        top_k: int,
-        collection_id: str | None = None,
-        mode: str | None = None,
-        min_confidence: float | None = None,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
-        rescore_method: str | None = None,
+        query: str,
+        *,
+        collection: str | None,
+        limit: int,
+        options: Mapping[str, Any],
     ) -> list[dict[str, Any]]:
-        if top_k <= 0:
+        """Options: ``mode``, ``min_confidence``, ``rescore`` (server-side
+        cross-encoder), ``min_score`` and ``min_relative_score``."""
+
+        if limit <= 0:
             return []
         if not self.settings.msearch_username or not self.settings.msearch_password:
             raise RuntimeError("MSEARCH_USERNAME and MSEARCH_PASSWORD must be configured for mSearch retrieval.")
 
         payload: dict[str, Any] = {
-            "collections": [collection_id or self.settings.msearch_collection],
-            "query": question,
-            "max_results": top_k,
-            "mode": mode or self.settings.msearch_mode,
+            "collections": [collection or self.settings.msearch_collection],
+            "query": query,
+            "max_results": limit,
+            "mode": option(options, "mode", self.settings.msearch_mode),
             "include_content": ["full"],
             "result_format": "flat",
             "highlight": True,
         }
-        resolved_min_confidence = (
-            self.settings.msearch_min_confidence if min_confidence is None else min_confidence
-        )
-        if resolved_min_confidence is not None:
-            payload["min_confidence"] = resolved_min_confidence
-        # cross_encoder/llm rescoring reorders the list server-side and rescales the
-        # scores; "none" (or omitting it) keeps mSearch's default ordering. The
-        # rescaled scores are what filter_by_thresholds below then sees, so
-        # min_score/min_relative_score apply to the rescored values.
-        if rescore_method and rescore_method != "none":
-            payload["rescore_method"] = rescore_method
+        min_confidence = option(options, "min_confidence", self.settings.msearch_min_confidence)
+        if min_confidence is not None:
+            payload["min_confidence"] = min_confidence
+        # Rescoring reorders the list server-side and rescales the scores;
+        # omitting it keeps mSearch's default ordering. The rescaled scores are
+        # what filter_by_thresholds below then sees, so min_score and
+        # min_relative_score apply to the rescored values.
+        if option(options, "rescore", self.settings.msearch_rescore):
+            payload["rescore_method"] = "cross_encoder"
 
         data = self._search(payload)
-        records = _records_from_response(data, top_k)
-        if len(records) < top_k and _document_count(data) >= top_k:
-            expanded_payload = {**payload, "max_results": top_k * 2}
+        records = _records_from_response(data, limit)
+        if len(records) < limit and _document_count(data) >= limit:
+            expanded_payload = {**payload, "max_results": limit * 2}
             data = self._search(expanded_payload)
-            records = _records_from_response(data, top_k * 2)
-        return filter_by_thresholds(records, min_score, min_relative_score)[:top_k]
+            records = _records_from_response(data, limit * 2)
+        return filter_by_thresholds(
+            records,
+            option(options, "min_score", self.settings.min_score),
+            option(options, "min_relative_score", self.settings.min_relative_score),
+        )[:limit]
 
     @property
     def base_url(self) -> str:

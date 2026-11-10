@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from rank_bm25 import BM25Okapi
 from app.retrieval.local.catalog import load_chunk_catalog
 from app.retrieval.local.embeddings import EmbeddingProvider
 from app.retrieval.local.vector_store import QdrantVectorStore
-from app.retrieval.base import filter_by_thresholds
+from app.retrieval.base import filter_by_thresholds, option
 
 
 TOKEN_RE = re.compile(r"[\wÁ-ž]+", flags=re.UNICODE)
@@ -19,29 +20,43 @@ TOKEN_RE = re.compile(r"[\wÁ-ž]+", flags=re.UNICODE)
 class HybridRetriever:
     """Dense Qdrant retrieval plus BM25 over the persisted chunk catalog."""
 
-    def __init__(self, embeddings: EmbeddingProvider, vector_store: QdrantVectorStore, catalog_path: Path) -> None:
+    def __init__(
+        self,
+        embeddings: EmbeddingProvider,
+        vector_store: QdrantVectorStore,
+        catalog_path: Path,
+        *,
+        min_score: float | None = None,
+        min_relative_score: float | None = None,
+    ) -> None:
         self.embeddings = embeddings
         self.vector_store = vector_store
         self.catalog_path = catalog_path
+        self.min_score = min_score
+        self.min_relative_score = min_relative_score
         self._catalog: list[dict[str, Any]] | None = None
         self._bm25: BM25Okapi | None = None
 
     def retrieve(
         self,
-        question: str,
-        top_k: int,
-        dense_weight: float = 0.7,
-        bm25_weight: float = 0.3,
-        min_score: float | None = None,
-        min_relative_score: float | None = None,
+        query: str,
+        *,
+        collection: str | None,
+        limit: int,
+        options: Mapping[str, Any],
     ) -> list[dict[str, Any]]:
-        if top_k <= 0:
+        """Options: ``dense_weight``, ``bm25_weight``, ``min_score`` and
+        ``min_relative_score``. There is one corpus, so ``collection`` is ignored."""
+
+        if limit <= 0:
             return []
 
-        dense_weight, bm25_weight = _normalize_weights(dense_weight, bm25_weight)
-        dense_limit = max(top_k * 3, top_k)
-        dense = self.vector_store.search(self.embeddings.embed_query(question), limit=dense_limit)
-        bm25 = self._bm25_search(question, limit=dense_limit)
+        dense_weight, bm25_weight = _normalize_weights(
+            option(options, "dense_weight", 0.7), option(options, "bm25_weight", 0.3)
+        )
+        dense_limit = limit * 3
+        dense = self.vector_store.search(self.embeddings.embed_query(query), limit=dense_limit)
+        bm25 = self._bm25_search(query, limit=dense_limit)
 
         merged: dict[str, dict[str, Any]] = {}
         for record in _normalize_scores(dense):
@@ -63,7 +78,14 @@ class HybridRetriever:
                 item["bm25_score"] = record["score"]
                 merged[item["chunk_id"]] = item
 
-        return filter_by_thresholds(list(merged.values()), min_score, min_relative_score)[:top_k]
+        return filter_by_thresholds(
+            list(merged.values()),
+            option(options, "min_score", self.min_score),
+            option(options, "min_relative_score", self.min_relative_score),
+        )[:limit]
+
+    def close(self) -> None:
+        self.vector_store.close()
 
     def _bm25_search(self, question: str, limit: int) -> list[dict[str, Any]]:
         catalog = self._load_catalog()

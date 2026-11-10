@@ -5,18 +5,13 @@ import logging
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from app.config import Settings
 from app.analytics import bind_context, current_context
 from app.models import ChatResponse, RetrievedChunk, Source
 from app.rag.answer_cleanup import strip_model_source_list
-from app.retrieval.local.catalog import save_chunk_catalog
-from app.retrieval.local.chunking import chunk_documents
-from app.retrieval.local.documents import load_documents
 from app.rag.links import rewrite_chunk_links
-from app.retrieval.local.embeddings import SentenceTransformerEmbeddings
 from app.rag.llm import OpenAICompatibleLLM
 from app.rag.llm_providers import (
     available_llm_providers,
@@ -25,9 +20,8 @@ from app.rag.llm_providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.retrieval.msearch import MSearchRetriever
 from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
-from app.retrieval.local.hybrid import HybridRetriever
+from app.retrieval.registry import Retrievers
 from app.rag.token_budget import (
     PromptBudgetConfig,
     conversation_history_tokens,
@@ -35,7 +29,6 @@ from app.rag.token_budget import (
     prepare_prompt_budget,
     truncate_text_to_token_limit,
 )
-from app.retrieval.local.vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -84,46 +77,21 @@ def _clean_retrieval_query(text: str) -> str:
 
 
 class RAGPipeline:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        retrievers: Retrievers | None = None,
+        reranker: CrossEncoderReranker | None = None,
+    ) -> None:
         self.settings = settings
-        self._embeddings: SentenceTransformerEmbeddings | None = None
-        self._vector_store: QdrantVectorStore | None = None
-        self._retriever: HybridRetriever | None = None
-        self._msearch_retriever: MSearchRetriever | None = None
-        self._reranker: CrossEncoderReranker | None = None
+        self.retrievers = retrievers or Retrievers(settings)
+        self._reranker = reranker
         self._rerank_eta = RerankEtaEstimator()
         self._llm: OpenAICompatibleLLM | None = None
 
     @property
-    def embeddings(self) -> SentenceTransformerEmbeddings:
-        if self._embeddings is None:
-            logger.info("Loading embedding model: %s", self.settings.embedding_model)
-            self._embeddings = SentenceTransformerEmbeddings(self.settings.embedding_model)
-        return self._embeddings
-
-    @property
-    def vector_store(self) -> QdrantVectorStore:
-        if self._vector_store is None:
-            self._vector_store = QdrantVectorStore(
-                collection=self.settings.qdrant_collection,
-                vector_size=self.embeddings.dimension,
-                path=self.settings.qdrant_path,
-                url=self.settings.qdrant_url or None,
-            )
-            self._vector_store.ensure_collection(reset=False)
-        return self._vector_store
-
-    @property
-    def retriever(self) -> HybridRetriever:
-        if self._retriever is None:
-            self._retriever = HybridRetriever(self.embeddings, self.vector_store, self.settings.chunk_catalog_path)
-        return self._retriever
-
-    @property
-    def msearch_retriever(self) -> MSearchRetriever:
-        if self._msearch_retriever is None:
-            self._msearch_retriever = MSearchRetriever(self.settings)
-        return self._msearch_retriever
+    def msearch_retriever(self):
+        return self.retrievers.get("msearch")
 
     @property
     def reranker(self) -> CrossEncoderReranker:
@@ -150,23 +118,6 @@ class RAGPipeline:
                 concurrency_limits=provider_concurrency_limits(),
             )
         return self._llm
-
-    def ingest(self, path: Path, reset: bool = True) -> dict[str, Any]:
-        logger.info("Starting ingestion from %s", path)
-        documents = load_documents(path)
-        chunks = chunk_documents(documents, self.settings.chunk_size, self.settings.chunk_overlap)
-        self.vector_store.ensure_collection(reset=reset)
-        embeddings = self.embeddings.embed_texts([chunk.text for chunk in chunks]) if chunks else []
-        if chunks:
-            self.vector_store.upsert_chunks(chunks, embeddings)
-        save_chunk_catalog(self.settings.chunk_catalog_path, chunks)
-        self._retriever = None
-        logger.info("Ingestion complete: %s documents, %s chunks", len(documents), len(chunks))
-        return {
-            "documents_loaded": len(documents),
-            "chunks_indexed": len(chunks),
-            "collection": self.settings.qdrant_collection,
-        }
 
     def retrieve(
         self,
@@ -285,12 +236,6 @@ class RAGPipeline:
         streaming endpoint) can surface the baseline before the cross-encoder runs.
         """
         resolved_top_k = self.settings.top_k if top_k is None else top_k
-        resolved_backend = retrieval_backend or self.settings.retrieval_backend
-        resolved_min_score = self.settings.min_score if min_score is None else min_score
-        resolved_min_relative_score = (
-            self.settings.min_relative_score if min_relative_score is None else min_relative_score
-        )
-        effective_msearch_collection = msearch_collection or self.settings.msearch_collection
         if resolved_top_k <= 0:
             logger.info(
                 "Retrieved 0 chunks for top_k=%s; retrieval disabled",
@@ -307,50 +252,29 @@ class RAGPipeline:
         # reorder, then truncate back to top_k after blending.
         candidate_k = max(resolved_top_k, resolved_candidates) if rerank_active else resolved_top_k
 
-        if resolved_backend == "msearch":
-            resolved_msearch_rescore = (
-                self.settings.msearch_rescore if msearch_rescore is None else msearch_rescore
-            )
-            chunks = self.msearch_retriever.retrieve(
-                question,
-                candidate_k,
-                collection_id=effective_msearch_collection,
-                mode=msearch_mode,
-                min_confidence=msearch_min_confidence,
-                min_score=resolved_min_score,
-                min_relative_score=resolved_min_relative_score,
-                rescore_method="cross_encoder" if resolved_msearch_rescore else None,
-            )
-            logger.info(
-                "Retrieved %s chunks from mSearch top_k=%s candidates=%s collection=%s mode=%s min_confidence=%s rescore=%s",
-                len(chunks),
-                resolved_top_k,
-                candidate_k,
-                effective_msearch_collection,
-                msearch_mode or self.settings.msearch_mode,
-                self.settings.msearch_min_confidence if msearch_min_confidence is None else msearch_min_confidence,
-                "cross_encoder" if resolved_msearch_rescore else "none",
-            )
-        elif resolved_backend == "local":
-            chunks = self.retriever.retrieve(
-                question,
-                candidate_k,
-                dense_weight=dense_weight,
-                bm25_weight=bm25_weight,
-                min_score=resolved_min_score,
-                min_relative_score=resolved_min_relative_score,
-            )
-            logger.info(
-                "Retrieved %s chunks top_k=%s dense_weight=%.3f bm25_weight=%.3f min_score=%s min_relative_score=%s",
-                len(chunks),
-                resolved_top_k,
-                dense_weight,
-                bm25_weight,
-                resolved_min_score,
-                resolved_min_relative_score,
-            )
-        else:
-            raise RuntimeError(f"Unknown retrieval backend: {resolved_backend}")
+        retriever_id = retrieval_backend or self.settings.retrieval_backend
+        chunks = self.retrievers.get(retriever_id).retrieve(
+            question,
+            collection=msearch_collection,
+            limit=candidate_k,
+            options={
+                "mode": msearch_mode,
+                "min_confidence": msearch_min_confidence,
+                "rescore": msearch_rescore,
+                "min_score": min_score,
+                "min_relative_score": min_relative_score,
+                "dense_weight": dense_weight,
+                "bm25_weight": bm25_weight,
+            },
+        )
+        logger.info(
+            "Retrieved %s chunks from %s top_k=%s candidates=%s collection=%s",
+            len(chunks),
+            retriever_id,
+            resolved_top_k,
+            candidate_k,
+            msearch_collection,
+        )
 
         # Point source links at their public form before anything shows or
         # stores them (sources, history, the answer cache).
@@ -875,10 +799,7 @@ class RAGPipeline:
         return None
 
     def close(self) -> None:
-        if self._vector_store is not None:
-            logger.info("Closing vector store")
-            self._vector_store.close()
-            self._vector_store = None
+        self.retrievers.close()
 
     def _resolve_conversation_context(
         self,

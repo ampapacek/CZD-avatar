@@ -7,6 +7,7 @@ from unittest.mock import patch
 from app.rag import wp_config
 from app.rag.links import public_url, rewrite_chunk_links, rewrite_url
 from app.rag.wp_config import InstanceConfigError, LinkRewrite, parse_instance_config
+from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 PRIVATE = "https://storage.test/lib/repo-id/file/v1/"
 PUBLIC = "https://storage.test/d/token/files/?p=/"
@@ -106,7 +107,7 @@ class PipelineHookTests(unittest.TestCase):
         instance = parse_instance_config({**MINIMAL, "link_rewrites": [{"from": PRIVATE, "to": PUBLIC}]})
         previous = wp_config.set_instance_config(instance)
         try:
-            with patch.object(main.pipeline.msearch_retriever, "retrieve", return_value=[chunk]):
+            with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([chunk]))):
                 candidates = main.pipeline.retrieve_candidates("q", top_k=1, retrieval_backend="msearch", rerank_enabled=False)
         finally:
             wp_config.set_instance_config(previous)
