@@ -53,8 +53,7 @@ class WPCollection:
 
     These are the offline fallback / default selection; at runtime the live list
     of all mSearch collections whose name starts with the WP's
-    ``collection_prefix`` replaces them (see
-    ``MSearchRetriever.live_collections_by_prefix``).
+    ``collection_prefix`` replaces them (see ``group_collections_by_prefix``).
     """
 
     id: str
@@ -402,6 +401,27 @@ def wp_public_payload() -> list[dict[str, Any]]:
 
 def wp_collection_prefixes() -> set[str]:
     return {wp.collection_prefix for wp in instance_config().wps if wp.collection_prefix}
+
+
+def group_collections_by_prefix(
+    collections: list[dict[str, str]],
+    prefixes: set[str],
+) -> dict[str, list[dict[str, str]]]:
+    """A retriever's live collections grouped by WP collection prefix, newest first.
+
+    A collection named ``<prefix>-...`` belongs to the WP with that
+    ``collection_prefix``; the others are left out.
+    """
+
+    grouped: dict[str, list[dict[str, str]]] = {}
+    for collection in collections:
+        prefix = collection["collection_name"].split("-", 1)[0].lower()
+        if prefix in prefixes:
+            grouped.setdefault(prefix, []).append(collection)
+    for entries in grouped.values():
+        # Newest first so the default selection lands on the latest version.
+        entries.sort(key=lambda entry: entry["last_modified"], reverse=True)
+    return grouped
 
 
 def wp_collection_prefix(wp_id: str | None) -> str:

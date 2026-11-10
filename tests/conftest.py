@@ -74,3 +74,19 @@ def _restore_instance_config():
     previous = wp_config.instance_config()
     yield
     wp_config.set_instance_config(previous)
+
+
+@pytest.fixture(autouse=True)
+def _fake_retrievers():
+    """No test reaches mSearch or Qdrant: the app's retrievers are in-memory fakes.
+
+    A test sets what they return through ``main.pipeline.retrievers.get(id)``.
+    """
+
+    from app import main
+    from tests.fake_retriever import FakeRetriever, fake_retrievers
+
+    previous = main.pipeline.retrievers
+    main.pipeline.retrievers = fake_retrievers(msearch=FakeRetriever(), local=FakeRetriever())
+    yield
+    main.pipeline.retrievers = previous

@@ -1,13 +1,10 @@
 import json
-import time
 import unittest
-from unittest.mock import patch
 
 import httpx
 
 from app.config import Settings
-from app.retrieval import msearch
-from app.retrieval.msearch import MSearchRetriever, _group_collections_by_prefix
+from app.retrieval.msearch import MSearchRetriever
 from app.rag.prompts import format_context
 
 
@@ -307,36 +304,6 @@ class MSearchTextTests(unittest.TestCase):
         self.assertEqual(records[0]["citation_id"], "Z1")
 
 
-class CollectionGroupingTests(unittest.TestCase):
-    def test_groups_all_versions_per_wp_newest_first(self) -> None:
-        collections = [
-            {"collection_id": "a", "collection_name": "wp1-histoedu-v2026-01", "last_modified": "2026-01-10"},
-            {"collection_id": "b", "collection_name": "wp1-histoedu-v2026-02", "last_modified": "2026-02-10"},
-            {"collection_id": "c", "collection_name": "wp3-law-v2026-02", "last_modified": "2026-02-01"},
-            {"collection_id": "d", "collection_name": "public-misc", "last_modified": "2026-03-01"},
-            {"collection_id": "", "collection_name": "wp2-zaplavy-v1", "last_modified": "2026-01-01"},
-        ]
-
-        grouped = _group_collections_by_prefix(collections, {"wp1", "wp2", "wp3", "public-x"})
-
-        # All wp1 versions kept, newest first; entries outside the configured
-        # prefixes and id-less entries dropped.
-        self.assertEqual([entry["collection_id"] for entry in grouped["wp1"]], ["b", "a"])
-        self.assertEqual([entry["collection_id"] for entry in grouped["wp3"]], ["c"])
-        self.assertNotIn("wp2", grouped)
-        self.assertNotIn("public", grouped)
-
-    def test_groups_only_the_configured_prefixes(self) -> None:
-        collections = [
-            {"collection_id": "a", "collection_name": "WP1-histoedu-v1", "last_modified": "2026-01-10"},
-            {"collection_id": "b", "collection_name": "kurz-dejepis-v1", "last_modified": "2026-02-10"},
-        ]
-
-        grouped = _group_collections_by_prefix(collections, {"kurz"})
-
-        self.assertEqual(grouped, {"kurz": [{"collection_id": "b", "collection_name": "kurz-dejepis-v1", "last_modified": "2026-02-10"}]})
-
-
 def _full_doc(index: int) -> dict:
     return {
         "document_id": f"doc-{index}",
@@ -453,44 +420,81 @@ class MSearchRetrieveTests(unittest.TestCase):
             retriever.retrieve("query", collection=None, limit=4, options={})
 
 
-class CollectionsCacheTtlTests(unittest.TestCase):
-    def _retriever(self, ttl: str) -> MSearchRetriever:
-        return MSearchRetriever(
-            Settings(
-                MSEARCH_USERNAME="user",
-                MSEARCH_PASSWORD="password",
-                MSEARCH_BASE_URL="https://msearch.example.test",
-                MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS=ttl,
-            )
+class CollectionListTests(unittest.TestCase):
+    LISTED = [
+        {"collection_id": "a", "collection_name": "first-v1", "last_modified": "2026-01-10", "owner": "x"},
+        {"collection_id": "", "collection_name": "no-id", "last_modified": "2026-01-01"},
+        {"collection_id": "b", "collection_name": "second-v1"},
+    ]
+
+    def _retriever(self, ttl: str = "100", **env: str) -> tuple[MSearchRetriever, list[httpx.Request]]:
+        requests: list[httpx.Request] = []
+        self.listed: list[dict] | None = self.LISTED
+
+        def collections(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            if self.listed is None:
+                return httpx.Response(503)
+            return httpx.Response(200, json={"collections": self.listed})
+
+        settings = Settings(
+            **{
+                "MSEARCH_USERNAME": "user",
+                "MSEARCH_PASSWORD": "password",
+                "MSEARCH_BASE_URL": "https://msearch.example.test",
+                "MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS": ttl,
+                **env,
+            }
         )
+        return MSearchRetriever(settings, transport=httpx.MockTransport(collections)), requests
 
-    def _seed(self, retriever: MSearchRetriever, age_seconds: float) -> None:
-        msearch._collections_cache[retriever.base_url] = msearch._CollectionsCacheEntry(
-            collections=[{"collection_id": "wp1-cached"}],
-            fetched_at=time.time() - age_seconds,
+    def test_lists_the_collections_that_have_an_id(self) -> None:
+        retriever, requests = self._retriever()
+
+        collections = retriever.list_collections()
+
+        self.assertEqual(
+            collections,
+            [
+                {"collection_id": "a", "collection_name": "first-v1", "last_modified": "2026-01-10"},
+                {"collection_id": "b", "collection_name": "second-v1", "last_modified": ""},
+            ],
         )
+        self.assertEqual(requests[0].url.path, "/msearch/collections")
 
-    def tearDown(self) -> None:
-        msearch.clear_collections_cache()
+    def test_fresh_list_makes_no_request(self) -> None:
+        retriever, requests = self._retriever(ttl="100")
 
-    def test_fresh_cache_makes_no_request(self) -> None:
-        retriever = self._retriever("100")
-        self._seed(retriever, age_seconds=50)
-        with patch.object(msearch.httpx, "Client", side_effect=AssertionError("no fetch expected")):
-            collections = retriever._fetch_collections()
+        retriever.list_collections()
+        retriever.list_collections()
 
-        self.assertEqual(collections, [{"collection_id": "wp1-cached"}])
+        self.assertEqual(len(requests), 1)
 
-    def test_ttl_comes_from_settings(self) -> None:
+    def test_forced_refresh_fetches_again(self) -> None:
+        retriever, requests = self._retriever(ttl="100")
+
+        retriever.list_collections()
+        retriever.list_collections(force_refresh=True)
+
+        self.assertEqual(len(requests), 2)
+
+    def test_ttl_comes_from_settings_and_a_failed_fetch_serves_the_last_good_list(self) -> None:
         # Past the configured TTL the request path fetches again; a failed fetch
         # still serves the last good list.
-        retriever = self._retriever("100")
-        self._seed(retriever, age_seconds=150)
-        with patch.object(msearch.httpx, "Client", side_effect=RuntimeError("down")) as client:
-            collections = retriever._fetch_collections()
+        retriever, requests = self._retriever(ttl="0.000001")
+        first = retriever.list_collections()
+        self.listed = None
 
-        client.assert_called_once()
-        self.assertEqual(collections, [{"collection_id": "wp1-cached"}])
+        second = retriever.list_collections()
+
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(second, first)
+
+    def test_without_credentials_nothing_is_listed_or_fetched(self) -> None:
+        retriever, requests = self._retriever(MSEARCH_PASSWORD="")
+
+        self.assertEqual(retriever.list_collections(), [])
+        self.assertEqual(requests, [])
 
 
 if __name__ == "__main__":

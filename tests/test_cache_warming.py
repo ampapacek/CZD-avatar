@@ -76,7 +76,6 @@ class WarmEndpointTests(AdminTestCase):
     def setUp(self) -> None:
         super().setUp()
         for item in (
-            patch.object(main.pipeline.msearch_retriever, "live_collections_by_prefix", return_value={}),
             patch.object(main, "_warm_run", None),
             patch.object(main, "_load_questions_for_wp", lambda wp_id: (wp_id, ["Kdo byl Hus?", "Kdo byl Žižka?"])),
         ):

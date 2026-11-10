@@ -91,10 +91,6 @@ class RAGPipeline:
         self._llm: OpenAICompatibleLLM | None = None
 
     @property
-    def msearch_retriever(self):
-        return self.retrievers.get("msearch")
-
-    @property
     def reranker(self) -> CrossEncoderReranker:
         if self._reranker is None:
             self._reranker = CrossEncoderReranker(

@@ -129,10 +129,10 @@ class ProviderRefreshCooldownTests(unittest.TestCase):
         with (
             patch.object(main, "_last_forced_provider_refresh", float("-inf")),
             patch.object(main, "_refresh_provider_state", record),
-            patch.object(main, "clear_collections_cache"),
-            patch.object(main, "_wps_payload_with_live_collections", lambda: []),
         ):
             client = TestClient(main.app)
             for _ in range(3):
                 self.assertEqual(client.post("/llm-providers/refresh").status_code, 200)
             self.assertEqual(calls, [True, False, False])
+            # The live collection list is re-fetched with the models, and as rarely.
+            self.assertEqual(main.pipeline.retrievers.get("msearch").collection_refreshes, [True, False, False])

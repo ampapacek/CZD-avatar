@@ -3,35 +3,15 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from app.config import Settings
-from app.rag.wp_config import restricted_collection_prefixes, wp_collection_prefixes
 from app.retrieval.base import filter_by_thresholds, option
 
 
-# mSearch publishes new collection versions rarely, so the full collection list
-# is cached. The background discovery task in ``app.main`` re-fetches it daily;
-# ``MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS`` is only the request-side fallback for
-# when that refresh keeps failing. This mirrors the LLM model discovery cache
-# (``llm_providers._discover_models_cached``).
 _MIN_FALLBACK_UNIQUE_WORDS = 10
-
-
-@dataclass
-class _CollectionsCacheEntry:
-    collections: list[dict[str, Any]]
-    fetched_at: float
-
-
-_collections_cache: dict[str, _CollectionsCacheEntry] = {}
-
-
-def clear_collections_cache() -> None:
-    _collections_cache.clear()
 
 
 class MSearchRetriever:
@@ -41,23 +21,28 @@ class MSearchRetriever:
         self.settings = settings
         # Tests pass a transport that answers in memory; None is the real network.
         self._transport = transport
+        self._collections: list[dict[str, str]] = []
+        self._collections_fetched_at: float | None = None
 
-    def _fetch_collections(self, force_refresh: bool = False) -> list[dict[str, Any]]:
-        """All mSearch collections (raw dicts), cached for ``msearch_collections_cache_ttl_seconds``.
+    def list_collections(self, force_refresh: bool = False) -> list[dict[str, str]]:
+        """Every collection the account can search, cached for
+        ``MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS``.
 
-        Returns the last good list on transient failure, or an empty list when no
-        credentials are configured / nothing has ever been fetched.
+        mSearch publishes new collection versions rarely. The background
+        discovery task in ``app.main`` re-fetches the list daily; the TTL is
+        only the request-side fallback for when that refresh keeps failing.
+        A failed fetch returns the last good list, and without credentials the
+        list is empty.
         """
 
         if not self.settings.msearch_username or not self.settings.msearch_password:
             return []
 
-        cache_key = self.base_url
-        cached = _collections_cache.get(cache_key)
         now = time.time()
+        fetched_at = self._collections_fetched_at
         ttl_seconds = self.settings.msearch_collections_cache_ttl_seconds
-        if cached and not force_refresh and now - cached.fetched_at < ttl_seconds:
-            return cached.collections
+        if fetched_at is not None and not force_refresh and now - fetched_at < ttl_seconds:
+            return self._collections
 
         try:
             with httpx.Client(timeout=min(self.settings.msearch_timeout, 10.0), transport=self._transport) as client:
@@ -69,38 +54,22 @@ class MSearchRetriever:
                 response.raise_for_status()
                 data = response.json()
         except Exception:
-            return cached.collections if cached else []
+            return self._collections
 
         collections = data.get("collections") if isinstance(data, dict) else None
         if not isinstance(collections, list):
-            return cached.collections if cached else []
-        collections = [item for item in collections if isinstance(item, dict)]
-        _collections_cache[cache_key] = _CollectionsCacheEntry(collections=collections, fetched_at=now)
-        return collections
-
-    def live_collections_by_prefix(self, force_refresh: bool = False) -> dict[str, list[dict[str, str]]]:
-        """Live mSearch collections grouped by the configured WP collection prefixes.
-
-        A collection named ``<prefix>-...`` belongs to the WP with that
-        ``collection_prefix``. Each WP's list is newest-first. Empty dict when the live list is
-        unavailable, so callers fall back to the static WP config collections.
-        """
-
-        return _group_collections_by_prefix(self._fetch_collections(force_refresh), wp_collection_prefixes())
-
-    def restricted_collection_ids(self) -> dict[str, list[str]]:
-        """Live mSearch collection id -> allowed provider ids, for the
-        collections of provider-restricted WPs (for policy)."""
-
-        restricted = restricted_collection_prefixes()
-        if not restricted:
-            return {}
-        grouped = self.live_collections_by_prefix()
-        return {
-            collection["collection_id"]: allowed
-            for prefix, allowed in restricted.items()
-            for collection in grouped.get(prefix, [])
-        }
+            return self._collections
+        self._collections = [
+            {
+                "collection_id": collection_id,
+                "collection_name": _string(item.get("collection_name")),
+                "last_modified": _string(item.get("last_modified")),
+            }
+            for item in collections
+            if isinstance(item, dict) and (collection_id := _string(item.get("collection_id")))
+        ]
+        self._collections_fetched_at = now
+        return self._collections
 
     def retrieve(
         self,
@@ -268,30 +237,6 @@ def _document_text(item: dict[str, Any], document: dict[str, Any]) -> str:
 
 def _unique_word_count(text: str) -> int:
     return len({word.casefold() for word in re.findall(r"[^\W_]+", text)})
-
-
-def _group_collections_by_prefix(
-    collections: list[dict[str, Any]],
-    prefixes: set[str],
-) -> dict[str, list[dict[str, str]]]:
-    grouped: dict[str, list[dict[str, str]]] = {}
-    for item in collections:
-        name = _string(item.get("collection_name"))
-        collection_id = _string(item.get("collection_id"))
-        prefix = name.split("-", 1)[0].lower()
-        if prefix not in prefixes or not collection_id:
-            continue
-        grouped.setdefault(prefix, []).append(
-            {
-                "collection_id": collection_id,
-                "collection_name": name,
-                "last_modified": _string(item.get("last_modified")),
-            }
-        )
-    for entries in grouped.values():
-        # Newest first so the default selection lands on the latest version.
-        entries.sort(key=lambda entry: entry["last_modified"], reverse=True)
-    return grouped
 
 
 def _trim_doc_id(doc_id: str) -> str:

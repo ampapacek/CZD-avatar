@@ -29,10 +29,6 @@ class ProviderRestrictionTests(unittest.TestCase):
         patcher = patch.object(main, "provider_presets", PROVIDERS)
         patcher.start()
         self.addCleanup(patcher.stop)
-        # No live mSearch list in tests: only the configured ids count.
-        live = patch.object(main.pipeline.msearch_retriever, "restricted_collection_ids", return_value={})
-        live.start()
-        self.addCleanup(live.stop)
 
     def _check(self, wp_id: str | None, collection: str, provider: str, base_url: str) -> None:
         main._enforce_msearch_collection_policy(wp_id, collection, provider, base_url)
@@ -55,11 +51,13 @@ class ProviderRestrictionTests(unittest.TestCase):
             self._check("WP1-historie", RESTRICTED_COLLECTION, "other", "https://other.test.invalid/v1")
 
     def test_live_collections_of_a_restricted_wp_are_restricted(self) -> None:
-        with patch.object(
-            main.pipeline.msearch_retriever, "restricted_collection_ids", return_value={"live-wp2": ["test"]}
-        ):
-            with self.assertRaises(HTTPException):
-                self._check(None, "live-wp2", "other", "https://other.test.invalid/v1")
+        # A live collection under the restricted WP's prefix that the config does not list.
+        main.pipeline.retrievers.get("msearch").collections = [
+            {"collection_id": "live-wp2", "collection_name": "wp2-new-version", "last_modified": "2026-01-01"}
+        ]
+
+        with self.assertRaises(HTTPException):
+            self._check(None, "live-wp2", "other", "https://other.test.invalid/v1")
 
     def test_unrestricted_wp_takes_any_provider(self) -> None:
         self._check("WP1-historie", OPEN_COLLECTION, "other", "https://other.test.invalid/v1")
@@ -74,8 +72,7 @@ class UnknownWpTests(unittest.TestCase):
     def test_settings_lists_only_the_configured_wps(self) -> None:
         instance = wp_config.instance_config()
         wp_config.set_instance_config(dataclasses.replace(instance, wps=instance.wps[:1]))
-        with patch.object(main.pipeline.msearch_retriever, "live_collections_by_prefix", return_value={}):
-            payload = TestClient(main.app).get("/settings").json()
+        payload = TestClient(main.app).get("/settings").json()
         self.assertEqual([wp["id"] for wp in payload["wps"]], ["WP1-historie"])
         self.assertEqual(payload["default_wp"], "WP1-historie")
         self.assertEqual(payload["shared_presets"], True)
@@ -146,10 +143,7 @@ class StartupTests(unittest.TestCase):
 class RestrictedChatEndToEndTests(unittest.TestCase):
     def test_chat_with_a_custom_url_on_a_restricted_collection_is_refused(self) -> None:
         public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))]
-        with (
-            patch("socket.getaddrinfo", return_value=public),
-            patch.object(main.pipeline.msearch_retriever, "restricted_collection_ids", return_value={}),
-        ):
+        with patch("socket.getaddrinfo", return_value=public):
             response = TestClient(main.app).post(
                 "/chat",
                 json={

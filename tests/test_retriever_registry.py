@@ -4,7 +4,6 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -121,11 +120,9 @@ class RequestToRetrieverTests(unittest.TestCase):
     """The flat request fields reach the retriever as collection, limit and options."""
 
     def retrieve(self, body: dict) -> tuple[dict, dict]:
-        retriever = FakeRetriever(
-            [{"chunk_id": "c1", "text": "text", "metadata": {"title": "Doc"}, "score": 0.9}]
-        )
-        with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=retriever)):
-            response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
+        retriever = main.pipeline.retrievers.get("msearch")
+        retriever.records = [{"chunk_id": "c1", "text": "text", "metadata": {"title": "Doc"}, "score": 0.9}]
+        response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
         self.assertEqual(response.status_code, 200, response.text)
         (call,) = retriever.calls
         return call, response.json()

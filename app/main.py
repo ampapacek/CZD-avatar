@@ -88,7 +88,6 @@ from app.models import (
 )
 from app.rag.answer_cleanup import strip_model_source_list
 from app.retrieval.base import RetrievalParams
-from app.retrieval.msearch import clear_collections_cache
 from app.rag.model_metadata import (
     ReasoningSupport,
     load_model_metadata,
@@ -144,14 +143,17 @@ from app.rag.wp_config import (
     builtin_prompt_names,
     default_wp_id,
     get_wp_config,
+    group_collections_by_prefix,
     is_valid_wp_id,
     load_instance_config,
     load_wp_configs,
     resolve_wp_id,
+    restricted_collection_prefixes,
     restricted_msearch_collection_ids,
     set_instance_config,
     shared_presets_enabled,
     wp_allowed_providers,
+    wp_collection_prefixes,
     wp_public_payload,
 )
 
@@ -396,7 +398,7 @@ async def _prewarm_discovery() -> None:
         "Startup",
         (
             ("provider discovery", _refresh_provider_state),
-            ("mSearch collection discovery", pipeline.msearch_retriever.live_collections_by_prefix),
+            ("mSearch collection discovery", pipeline.retrievers.list_collections),
         ),
     )
 
@@ -421,7 +423,7 @@ async def _discovery_loop(interval_seconds: float) -> None:
                 ("provider discovery", _refresh_provider_state_in_background),
                 (
                     "mSearch collection discovery",
-                    functools.partial(pipeline.msearch_retriever.live_collections_by_prefix, force_refresh=True),
+                    functools.partial(pipeline.retrievers.list_collections, force_refresh=True),
                 ),
             ),
         )
@@ -471,7 +473,24 @@ def _restricted_msearch_collection_ids() -> dict[str, list[str]]:
     every provider-restricted WP, plus its configured ids for when the live list
     is unavailable."""
 
-    return {**pipeline.msearch_retriever.restricted_collection_ids(), **restricted_msearch_collection_ids()}
+    restricted = restricted_collection_prefixes()
+    grouped = _live_collections_by_prefix() if restricted else {}
+    live = {
+        collection["collection_id"]: allowed
+        for prefix, allowed in restricted.items()
+        for collection in grouped.get(prefix, [])
+    }
+    return {**live, **restricted_msearch_collection_ids()}
+
+
+def _live_collections_by_prefix(force_refresh: bool = False) -> dict[str, list[dict[str, str]]]:
+    """The retrievers' live collections by WP collection prefix, newest first.
+
+    Empty when the live list is unavailable, so callers fall back to the WP
+    config's collections.
+    """
+
+    return group_collections_by_prefix(pipeline.retrievers.list_collections(force_refresh), wp_collection_prefixes())
 
 
 def _provider_is(provider_id: str, llm_provider: str | None, llm_base_url: str | None) -> bool:
@@ -744,7 +763,7 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
     }
 
 
-def _wps_payload_with_live_collections() -> list[dict[str, object]]:
+def _wps_payload_with_live_collections(force_refresh: bool = False) -> list[dict[str, object]]:
     """WP payload with each WP's collections replaced by the live mSearch list.
 
     The live list (cached 1h) holds every collection version for the WP, newest
@@ -752,7 +771,7 @@ def _wps_payload_with_live_collections() -> list[dict[str, object]]:
     offline fallback.
     """
 
-    grouped = pipeline.msearch_retriever.live_collections_by_prefix()
+    grouped = _live_collections_by_prefix(force_refresh)
     payload = wp_public_payload()
     builtin_overrides = load_builtin_prompt_overrides(settings.prompt_presets_path)
     for wp in payload:
@@ -823,15 +842,12 @@ def _claim_forced_provider_refresh() -> bool:
 
 @app.post("/llm-providers/refresh")
 def refresh_llm_providers() -> dict[str, object]:
-    if _claim_forced_provider_refresh():
-        _refresh_provider_state(force_model_refresh=True)
-        # Drop the cached mSearch collection list and re-fetch it now, so the refresh
-        # button updates the per-WP collection options too (not just on next load).
-        clear_collections_cache()
-    else:
-        # Within the cooldown: answer with the lists fetched moments ago.
-        _refresh_provider_state()
-    return {**_llm_settings_payload(), "wps": _wps_payload_with_live_collections()}
+    forced = _claim_forced_provider_refresh()
+    # Within the cooldown: answer with the lists fetched moments ago.
+    _refresh_provider_state(force_model_refresh=forced)
+    # A forced refresh re-fetches the live collection list too, so the refresh
+    # button updates the per-WP collection options (not just on next load).
+    return {**_llm_settings_payload(), "wps": _wps_payload_with_live_collections(force_refresh=forced)}
 
 
 def _load_questions_for_wp(wp_id: str | None) -> tuple[str, list[str]]:

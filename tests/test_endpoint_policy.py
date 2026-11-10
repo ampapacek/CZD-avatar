@@ -83,30 +83,25 @@ class PolicyErrorStatusTests(unittest.TestCase):
         )
 
     def test_settings_prefers_configured_collection_over_newest_live(self) -> None:
-        original_live_collections = main.pipeline.msearch_retriever.live_collections_by_prefix
-        main.pipeline.msearch_retriever.live_collections_by_prefix = lambda: {
-            "wp1": [
-                {
-                    "collection_id": "newest-id",
-                    "collection_name": "wp1-histoedu-2026-06-01",
-                    "last_modified": "2026-06-01",
-                },
-                {
-                    "collection_id": "configured-id",
-                    "collection_name": "wp1-histoedu-v2026-02",
-                    "last_modified": "2026-02-01",
-                },
-                {
-                    "collection_id": "older-id",
-                    "collection_name": "wp1-histoedu-2025-10-22",
-                    "last_modified": "2025-10-22",
-                },
-            ]
-        }
-        try:
-            response = self.client.get("/settings")
-        finally:
-            main.pipeline.msearch_retriever.live_collections_by_prefix = original_live_collections
+        main.pipeline.retrievers.get("msearch").collections = [
+            {
+                "collection_id": "older-id",
+                "collection_name": "wp1-histoedu-2025-10-22",
+                "last_modified": "2025-10-22",
+            },
+            {
+                "collection_id": "newest-id",
+                "collection_name": "wp1-histoedu-2026-06-01",
+                "last_modified": "2026-06-01",
+            },
+            {
+                "collection_id": "configured-id",
+                "collection_name": "wp1-histoedu-v2026-02",
+                "last_modified": "2026-02-01",
+            },
+        ]
+
+        response = self.client.get("/settings")
 
         self.assertEqual(response.status_code, 200, response.text)
         wp1 = next(wp for wp in response.json()["wps"] if wp["id"] == "WP1-historie")

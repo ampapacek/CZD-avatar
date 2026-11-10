@@ -11,6 +11,7 @@ from app.rag.wp_config import (
     InstanceConfigError,
     default_wp_id,
     get_wp_config,
+    group_collections_by_prefix,
     is_valid_wp_id,
     load_instance_config,
     load_wp_configs,
@@ -101,6 +102,35 @@ class ActiveInstanceTests(unittest.TestCase):
         assert wp1 is not None
         ucitel = next(prompt for prompt in wp1.builtin_prompts if prompt.id == "wp1-ucitel")
         self.assertEqual(ucitel.system_prompt, "Jsi testovací učitel. Cituj zdroje jako [^Z1].\n\nDélka: {length}")
+
+
+class CollectionGroupingTests(unittest.TestCase):
+    def test_groups_all_versions_per_wp_newest_first(self) -> None:
+        collections = [
+            {"collection_id": "a", "collection_name": "wp1-histoedu-v2026-01", "last_modified": "2026-01-10"},
+            {"collection_id": "b", "collection_name": "wp1-histoedu-v2026-02", "last_modified": "2026-02-10"},
+            {"collection_id": "c", "collection_name": "wp3-law-v2026-02", "last_modified": "2026-02-01"},
+            {"collection_id": "d", "collection_name": "public-misc", "last_modified": "2026-03-01"},
+        ]
+
+        grouped = group_collections_by_prefix(collections, {"wp1", "wp2", "wp3", "public-x"})
+
+        # All wp1 versions kept, newest first; entries outside the configured
+        # prefixes dropped.
+        self.assertEqual([entry["collection_id"] for entry in grouped["wp1"]], ["b", "a"])
+        self.assertEqual([entry["collection_id"] for entry in grouped["wp3"]], ["c"])
+        self.assertNotIn("wp2", grouped)
+        self.assertNotIn("public", grouped)
+
+    def test_groups_only_the_configured_prefixes(self) -> None:
+        collections = [
+            {"collection_id": "a", "collection_name": "WP1-histoedu-v1", "last_modified": "2026-01-10"},
+            {"collection_id": "b", "collection_name": "kurz-dejepis-v1", "last_modified": "2026-02-10"},
+        ]
+
+        grouped = group_collections_by_prefix(collections, {"kurz"})
+
+        self.assertEqual(grouped, {"kurz": [{"collection_id": "b", "collection_name": "kurz-dejepis-v1", "last_modified": "2026-02-10"}]})
 
 
 class ExampleFileTests(unittest.TestCase):

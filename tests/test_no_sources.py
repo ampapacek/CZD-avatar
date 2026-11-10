@@ -118,7 +118,6 @@ class NoSourcesEndpointTests(unittest.TestCase):
             patch("app.main._resolve_llm_request", return_value=(
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
-            patch.object(main.pipeline.msearch_retriever, "retrieve", side_effect=AssertionError("retrieved")),
             patch(
                 "app.rag.llm.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),
@@ -134,6 +133,7 @@ class NoSourcesEndpointTests(unittest.TestCase):
                     **body,
                 },
             )
+        self.assertEqual(main.pipeline.retrievers.get("msearch").calls, [])
         return response.text, upstream_bodies
 
     def test_stream_skips_retrieval_and_the_provider_restriction(self) -> None:

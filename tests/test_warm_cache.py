@@ -73,9 +73,6 @@ def browser_body(app_settings, wp, profile, provider, question):
 class WarmTestCase(EndpointTestCase):
     def setUp(self) -> None:
         super().setUp()
-        live = patch.object(main.pipeline.msearch_retriever, "live_collections_by_prefix", return_value={})
-        live.start()
-        self.addCleanup(live.stop)
         self.app_settings = self.client.get("/settings").json()
         self.provider = self.app_settings["llm_providers"][0]
 

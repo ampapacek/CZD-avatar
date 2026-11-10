@@ -254,12 +254,7 @@ class PromptPresetEndpointTests(unittest.TestCase):
         self.assertEqual(set(override), {"query_transform"})
         self.assertNotIn("system_prompt", override)
 
-        with patch.object(
-            main.pipeline.msearch_retriever,
-            "live_collections_by_prefix",
-            return_value={},
-        ):
-            wps = main._wps_payload_with_live_collections()
+        wps = main._wps_payload_with_live_collections()
         builtin = next(
             prompt
             for wp in wps
