@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import accounts as accounts_api
 from app.api import deps
 from app.accounts import AccountStore, HistoryLimitError, HistoryLimits, LoginThrottle
 from app.stores.shared_history import JsonSharedHistoryStore
@@ -79,7 +80,7 @@ class EndpointTests(unittest.TestCase):
         self.patches = [
             patch.object(deps.settings, "auth_enabled", True),
             patch.object(deps.settings, "user_history_max_entries", 3),
-            patch.object(auth, "login_throttle", LoginThrottle()),
+            patch.object(accounts_api, "login_throttle", LoginThrottle()),
         ]
         for item in self.patches:
             item.start()
@@ -166,7 +167,7 @@ class OwnershipTests(unittest.TestCase):
             patch.object(deps.settings, "auth_enabled", False),
             patch.object(deps, "shared_history_store", JsonSharedHistoryStore(Path(self.tmp.name) / "shared.json")),
             patch.object(deps.settings, "admin_password", ""),
-            patch.object(auth, "login_throttle", LoginThrottle()),
+            patch.object(accounts_api, "login_throttle", LoginThrottle()),
         ]
         for item in self.patches:
             item.start()

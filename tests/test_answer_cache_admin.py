@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import accounts as accounts_api
 from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
 from app.admin_password_guard import AdminPasswordGuard
@@ -202,7 +203,7 @@ class AccountAdminTests(AdminTestCase):
         auth.set_store(self.store)
         for item in (
             patch.object(deps.settings, "auth_enabled", True),
-            patch.object(auth, "login_throttle", LoginThrottle()),
+            patch.object(accounts_api, "login_throttle", LoginThrottle()),
         ):
             item.start()
             self.addCleanup(item.stop)

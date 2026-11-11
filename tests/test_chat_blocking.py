@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 import app.analytics as analytics_module
 from app import auth, main
+from app.api import accounts as accounts_api
 from app.api import chat as chat_api
 from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
@@ -229,7 +230,7 @@ class BlockingChatQuotaTests(BlockingChatTestCase):
         self.contexts += [
             patch.object(deps.settings, "auth_enabled", True),
             patch.object(deps.settings, "user_daily_request_limit", 1),
-            patch.object(auth, "login_throttle", LoginThrottle()),
+            patch.object(accounts_api, "login_throttle", LoginThrottle()),
         ]
         for context in self.contexts[-3:]:
             context.__enter__()

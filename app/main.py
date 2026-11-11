@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.analytics import configure as configure_analytics
 from app.api import (
+    accounts,
     answer_cache,
     chat,
     deps,
@@ -30,7 +31,7 @@ from app.api import (
     settings as settings_api,
     shared_history,
 )
-from app.auth import AuthMiddleware, get_store as get_account_store, router as auth_router
+from app.auth import AuthMiddleware, get_store as get_account_store
 from app.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -137,7 +138,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="rag-avatar", version="0.1.0", lifespan=lifespan)
 app.add_middleware(AuthMiddleware)
-app.include_router(auth_router)
+app.include_router(accounts.router)
 app.mount("/static", StaticFiles(directory=pages.static_dir), name="static")
 for module in (
     pages,

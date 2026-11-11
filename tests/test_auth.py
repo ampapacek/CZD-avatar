@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import accounts as accounts_api
 from app.api import deps
 from app.api import prompt_presets as prompt_presets_api
 from app.accounts import AccountStore, LoginThrottle, RateWindow
@@ -23,9 +24,9 @@ class AuthTestCase(unittest.TestCase):
             patch.object(deps.settings, "auth_enabled", True),
             patch.object(deps.settings, "user_daily_request_limit", 2),
             patch.object(deps.settings, "admin_password", ""),
-            patch.object(auth, "login_throttle", LoginThrottle()),
-            patch.object(auth, "registration_rate", RateWindow(100, 600)),
-            patch.object(auth, "failed_login_rate", RateWindow(100, 60)),
+            patch.object(accounts_api, "login_throttle", LoginThrottle()),
+            patch.object(accounts_api, "registration_rate", RateWindow(100, 600)),
+            patch.object(accounts_api, "failed_login_rate", RateWindow(100, 60)),
         ]
         for item in self.patches:
             item.start()
@@ -92,7 +93,7 @@ class GateTests(AuthTestCase):
         self.assertEqual(response.status_code, 429)
 
     def test_failed_logins_are_limited_for_the_whole_server(self) -> None:
-        with patch.object(auth, "failed_login_rate", RateWindow(2, 60)):
+        with patch.object(accounts_api, "failed_login_rate", RateWindow(2, 60)):
             # A new email each time, so the per-email lockout never triggers.
             self.assertEqual(self.login("a@seznam.cz", "wrong password").status_code, 401)
             self.assertEqual(self.login("b@seznam.cz", "wrong password").status_code, 401)
@@ -230,7 +231,7 @@ class RegistrationTests(AuthTestCase):
 
     def test_registrations_are_rate_limited(self) -> None:
         self.store.set_registration_mode("open")
-        with patch.object(auth, "registration_rate", RateWindow(2, 600)):
+        with patch.object(accounts_api, "registration_rate", RateWindow(2, 600)):
             self.assertEqual(self.register("a@seznam.cz").status_code, 200)
             self.assertEqual(self.register("b@seznam.cz").status_code, 200)
             response = self.register("c@seznam.cz")
@@ -238,7 +239,7 @@ class RegistrationTests(AuthTestCase):
         self.assertIsNone(self.store.find_user("c@seznam.cz"))
 
     def test_pending_accounts_are_capped(self) -> None:
-        with patch.object(auth, "MAX_PENDING_USERS", 1):
+        with patch.object(accounts_api, "MAX_PENDING_USERS", 1):
             self.assertEqual(self.register("a@seznam.cz").status_code, 200)
             self.assertEqual(self.register("b@seznam.cz").status_code, 429)
             # Open mode creates active accounts, so the pending cap does not apply.
@@ -247,7 +248,7 @@ class RegistrationTests(AuthTestCase):
 
     def test_pending_cap_holds_when_parallel_requests_pass_the_precheck(self) -> None:
         # Every request saw a free slot in the cheap precheck; the INSERT decides.
-        with patch.object(auth, "MAX_PENDING_USERS", 1), patch.object(self.store, "count_users", return_value=0):
+        with patch.object(accounts_api, "MAX_PENDING_USERS", 1), patch.object(self.store, "count_users", return_value=0):
             self.assertEqual(self.register("a@seznam.cz").status_code, 200)
             self.assertEqual(self.register("b@seznam.cz").status_code, 429)
         self.assertIsNone(self.store.find_user("b@seznam.cz"))
