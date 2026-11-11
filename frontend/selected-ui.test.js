@@ -18,7 +18,7 @@ describe("selected main-screen structure", () => {
     expect(responseSettings.querySelector(".prompt-control > span").textContent.trim()).toBe("Profil");
     expect(responseSettings.querySelector("#placeholderControls")).not.toBeNull();
     expect(document.querySelector(".composer > .model-settings > summary").textContent.trim()).toBe("Model");
-    const collection = document.querySelector("#msearchCollection");
+    const collection = document.querySelector("#retrievalCollection");
     expect(collection.closest("details")?.querySelector("summary")?.textContent.trim()).toBe("Pokročilé nastavení");
     expect(document.querySelector("#placeholderControls").closest("details")).toBe(responseSettings);
   });

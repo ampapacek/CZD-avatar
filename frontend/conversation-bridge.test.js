@@ -152,11 +152,10 @@ describe("continue-in-conversation wiring", () => {
 
 describe("continuationFromHistoryEntry", () => {
   const baseSettings = {
-    settings_version: 2,
+    settings_version: 3,
     wp_id: "WP1-historie",
     model: "current-model",
-    top_k: 5,
-    msearch_rescore: true,
+    retrieval: { retriever: "msearch", collection: "c-now", top_k: 5, options: { rescore: true } },
     reasoning_effort: "low",
   };
 
@@ -172,7 +171,7 @@ describe("continuationFromHistoryEntry", () => {
       settings: {
         wp_id: "WP2-media",
         model: "gpt-oss-120b",
-        top_k: 8,
+        retrieval: { retriever: "msearch", collection: "c-then", top_k: 8, rerank: { enabled: false } },
         reasoning_effort: null,
         system_prompt: "Systém",
         llm_base_url: "https://example.test/v1",
@@ -192,12 +191,12 @@ describe("continuationFromHistoryEntry", () => {
 
     expect(conversation.title).toBe("Kdo byl…");
     expect(conversation.settings).toEqual({
-      settings_version: 2,
+      settings_version: 3,
       wp_id: "WP2-media",
       model: "gpt-oss-120b",
-      top_k: 8,
-      // Not recorded by this entry, so today's value.
-      msearch_rescore: true,
+      // The entry's collection and count; its options were not recorded, so
+      // today's, and no reranker.
+      retrieval: { retriever: "msearch", collection: "c-then", top_k: 8, options: { rescore: true } },
       // The payload's "no choice" is the snapshot's empty select value.
       reasoning_effort: "",
       system_prompt: "Systém",

@@ -49,9 +49,8 @@ const appliedQueryTransformNote = document.querySelector("#appliedQueryTransform
 const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap");
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
-const msearchCollection = document.querySelector("#msearchCollection");
-const msearchMinConfidence = document.querySelector("#msearchMinConfidence");
-const msearchMinConfidenceValue = document.querySelector("#msearchMinConfidenceValue");
+const retrievalCollection = document.querySelector("#retrievalCollection");
+const retrievalOptionsBox = document.querySelector("#retrievalOptions");
 const wpSelect = document.querySelector("#wpSelect");
 const settingsWpSelect = document.querySelector("#settingsWpSelect");
 const activePromptPreset = document.querySelector("#activePromptPreset");
@@ -133,11 +132,7 @@ const deleteQueryTransformActionButton = document.querySelector("#deleteQueryTra
 const saveQueryTransformActionButton = document.querySelector("#saveQueryTransformActionButton");
 const topK = document.querySelector("#topK");
 const topKValue = document.querySelector("#topKValue");
-const msearchRescore = document.querySelector("#msearchRescore");
 const msearchRescoreNote = document.querySelector("#msearchRescoreNote");
-const rescoreThresholdNote = document.querySelector("#rescoreThresholdNote");
-const minRelativeScore = document.querySelector("#minRelativeScore");
-const minRelativeScoreValue = document.querySelector("#minRelativeScoreValue");
 const submitButton = document.querySelector("#submitButton");
 const cancelButton = document.querySelector("#cancelButton");
 const randomQuestionButton = document.querySelector("#randomQuestionButton");
@@ -272,15 +267,10 @@ const convCustomModelField = document.querySelector("#convCustomModelField");
 const convCustomModel = document.querySelector("#convCustomModel");
 const convContextWindowTokens = document.querySelector("#convContextWindowTokens");
 const convModelContextWindowNote = document.querySelector("#convModelContextWindowNote");
-const convMsearchCollection = document.querySelector("#convMsearchCollection");
+const convRetrievalCollection = document.querySelector("#convRetrievalCollection");
 const convTopK = document.querySelector("#convTopK");
 const convTopKValue = document.querySelector("#convTopKValue");
-const convMinRelativeScore = document.querySelector("#convMinRelativeScore");
-const convMinRelativeScoreValue = document.querySelector("#convMinRelativeScoreValue");
-const convMsearchMinConfidence = document.querySelector("#convMsearchMinConfidence");
-const convMsearchMinConfidenceValue = document.querySelector("#convMsearchMinConfidenceValue");
-const convMsearchRescore = document.querySelector("#convMsearchRescore");
-const convRescoreThresholdNote = document.querySelector("#convRescoreThresholdNote");
+const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
 const convReasoningEffortField = document.querySelector("#convReasoningEffortField");
 const convReasoningEffort = document.querySelector("#convReasoningEffort");
 const convPlaceholderControls = document.querySelector("#convPlaceholderControls");
@@ -1027,13 +1017,13 @@ async function prepareAutomaticQueryTransform(signal, turnId) {
   });
 }
 
-function wpDefaultCollectionMsearchId(wp) {
+function wpDefaultCollectionKey(wp) {
   if (!wp) {
     return "";
   }
   const collections = wp.collections || [];
-  const preferred = collections.find((collection) => collection.id === wp.default_collection_id);
-  return (preferred || collections[0])?.msearch_collection_id || "";
+  const chosen = collections.find((collection) => collection.id === wp.default_collection_id) || collections[0];
+  return chosen ? Avatar.collectionKey(chosen.retriever, chosen.collection) : "";
 }
 
 function populateWpSelect() {
@@ -1147,10 +1137,9 @@ function selectWp(wpId, { promptId, collectionId } = {}) {
   const wp = getWpConfig(activeWpId);
   // Switching WP keeps "Bez zdrojů" on; otherwise the WP's default collection.
   const keepNoSources = !collectionId && !currentUsesSources();
-  populateMsearchCollections(
-    collectionId || (keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionMsearchId(wp)),
+  populateCollections(
+    collectionId || (keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionKey(wp)),
   );
-  updateRescoreThresholdNote();
   const targetPrompt = promptId && promptPresetExists(promptId)
     ? promptId
     : defaultPromptPresetId(activeWpId);
@@ -1203,7 +1192,7 @@ async function loadSettings() {
   activeWpId = resolveWpId(settings.default_wp);
   syncProviderOptionsToWp(selectedProvider);
   populateWpSelect();
-  populateMsearchCollections(wpDefaultCollectionMsearchId(getWpConfig(activeWpId)));
+  populateCollections(wpDefaultCollectionKey(getWpConfig(activeWpId)));
   // Start the active WP's prepared-question request as soon as the WP is known.
   // It must not wait behind prompt-profile loading before prefilling the main
   // question field.
@@ -1212,17 +1201,11 @@ async function loadSettings() {
     questionSnapshot: question.value,
     questionRevisionSnapshot: questionEditRevision,
   });
-  msearchMinConfidence.value = settings.msearch_defaults?.min_confidence ?? 0;
-  topK.value = settings.msearch_defaults?.max_results ?? settings.top_k ?? 10;
+  topK.value = settings.retrieval?.top_k ?? 10;
   systemPrompt.value = settings.prompt_defaults?.system_prompt || "";
   userPromptTemplate.value = settings.prompt_defaults?.user_prompt_template || "";
   updatePromptTemplateWarning();
   topKValue.value = topK.value;
-  minRelativeScore.value = settings.retrieval_defaults?.min_relative_score ?? 0.3;
-  msearchRescore.checked = Boolean(settings.retrieval_defaults?.msearch_rescore);
-  updateMsearchConfidenceLabel();
-  updateThresholdLabels();
-  updateRescoreThresholdNote();
   applyTheme(localStorage.getItem("theme") || "light");
   await historyReady;
   renderAccountHistoryMode();
@@ -1279,7 +1262,8 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   currentOmittedChunks = [];
   currentBaselineChunks = [];
   baselineVisible = false;
-  currentMsearchRescoreUsed = msearchRescore.checked;
+  // mSearch's own rescoring reorders the sources; the panel says so.
+  currentMsearchRescoreUsed = currentRetrievalOptionValues().rescore === true;
   currentBudgetWarnings = [];
   currentTokenBudget = null;
   currentConversationSummary = "";
@@ -1391,7 +1375,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
           currentConversationSummary = sourceData.conversation_summary || "";
           currentAnswerSources = sourceData.sources || chunksToSources(currentRetrievedChunks);
           renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
-          statusEl.textContent = Avatar.retrievalEnabled({ collection: payload.msearch_collection, topK: payload.top_k })
+          statusEl.textContent = payload.use_sources && payload.retrieval.top_k > 0
             ? `Nalezeno ${currentRetrievedChunks.length} chunků, odpovídám...`
             : "Odpovídám...";
         },
@@ -2116,16 +2100,33 @@ topK.addEventListener("input", () => {
   updateSourceModeUi();
 });
 
-function updateMsearchConfidenceLabel() {
-  msearchMinConfidenceValue.value = Number(msearchMinConfidence.value).toFixed(2);
+// The retriever options of the main page and the conversation settings show
+// the same values. An edit in one box is read back and drawn into the other.
+function handleRetrievalOptionEdit(event) {
+  const box = event.currentTarget;
+  if (!event.target.dataset?.option) {
+    return;
+  }
+  const retriever = currentRetrieverDescriptor();
+  retrievalOptionState = { ...retrievalOptionState, values: Avatar.readOptionControls(box, retriever) };
+  const other = box === retrievalOptionsBox ? convRetrievalOptionsBox : retrievalOptionsBox;
+  if (other) {
+    Avatar.renderOptionControls(other, retriever, retrievalOptionState.values, { compact: other === convRetrievalOptionsBox });
+    updateSourceModeUi();
+  }
+  if (box === convRetrievalOptionsBox) {
+    if (event.type === "input") {
+      scheduleActiveConversationSettingsPersist();
+    } else {
+      flushActiveConversationSettingsPersist({ force: true });
+    }
+  }
 }
 
-function updateThresholdLabels() {
-  minRelativeScoreValue.value = Number(minRelativeScore.value).toFixed(2);
+for (const box of [retrievalOptionsBox, convRetrievalOptionsBox]) {
+  box?.addEventListener("input", handleRetrievalOptionEdit);
+  box?.addEventListener("change", handleRetrievalOptionEdit);
 }
-
-msearchMinConfidence.addEventListener("input", updateMsearchConfidenceLabel);
-minRelativeScore.addEventListener("input", updateThresholdLabels);
 
 // Editing the prompt text can change which {tokens} are used, so re-render the
 // main-page controls (resetting values to the resolved defaults) and refresh the
@@ -2157,7 +2158,10 @@ settingsWpSelect?.addEventListener("change", async () => {
   flushSettingsDialogEdits();
   syncSettingsWp(nextWpId);
 });
-msearchCollection.addEventListener("change", updateSourceModeUi);
+retrievalCollection.addEventListener("change", () => {
+  syncRetrievalOptionsToCollection();
+  updateSourceModeUi();
+});
 activePromptPreset.addEventListener("change", () => switchPromptPreset(activePromptPreset.value));
 promptPreset.addEventListener("change", () => switchPromptPreset(promptPreset.value));
 newPromptButton.addEventListener("click", openNewPromptDialog);
@@ -2190,13 +2194,12 @@ llmProvider.addEventListener("change", () => {
   loadProviderValues(providerId, { preferStored: true });
   refreshModelOptions(appSettings);
   updateContextWindowForSelectedModel();
-  populateMsearchCollections(msearchCollection.value);
-  updateRescoreThresholdNote();
+  populateCollections(retrievalCollection.value);
   persistLlmSettings();
 });
 llmBaseUrl.addEventListener("input", () => {
   persistLlmSettings();
-  populateMsearchCollections(msearchCollection.value);
+  populateCollections(retrievalCollection.value);
 });
 llmApiKey.addEventListener("input", () => {
   persistLlmSettings();
@@ -2264,7 +2267,7 @@ customProviderName.addEventListener("input", () => {
 customProviderBaseUrl.addEventListener("input", () => {
   persistLlmSettings();
   loadProviderValues(llmProvider.value, { preferStored: true });
-  populateMsearchCollections(msearchCollection.value);
+  populateCollections(retrievalCollection.value);
 });
 saveCustomProviderApiKeyButton.addEventListener("click", () => {
   if (!customProviderApiKey.value.trim()) {
@@ -2323,7 +2326,7 @@ function buildRequestPayload(overrides = {}) {
     question: question.value,
     // wp_id / prompt_preset_id / prompt_preset_name are carried for the saved
     // history entry's labels (rendered client-side); the server ignores them and
-    // resolves prompts/collections from system_prompt + msearch_collection.
+    // resolves prompts/collections from system_prompt + retrieval.
     wp_id: activeWpId,
     prompt_preset_id: activePrompt.id,
     prompt_preset_name: activePrompt.name,
@@ -2342,20 +2345,13 @@ function buildRequestPayload(overrides = {}) {
     llm_api_key: nullableString(selectedProviderApiKey()),
     reasoning_effort: nullableString(reasoningEffort?.value),
     admin_password: llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
-    top_k: Number(topK.value),
-    retrieval_backend: "msearch",
-    msearch_collection: msearchCollection.value,
-    msearch_mode: "hybrid",
-    msearch_min_confidence: nullableNumber(msearchMinConfidence.value),
-    msearch_rescore: msearchRescore.checked,
-    min_relative_score: nullableNumber(minRelativeScore.value),
-    rerank_enabled: false,
+    // The collection selector carries the mode ("Bez zdrojů"); a conversation
+    // passes its own in `overrides`.
+    use_sources: currentUsesSources(),
+    retrieval: currentRetrievalPayload(),
     ...activeQueryTransformPayload(),
     ...overrides,
   };
-  // The collection selector carries the mode, so it also follows a
-  // conversation's own collection passed in `overrides`.
-  payload.use_sources = Avatar.collectionUsesSources(payload.msearch_collection);
   return payload;
 }
 
@@ -2366,14 +2362,7 @@ function buildRetrievePayload(overrides = {}) {
     wp_id: activeWpId,
     prompt_preset_id: activePrompt.id,
     prompt_preset_name: activePrompt.name,
-    top_k: Number(topK.value),
-    retrieval_backend: "msearch",
-    msearch_collection: msearchCollection.value,
-    msearch_mode: "hybrid",
-    msearch_min_confidence: nullableNumber(msearchMinConfidence.value),
-    msearch_rescore: msearchRescore.checked,
-    min_relative_score: nullableNumber(minRelativeScore.value),
-    rerank_enabled: false,
+    retrieval: currentRetrievalPayload(),
     ...activeQueryTransformPayload({ includeAnswerFlag: false }),
     ...overrides,
   };
@@ -2780,7 +2769,7 @@ async function refreshProviderModels() {
       // Live mSearch collections came back too; refresh the selector in place,
       // keeping the current collection selected when it still exists.
       appSettings.wps = data.wps;
-      populateMsearchCollections(msearchCollection.value);
+      populateCollections(retrievalCollection.value);
     }
     if (previousModel && Array.from(model.options).some((option) => option.value === previousModel)) {
       model.value = previousModel;
@@ -5403,42 +5392,122 @@ async function deleteSelectedPromptPreset() {
 
 // Collection options are scoped to the active WP. Each WP currently has a
 // single collection, but the data model already supports several per WP.
-function populateMsearchCollections(currentCollection) {
+function populateCollections(currentCollection) {
   const wp = getWpConfig(activeWpId);
   const collections = wp?.collections || [];
   const wpGated = !wpAllowsSelectedProvider(wp);
   const collectionOptions = collections
     .map((collection) => {
-      const value = collection.msearch_collection_id || "";
-      const label = collection.label || value;
+      const value = Avatar.collectionKey(collection.retriever, collection.collection);
+      const label = collection.label || collection.collection || collection.id;
       const disabled = wpGated ? " disabled" : "";
       return `<option value="${escapeHtml(value)}"${disabled}>${escapeHtml(label)}</option>`;
     })
     .join("");
   // "Bez zdrojů" sends nothing from a collection, so the provider restriction
   // never disables it.
-  msearchCollection.innerHTML = `${collectionOptions}<option value="${Avatar.NO_SOURCES_COLLECTION}">${escapeHtml(Avatar.NO_SOURCES_LABEL)}</option>`;
-  const options = Array.from(msearchCollection.options);
+  retrievalCollection.innerHTML = `${collectionOptions}<option value="${Avatar.NO_SOURCES_COLLECTION}">${escapeHtml(Avatar.NO_SOURCES_LABEL)}</option>`;
+  const options = Array.from(retrievalCollection.options);
   const realOptions = options.filter((option) => Avatar.collectionUsesSources(option.value));
   if (currentCollection === Avatar.NO_SOURCES_COLLECTION) {
-    msearchCollection.value = Avatar.NO_SOURCES_COLLECTION;
+    retrievalCollection.value = Avatar.NO_SOURCES_COLLECTION;
   } else {
     // A gated WP keeps showing its (disabled) collection rather than silently
     // falling back to "Bez zdrojů".
     const enabledCurrent = realOptions.find((option) => option.value === currentCollection && !option.disabled);
     const firstEnabled = realOptions.find((option) => !option.disabled);
-    msearchCollection.value = enabledCurrent?.value || firstEnabled?.value || realOptions[0]?.value || Avatar.NO_SOURCES_COLLECTION;
+    retrievalCollection.value = enabledCurrent?.value || firstEnabled?.value || realOptions[0]?.value || Avatar.NO_SOURCES_COLLECTION;
   }
+  syncRetrievalOptionsToCollection();
   updateSourceModeUi();
 }
 
 function currentUsesSources() {
-  return Avatar.collectionUsesSources(msearchCollection.value);
+  return Avatar.collectionUsesSources(retrievalCollection.value);
+}
+
+// The retriever whose options are drawn and their values. "Bez zdrojů" keeps
+// the last retriever, so its values come back with a collection.
+let retrievalOptionState = { retriever: null, values: {} };
+
+function retrieverDescriptors() {
+  return appSettings.retrieval?.retrievers || [];
+}
+
+function currentRetrieverDescriptor() {
+  return Avatar.findRetriever(retrieverDescriptors(), retrievalOptionState.retriever);
+}
+
+function currentRetrievalOptionValues() {
+  return { ...retrievalOptionState.values };
+}
+
+function renderRetrievalOptions() {
+  const retriever = currentRetrieverDescriptor();
+  Avatar.renderOptionControls(retrievalOptionsBox, retriever, retrievalOptionState.values);
+  if (convRetrievalOptionsBox) {
+    Avatar.renderOptionControls(convRetrievalOptionsBox, retriever, retrievalOptionState.values, { compact: true });
+  }
+}
+
+// After the selected collection changed: a collection on another retriever
+// draws that retriever's options, keeping the values of the options both
+// have. `values` (a restored entry's) replace the current ones.
+function syncRetrievalOptionsToCollection(values = null) {
+  const selected = Avatar.parseCollectionKey(retrievalCollection.value);
+  const retrieverId = selected?.retriever ?? retrievalOptionState.retriever
+    ?? Avatar.parseCollectionKey(wpDefaultCollectionKey(getWpConfig(activeWpId)))?.retriever ?? null;
+  if (retrieverId === retrievalOptionState.retriever && values === null) {
+    return;
+  }
+  const retriever = Avatar.findRetriever(retrieverDescriptors(), retrieverId);
+  retrievalOptionState = {
+    retriever: retrieverId,
+    values: Avatar.optionValues(retriever, values ?? retrievalOptionState.values),
+  };
+  renderRetrievalOptions();
+}
+
+// A snapshot keeps where and how to retrieve, not the reranker.
+function snapshotRetrieval({ retriever, collection, top_k: count, options }) {
+  return { retriever, collection, top_k: count, options };
+}
+
+// What the request sends as `retrieval`: the selected collection's retriever,
+// the shown options and no reranker (the browser never offers one).
+function currentRetrievalPayload() {
+  const selected = Avatar.parseCollectionKey(retrievalCollection.value);
+  return {
+    retriever: selected?.retriever ?? retrievalOptionState.retriever ?? null,
+    collection: selected?.collection ?? null,
+    top_k: Number(topK.value),
+    options: currentRetrievalOptionValues(),
+    rerank: { enabled: false },
+  };
+}
+
+// A saved `retrieval` (and whether sources were used) back into the controls.
+// A collection that is no longer offered falls back to the WP's default.
+function applyRetrievalSettings(retrieval, useSources) {
+  const saved = retrieval || {};
+  const wp = getWpConfig(activeWpId);
+  const key = useSources === false
+    ? Avatar.NO_SOURCES_COLLECTION
+    : Avatar.matchingCollectionKey(wp?.collections, saved) || wpDefaultCollectionKey(wp);
+  populateCollections(key);
+  if (saved.retriever && !Avatar.parseCollectionKey(retrievalCollection.value)) {
+    retrievalOptionState = { ...retrievalOptionState, retriever: saved.retriever };
+  }
+  syncRetrievalOptionsToCollection(saved.options || {});
+  if (saved.top_k !== undefined && saved.top_k !== null) {
+    topK.value = Number(saved.top_k);
+    topKValue.value = topK.value;
+  }
 }
 
 // "Bez zdrojů" and zero documents both mean no retrieval at all.
 function currentRetrievalEnabled() {
-  return Avatar.retrievalEnabled({ collection: msearchCollection.value, topK: topK.value });
+  return Avatar.retrievalEnabled({ collection: retrievalCollection.value, topK: topK.value });
 }
 
 // The prompt in the editor is the active one.
@@ -5456,21 +5525,14 @@ function updateSourceModeUi() {
   const useSources = currentUsesSources();
   const locked = collectionBeforePromptLock !== null;
   retrieveButton.hidden = !currentRetrievalEnabled();
-  for (const control of [
-    topK,
-    minRelativeScore,
-    msearchMinConfidence,
-    msearchRescore,
-    convTopK,
-    convMinRelativeScore,
-    convMsearchMinConfidence,
-    convMsearchRescore,
-  ]) {
+  const optionControls = [retrievalOptionsBox, convRetrievalOptionsBox]
+    .flatMap((box) => Array.from(box?.querySelectorAll("[data-option]") || []));
+  for (const control of [topK, convTopK, ...optionControls]) {
     if (control) {
       control.disabled = !useSources;
     }
   }
-  for (const control of [msearchCollection, convMsearchCollection]) {
+  for (const control of [retrievalCollection, convRetrievalCollection]) {
     if (control) {
       control.disabled = locked;
     }
@@ -5491,29 +5553,21 @@ function syncCollectionWithPrompt() {
   const usesSources = !preset || presetWpId(preset) !== activeWpId || activePromptUsesSources();
   if (!usesSources) {
     if (currentUsesSources()) {
-      collectionBeforePromptLock = { wpId: activeWpId, collection: msearchCollection.value };
-      populateMsearchCollections(Avatar.NO_SOURCES_COLLECTION);
+      collectionBeforePromptLock = { wpId: activeWpId, collection: retrievalCollection.value };
+      populateCollections(Avatar.NO_SOURCES_COLLECTION);
       return;
     }
     collectionBeforePromptLock ??= { wpId: activeWpId, collection: Avatar.NO_SOURCES_COLLECTION };
   } else if (collectionBeforePromptLock !== null) {
     const previous = collectionBeforePromptLock;
     collectionBeforePromptLock = null;
-    populateMsearchCollections(
-      previous.wpId === activeWpId ? previous.collection : wpDefaultCollectionMsearchId(getWpConfig(activeWpId)),
+    populateCollections(
+      previous.wpId === activeWpId ? previous.collection : wpDefaultCollectionKey(getWpConfig(activeWpId)),
     );
     return;
   }
   updateSourceModeUi();
 }
-
-function updateRescoreThresholdNote() {
-  // mSearch rescoring rescales scores onto a lower range, so the relative-score
-  // threshold can over-filter. Warn only when rescoring is actually in effect.
-  rescoreThresholdNote.hidden = !msearchRescore.checked;
-}
-
-msearchRescore.addEventListener("change", updateRescoreThresholdNote);
 
 function applyTheme(theme) {
   document.body.dataset.theme = theme;
@@ -7376,9 +7430,12 @@ function getConversationEntries() {
   return readBrowserEntries(CONVERSATION_STORAGE_KEY);
 }
 
+// Entries saved before retrievers were named come back in the current
+// settings shape (see upgradeLegacyRetrievalSettings).
 function readBrowserEntries(key) {
   try {
-    return JSON.parse(localStorage.getItem(key) || "[]");
+    const entries = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(entries) ? entries.map(Avatar.upgradeLegacyEntry) : [];
   } catch {
     return [];
   }
@@ -7575,13 +7632,10 @@ function captureSettingsSnapshot() {
     placeholder_defs: effectivePlaceholderDefsForRequest(),
     llm_provider: llmProvider.value,
     model: selectedModelValue(),
-    msearch_collection: msearchCollection.value,
+    use_sources: currentUsesSources(),
+    retrieval: snapshotRetrieval(currentRetrievalPayload()),
     context_window_tokens: nullableInteger(contextWindowTokens.value),
     reasoning_effort: reasoningEffort?.value || "",
-    top_k: Number(topK.value),
-    msearch_rescore: msearchRescore.checked,
-    msearch_min_confidence: nullableNumber(msearchMinConfidence.value),
-    min_relative_score: nullableNumber(minRelativeScore.value),
   };
 }
 
@@ -7690,7 +7744,7 @@ function applySettingsToGlobals(settings) {
   wpSelect.value = activeWpId;
   syncProviderOptionsToWp(providerValue || undefined);
   loadPredefinedQuestions(activeWpId);
-  populateMsearchCollections(s.msearch_collection || wpDefaultCollectionMsearchId(getWpConfig(activeWpId)));
+  applyRetrievalSettings(s.retrieval, s.use_sources);
   const savedPromptId = promptPresetIdFromSettings(s);
   if (promptPresetExists(savedPromptId)) {
     applyPromptPresetById(savedPromptId);
@@ -7725,14 +7779,6 @@ function applySettingsToGlobals(settings) {
       ? wanted
       : REASONING_DEFAULT_VALUE;
   }
-  topK.value = Number(s.top_k);
-  msearchRescore.checked = Boolean(s.msearch_rescore);
-  msearchMinConfidence.value = s.msearch_min_confidence;
-  minRelativeScore.value = s.min_relative_score;
-  topKValue.value = topK.value;
-  updateMsearchConfidenceLabel();
-  updateThresholdLabels();
-  updateRescoreThresholdNote();
 }
 
 // Apply a WP for conversation mode: WP + its default collection + default
@@ -7743,8 +7789,8 @@ function applyConvWp(wpId) {
   wpSelect.value = activeWpId;
   syncProviderOptionsToWp();
   loadPredefinedQuestions(activeWpId);
-  populateMsearchCollections(
-    keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionMsearchId(getWpConfig(activeWpId)),
+  populateCollections(
+    keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(activeWpId)),
   );
   applyPromptPresetById(defaultPromptPresetId(activeWpId));
 }
@@ -7762,11 +7808,8 @@ const CONVERSATION_CONTROL_BINDINGS = [
     },
     { key: "custom-model", main: customModel, twins: [convCustomModel], event: "input" },
     { key: "context-window", main: contextWindowTokens, twins: [convContextWindowTokens], event: "input" },
-    { key: "collection", main: msearchCollection, twins: [convMsearchCollection], event: "change", options: "raw" },
+    { key: "collection", main: retrievalCollection, twins: [convRetrievalCollection], event: "change", options: "raw" },
     { key: "top-k", main: topK, twins: [convTopK], event: "input" },
-    { key: "relative-score", main: minRelativeScore, twins: [convMinRelativeScore], event: "input" },
-    { key: "confidence", main: msearchMinConfidence, twins: [convMsearchMinConfidence], event: "input" },
-    { key: "rescore", main: msearchRescore, twins: [convMsearchRescore], event: "change" },
     { key: "reasoning", main: reasoningEffort, twins: [convReasoningEffort], event: "change", options: "raw" },
 ].filter((binding) => binding.main && binding.twins.every(Boolean));
 
@@ -7822,15 +7865,6 @@ function syncConversationControlsFromMain({
   if (convTopKValue) {
     convTopKValue.value = topKValue.value;
   }
-  if (convMinRelativeScoreValue) {
-    convMinRelativeScoreValue.value = minRelativeScoreValue.value;
-  }
-  if (convMsearchMinConfidenceValue) {
-    convMsearchMinConfidenceValue.value = msearchMinConfidenceValue.value;
-  }
-  if (convRescoreThresholdNote) {
-    convRescoreThresholdNote.hidden = !msearchRescore.checked;
-  }
   if (convReasoningEffortField) {
     convReasoningEffortField.hidden = reasoningEffortField ? reasoningEffortField.hidden : true;
   }
@@ -7862,6 +7896,7 @@ function handleConversationControlEvent(event) {
   } else if (binding.key === "prompt") {
     applyPromptPresetById(event.target.value);
   } else if (binding.key === "collection") {
+    syncRetrievalOptionsToCollection();
     updateSourceModeUi();
   } else if (binding.key === "provider") {
     loadProviderValues(event.target.value, { preferStored: true });
@@ -7878,12 +7913,6 @@ function handleConversationControlEvent(event) {
   } else if (binding.key === "top-k") {
     topKValue.value = topK.value;
     updateSourceModeUi();
-  } else if (binding.key === "relative-score") {
-    updateThresholdLabels();
-  } else if (binding.key === "confidence") {
-    updateMsearchConfidenceLabel();
-  } else if (binding.key === "rescore") {
-    updateRescoreThresholdNote();
   }
   syncConversationControlsFromMain({ optionKeys });
   updateConvModelContextWindowNote();
@@ -8825,13 +8854,17 @@ async function submitConversationTurn() {
     model: convSettings.model,
     llm_base_url: nullableString(selectedProviderBaseUrl(convSettings.llm_provider)),
     llm_api_key: nullableString(selectedProviderApiKey(convSettings.llm_provider)),
-    msearch_collection: convSettings.msearch_collection,
     context_window_tokens: convSettings.context_window_tokens,
     reasoning_effort: nullableString(convSettings.reasoning_effort),
-    top_k: Number(convSettings.top_k),
-    msearch_rescore: Boolean(convSettings.msearch_rescore),
-    msearch_min_confidence: convSettings.msearch_min_confidence,
-    min_relative_score: convSettings.min_relative_score,
+    use_sources: convSettings.use_sources !== false,
+    retrieval: {
+      ...(convSettings.retrieval || {}),
+      options: Avatar.declaredOptions(
+        Avatar.findRetriever(retrieverDescriptors(), savedRetrieverId(convSettings)),
+        convSettings.retrieval?.options,
+      ),
+      rerank: { enabled: false },
+    },
   });
   const sanitizedPayload = {
     ...sanitizeHistorySettings(payload),
@@ -10446,13 +10479,49 @@ function renderStoredReasoning(reasoning) {
     </details>`;
 }
 
-// Older entries have no collection id but did record use_sources=false.
 function historyCollectionLabel(settings) {
-  const id = settings?.msearch_collection;
-  if (id) {
-    return collectionLabel(id);
+  if (settings?.use_sources === false) {
+    return Avatar.NO_SOURCES_LABEL;
   }
-  return settings?.use_sources === false ? Avatar.NO_SOURCES_LABEL : null;
+  const retrieval = settings?.retrieval;
+  if (retrieval?.collection) {
+    return collectionLabel(retrieval.collection);
+  }
+  // A retriever that is one corpus: the WP collection on it.
+  const collection = (appSettings.wps || [])
+    .flatMap((wp) => wp.collections || [])
+    .find((item) => retrieval?.retriever && item.retriever === retrieval.retriever && !item.collection);
+  return collection?.label || retrieval?.retriever || null;
+}
+
+// The retriever a saved request searched. One saved before retrievers were
+// named has only its collection, which the WP collections know.
+function savedRetrieverId(settings) {
+  const retrieval = settings?.retrieval;
+  if (retrieval?.retriever) {
+    return retrieval.retriever;
+  }
+  const collection = (appSettings.wps || [])
+    .flatMap((wp) => wp.collections || [])
+    .find((item) => retrieval?.collection && item.collection === retrieval.collection);
+  return collection?.retriever || null;
+}
+
+function retrieverLabel(id) {
+  return Avatar.findRetriever(retrieverDescriptors(), id)?.label || id;
+}
+
+// The saved retriever options, each under its label when the retriever still
+// describes it.
+function renderRetrievalOptionSettings(settings) {
+  const retrieval = settings?.retrieval || {};
+  const retriever = Avatar.findRetriever(retrieverDescriptors(), savedRetrieverId(settings));
+  return Object.entries(retrieval.options || {})
+    .map(([name, value]) => {
+      const label = retriever?.options?.find((option) => option.name === name)?.label || name;
+      return renderSetting(label, typeof value === "boolean" ? (value ? "ano" : "ne") : value);
+    })
+    .join("");
 }
 
 function renderHistorySettings(entry) {
@@ -10490,14 +10559,11 @@ function renderHistorySettings(entry) {
           ${renderSetting("Model (přesný název)", rawModelUsageLabel(modelId, entry.upstream_model))}
           ${renderSetting("LLM endpoint", entry.settings?.llm_base_url)}
           ${renderSetting("Pouze zdroje", entry.mode === "retrieve" ? "ano" : "ne")}
-          ${renderSetting("Top-k", entry.settings?.top_k)}
+          ${renderSetting("Vyhledávání", retrieverLabel(savedRetrieverId(entry.settings)))}
+          ${renderSetting("Top-k", entry.settings?.retrieval?.top_k)}
           ${renderSetting("Context window", entry.token_budget?.context_window_tokens || entry.settings?.context_window_tokens)}
           ${renderSetting("Tokenů ve zdrojích", entry.token_budget?.estimated_source_tokens)}
-          ${renderSetting("Váha embeddingů", entry.settings?.dense_weight)}
-          ${renderSetting("Váha BM25", entry.settings?.bm25_weight)}
-          ${renderSetting("Min. confidence mSearch", entry.settings?.msearch_min_confidence)}
-          ${renderSetting("Min. skóre", entry.settings?.min_score)}
-          ${renderSetting("Min. vůči nejlepšímu", entry.settings?.min_relative_score)}
+          ${renderRetrievalOptionSettings(entry.settings)}
         </div>
       </details>
       ${renderVerbatimPromptDetails(entry.settings)}
@@ -10684,7 +10750,7 @@ function applyHistoryEntryToForm(entry) {
   activeWpId = resolveWpId(entry.settings?.wp_id);
   wpSelect.value = activeWpId;
   syncProviderOptionsToWp(providerValue || undefined);
-  populateMsearchCollections(entry.settings?.msearch_collection || wpDefaultCollectionMsearchId(getWpConfig(activeWpId)));
+  applyRetrievalSettings(entry.settings?.retrieval, entry.settings?.use_sources);
   const savedPromptId = promptPresetIdFromSettings(entry.settings || {});
   if (promptPresetExists(savedPromptId)) {
     // Re-selects the prompt and re-renders controls reset to the prompt defaults.
@@ -10712,16 +10778,7 @@ function applyHistoryEntryToForm(entry) {
   }
   updateCustomModelVisibility(unlocked);
   persistLlmSettings();
-  msearchCollection.value = entry.settings?.msearch_collection || msearchCollection.value;
   syncCollectionWithPrompt();
-  msearchMinConfidence.value = entry.settings?.msearch_min_confidence ?? msearchMinConfidence.value;
-  msearchRescore.checked = Boolean(entry.settings?.msearch_rescore);
-  topK.value = entry.settings?.top_k ?? topK.value;
-  topKValue.value = topK.value;
-  minRelativeScore.value = entry.settings?.min_relative_score ?? minRelativeScore.value;
-  updateMsearchConfidenceLabel();
-  updateThresholdLabels();
-  updateRescoreThresholdNote();
   const restoredRetrievalQuery = String(
     entry.retrieval_query || entry.settings?.retrieval_query || "",
   ).trim();
@@ -11404,7 +11461,7 @@ function collectionLabel(collectionId) {
   }
   const collection = (appSettings.wps || [])
     .flatMap((wp) => wp.collections || [])
-    .find((item) => item.msearch_collection_id === collectionId);
+    .find((item) => item.collection === collectionId);
   return collection?.label || collectionId;
 }
 
@@ -11496,9 +11553,9 @@ function populateCacheWarmCollections() {
   const collections = wps.length === 1 ? wps[0].collections || [] : [];
   const options = [
     new Option(wps.length === 1 ? "Výchozí kolekce WP" : "Výchozí kolekce každého WP", ""),
-    ...collections
-      .filter((collection) => collection.msearch_collection_id)
-      .map((collection) => new Option(collection.label || collection.msearch_collection_id, collection.msearch_collection_id)),
+    // The server finds a collection by the retriever's own id, or by its
+    // configured id on a retriever that is one corpus.
+    ...collections.map((collection) => new Option(collection.label || collection.id, collection.collection || collection.id)),
     new Option(Avatar.NO_SOURCES_LABEL, Avatar.NO_SOURCES_COLLECTION),
   ];
   cacheWarmCollection.replaceChildren(...options);

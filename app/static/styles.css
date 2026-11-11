@@ -865,6 +865,18 @@ select:focus-visible {
   gap: 14px;
 }
 
+/* The retriever's options flow into the slider grid they sit in, next to
+   Dokumentů; checkboxes and their warnings take a whole row. */
+.retrieval-options,
+.retrieval-options > .retrieval-sliders,
+.retrieval-options > .conversation-retrieval-sliders {
+  display: contents;
+}
+
+.retrieval-options > .rescore-threshold-note {
+  grid-column: 1 / -1;
+}
+
 .rerank-toggle {
   grid-column: 1 / -1;
   align-items: start;

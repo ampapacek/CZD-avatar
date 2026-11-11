@@ -33,62 +33,38 @@ describe("conversation settings format", () => {
     expect(effectiveConversationSettings(null, fallback)).not.toBe(fallback);
   });
 
-  it("fills only missing version-2 retrieval settings from the live fallback", () => {
-    const legacy = {
-      model: "legacy-model",
-      top_k: 7,
-      msearch_rescore: undefined,
+  it("fills only the missing retrieval settings from the live fallback", () => {
+    const older = {
+      model: "older-model",
+      retrieval: { collection: "c-old", top_k: 7 },
     };
     const fallback = {
       model: "live-model",
-      top_k: 20,
-      msearch_rescore: true,
-      msearch_min_confidence: 0.4,
-      min_relative_score: 0.25,
+      use_sources: true,
+      retrieval: { retriever: "local", collection: null, top_k: 20, options: { min_relative_score: 0.25 } },
     };
 
-    expect(effectiveConversationSettings(legacy, fallback)).toEqual({
-      model: "legacy-model",
-      top_k: 7,
-      msearch_rescore: true,
-      msearch_min_confidence: 0.4,
-      min_relative_score: 0.25,
+    expect(effectiveConversationSettings(older, fallback)).toEqual({
+      model: "older-model",
+      use_sources: true,
+      // Its own collection, so not the fallback's retriever (another one's).
+      retrieval: { collection: "c-old", top_k: 7, options: { min_relative_score: 0.25 } },
     });
-    expect(legacy).toEqual({
-      model: "legacy-model",
-      top_k: 7,
-      msearch_rescore: undefined,
-    });
+    expect(older).toEqual({ model: "older-model", retrieval: { collection: "c-old", top_k: 7 } });
+    // Without a collection of its own it takes the fallback's, with its retriever.
+    expect(effectiveConversationSettings({ model: "m" }, fallback).retrieval).toEqual(fallback.retrieval);
   });
 
-  it("preserves explicit legacy retrieval values, including false and null", () => {
-    const legacy = {
-      top_k: 0,
-      msearch_rescore: false,
-      msearch_min_confidence: null,
-      min_relative_score: 0,
+  it("preserves explicit retrieval values, including false, zero and null", () => {
+    const settings = {
+      use_sources: false,
+      retrieval: { retriever: "msearch", collection: null, top_k: 0, options: { rescore: false, min_confidence: null } },
     };
     const fallback = {
-      top_k: 20,
-      msearch_rescore: true,
-      msearch_min_confidence: 0.4,
-      min_relative_score: 0.25,
+      use_sources: true,
+      retrieval: { retriever: "local", collection: "x", top_k: 20, options: { rescore: true } },
     };
 
-    expect(effectiveConversationSettings(legacy, fallback)).toEqual(legacy);
-  });
-});
-
-describe("Settings-dialog propagation", () => {
-  it("patches only dialog changes into the saved main settings", () => {
-    const main = { model: "main-model", system_prompt: "old", top_k: 10 };
-    const conversationBefore = { model: "conversation-model", system_prompt: "old", top_k: 20 };
-    const conversationAfter = { model: "conversation-model", system_prompt: "edited", top_k: 20 };
-
-    expect(mergeChangedSettings(main, conversationBefore, conversationAfter)).toEqual({
-      model: "main-model",
-      system_prompt: "edited",
-      top_k: 10,
-    });
+    expect(effectiveConversationSettings(settings, fallback)).toEqual(settings);
   });
 });

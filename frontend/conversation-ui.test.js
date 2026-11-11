@@ -151,18 +151,17 @@ describe("conversation mode is a view, not a dialog", () => {
     expect(basic.compareDocumentPosition(placeholders) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("moves all ten advanced controls into a closed disclosure", () => {
+  it("moves all advanced controls into a closed disclosure", () => {
     const details = document.querySelector(".conversation-settings-advanced");
     const required = [
       "#convProvider",
       "#convAdvancedModel",
       "#convCustomModel",
       "#convContextWindowTokens",
-      "#convMsearchCollection",
+      "#convRetrievalCollection",
       "#convTopK",
-      "#convMinRelativeScore",
-      "#convMsearchMinConfidence",
-      "#convMsearchRescore",
+      // The retriever's options are drawn here from /settings.
+      "#convRetrievalOptions",
       "#convReasoningEffort",
     ];
 
@@ -175,7 +174,8 @@ describe("conversation mode is a view, not a dialog", () => {
     expect(details.querySelector("#queryTransformSection")).toBeNull();
     expect(details.querySelector("#convContextWindowTokens").closest("label").nextElementSibling)
       .toBe(details.querySelector("#convReasoningEffortField"));
-    expect(details.querySelectorAll(".conversation-retrieval-sliders > label")).toHaveLength(3);
+    expect(details.querySelectorAll(".conversation-retrieval-sliders > label")).toHaveLength(1);
+    expect(details.querySelector("#convRetrievalOptions").closest(".conversation-retrieval-sliders")).not.toBeNull();
   });
 
   it("enlarges the collapsed settings chips and resolves current profile names first", () => {
@@ -226,7 +226,7 @@ describe("conversation mode is a view, not a dialog", () => {
     expect(appSource).not.toMatch(/setConversationSourcesCollapsed[\s\S]{0,500}shellEl\.classList/);
   });
 
-  it("captures, applies and directly payload-overrides the four conversation retrieval settings", () => {
+  it("captures, applies and directly payload-overrides the conversation retrieval settings", () => {
     const appSource = readFileSync("app/static/app.js", "utf8");
     const snapshotBody = appSource.slice(
       appSource.indexOf("function captureSettingsSnapshot()"),
@@ -237,14 +237,11 @@ describe("conversation mode is a view, not a dialog", () => {
       appSource.indexOf("function applyConvWp("),
     );
 
-    for (const key of ["top_k", "msearch_rescore", "msearch_min_confidence", "min_relative_score"]) {
-      expect(snapshotBody).toContain(key);
-      expect(applyBody).toContain(key);
-    }
-    expect(appSource).toContain("top_k: Number(convSettings.top_k)");
-    expect(appSource).toContain("msearch_rescore: Boolean(convSettings.msearch_rescore)");
-    expect(appSource).toContain("msearch_min_confidence: convSettings.msearch_min_confidence");
-    expect(appSource).toContain("min_relative_score: convSettings.min_relative_score");
+    expect(snapshotBody).toContain("retrieval: snapshotRetrieval(currentRetrievalPayload())");
+    expect(snapshotBody).toContain("use_sources: currentUsesSources()");
+    expect(applyBody).toContain("applyRetrievalSettings(s.retrieval, s.use_sources)");
+    expect(appSource).toContain("...(convSettings.retrieval || {}),");
+    expect(appSource).toContain("use_sources: convSettings.use_sources !== false");
     expect(appSource).not.toContain("conversationRetrievalOverrides");
   });
 

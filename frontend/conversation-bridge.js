@@ -86,13 +86,9 @@ const SNAPSHOT_KEYS_FROM_REQUEST = [
   "placeholder_defs",
   "llm_provider",
   "model",
-  "msearch_collection",
+  "use_sources",
   "context_window_tokens",
   "reasoning_effort",
-  "top_k",
-  "msearch_rescore",
-  "msearch_min_confidence",
-  "min_relative_score",
 ];
 
 /**
@@ -117,6 +113,20 @@ export function continuationFromHistoryEntry(entry, { baseSettings = {}, title }
   for (const key of SNAPSHOT_KEYS_FROM_REQUEST) {
     if (Object.prototype.hasOwnProperty.call(request, key) && request[key] !== undefined) {
       settings[key] = request[key];
+    }
+  }
+  // The snapshot keeps where and how to retrieve, not the reranker.
+  if (request.retrieval && typeof request.retrieval === "object") {
+    settings.retrieval = { ...(settings.retrieval || {}) };
+    // A collection without its retriever (an entry from before retrievers
+    // were named) must not take today's retriever.
+    if (request.retrieval.collection !== undefined && request.retrieval.retriever === undefined) {
+      delete settings.retrieval.retriever;
+    }
+    for (const key of ["retriever", "collection", "top_k", "options"]) {
+      if (request.retrieval[key] !== undefined) {
+        settings.retrieval[key] = request.retrieval[key];
+      }
     }
   }
   // The payload sends "no choice" as null; the snapshot keeps the select value.

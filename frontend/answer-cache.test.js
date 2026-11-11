@@ -123,9 +123,9 @@ describe("admin Cache dialog", () => {
     expect(cacheProfileLabel({})).toBe("—");
     expect(cacheSettingsSummary({
       wp_id: "WP1", llm_provider: "aiufal", model: "m", reasoning_effort: null, output_length: "medium",
-      retrieval_backend: "msearch", msearch_collection: "c1", msearch_mode: "hybrid", top_k: 10, context_window_tokens: 32000,
-    })).toBe("WP: WP1 · Model: aiufal / m · Délka: medium · Kolekce: c1 · Vyhledávání: hybrid · Počet zdrojů: 10 · Context window: 32000");
-    expect(cacheSettingsSummary({ retrieval_backend: "msearch", msearch_collection: "c1" }, (id) => `Sbírka ${id}`))
+      retrieval: { retriever: "msearch", collection: "c1", top_k: 10, options: {} }, context_window_tokens: 32000,
+    })).toBe("WP: WP1 · Model: aiufal / m · Délka: medium · Kolekce: c1 · Vyhledávání: msearch · Počet zdrojů: 10 · Context window: 32000");
+    expect(cacheSettingsSummary({ retrieval: { collection: "c1" } }, (id) => `Sbírka ${id}`))
       .toBe("Kolekce: Sbírka c1");
     expect(cacheSettingsSummary({ use_sources: false, output_length: "short" })).toBe("Délka: short · Zdroje: bez zdrojů");
   });

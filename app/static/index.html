@@ -223,7 +223,7 @@
             <div class="advanced-grid">
               <label class="field collection-control">
                 <span>Kolekce</span>
-                <select id="msearchCollection"></select>
+                <select id="retrievalCollection"></select>
               </label>
               <div class="retrieval-sliders">
                 <label class="field">
@@ -231,24 +231,9 @@
                   <input id="topK" type="range" min="0" max="50" step="1" value="10" />
                   <span class="field-note">Kolik nejrelevantnějších dokumentů se má vyhledat jako podklad pro odpověď.</span>
                 </label>
-                <label class="field">
-                  <span>Min. vůči nejlepšímu: <output id="minRelativeScoreValue">0.30</output></span>
-                  <input id="minRelativeScore" type="range" min="0" max="1" step="0.05" value="0.30" />
-                  <span class="field-note">Ponechá jen výsledky dostatečně blízké nejlepšímu nalezenému dokumentu.</span>
-                </label>
-                <label class="field">
-                  <span>Min. confidence: <output id="msearchMinConfidenceValue">0.00</output></span>
-                  <input id="msearchMinConfidence" type="range" min="0" max="1" step="0.05" value="0" />
-                  <span class="field-note">Filtruje výsledky podle confidence vrácené mSearchem.</span>
-                </label>
+                <!-- The selected collection's retriever options, drawn from /settings. -->
+                <div id="retrievalOptions" class="retrieval-options"></div>
               </div>
-              <p class="field-note rescore-threshold-note" id="rescoreThresholdNote" hidden>
-                Pozor: při re-rankingu přes mSearch jsou skóre na jiné škále a bývají nižší. Zkontroluj hodnotu Min. vůči nejlepšímu, ať nevyfiltruje příliš mnoho výsledků.
-              </p>
-              <label class="field inline-field rerank-toggle" id="msearchRescoreField">
-                <input id="msearchRescore" type="checkbox" />
-                <span>Re-ranking – zpřesní pořadí dokumentů (cross-encoder).</span>
-              </label>
               <section id="queryTransformSection" class="query-transform-inline" hidden>
                 <h3>Transformace dotazu</h3>
                 <label class="field inline-field query-transform-apply-toggle">
@@ -416,29 +401,15 @@
                     </label>
                     <label class="field conversation-settings-wide">
                       <span>Kolekce</span>
-                      <select id="convMsearchCollection"></select>
+                      <select id="convRetrievalCollection"></select>
                     </label>
                     <div class="conversation-retrieval-sliders conversation-settings-wide">
                       <label class="field">
                         <span>Dokumentů: <output id="convTopKValue">10</output></span>
                         <input id="convTopK" type="range" min="0" max="50" step="1" value="10" />
                       </label>
-                      <label class="field">
-                        <span>Min. vůči nejlepšímu: <output id="convMinRelativeScoreValue">0.30</output></span>
-                        <input id="convMinRelativeScore" type="range" min="0" max="1" step="0.05" value="0.30" />
-                      </label>
-                      <label class="field">
-                        <span>Min. confidence: <output id="convMsearchMinConfidenceValue">0.00</output></span>
-                        <input id="convMsearchMinConfidence" type="range" min="0" max="1" step="0.05" value="0" />
-                      </label>
+                      <div id="convRetrievalOptions" class="retrieval-options"></div>
                     </div>
-                    <label class="field inline-field rerank-toggle conversation-settings-wide">
-                      <input id="convMsearchRescore" type="checkbox" />
-                      <span>Re-ranking – zpřesní pořadí dokumentů (cross-encoder).</span>
-                    </label>
-                    <p class="field-note rescore-threshold-note conversation-settings-wide" id="convRescoreThresholdNote" hidden>
-                      Pozor: při re-rankingu přes mSearch jsou skóre na jiné škále a bývají nižší. Zkontroluj hodnotu Min. vůči nejlepšímu, ať nevyfiltruje příliš mnoho výsledků.
-                    </p>
                   </div>
                 </details>
               </div>
@@ -522,7 +493,7 @@
 
           <section class="help-section">
             <h3>Zdroje a kolekce</h3>
-            <p>Oblast určuje dostupné kolekce dokumentů. Kolekce vybírá konkrétní sadu podkladů. Během generování jsou zdroje řazené podle relevance; po dokončení se mohou seřadit podle citací a necitované zdroje lze skrýt nebo znovu zobrazit.</p>
+            <p>Oblast určuje dostupné kolekce dokumentů. Kolekce vybírá konkrétní sadu podkladů a s ní i vyhledávač, který ji prohledává (například vzdálenou službu nebo místní index, pokud ho server nabízí). Během generování jsou zdroje řazené podle relevance; po dokončení se mohou seřadit podle citací a necitované zdroje lze skrýt nebo znovu zobrazit.</p>
             <p>Které oblasti, vestavěné profily a připravené otázky server nabízí, určuje jeho konfigurace. Nabízí-li server jen jednu oblast, výběr oblasti se nezobrazuje. Některé oblasti mohou být omezené jen na určité poskytovatele modelu; v takové oblasti nabízí výběr <code>Poskytovatel</code> jen je. Po přepnutí do jiné oblasti se vrátí dříve zvolený poskytovatel.</p>
             <p>Volba <code>Bez zdrojů</code> v poli <code>Kolekce</code> (v <code>Pokročilém nastavení</code>) nic nevyhledává a odpověď napíše jazykový model ze svých znalostí, což se hodí pro porovnání s odpověďmi ze zdrojů. Chová se stejně jako <code>Dokumentů: 0</code>. Profil zůstává stejný; místo nalezených zdrojů dostane model větu „Nebyly nalezeny žádné zdroje. Odpověz podle svých znalostí.“ Profil, který zdroje vůbec nepoužívá (například <code>Obecný asistent</code>), přepne Kolekci na <code>Bez zdrojů</code> sám a po návratu k profilu se zdroji se kolekce vrátí. Funguje to i v konverzaci, kde se otázky se zdroji a bez nich mohou střídat.</p>
             <p>Karta zdroje nese název díla nebo sbírky, pod ním plnou citaci, pokud ji kolekce obsahuje, a pak stránku s odkazem na dokument. Citace se použije i při kopírování odpovědi se zdroji.</p>
@@ -576,7 +547,7 @@
           </details>
           <details class="help-details">
             <summary>Vyhledávání a re-ranking</summary>
-            <p>Počet dokumentů, minimální confidence a relativní skóre určují, které pasáže se použijí. Re-ranking může zpřesnit jejich pořadí, ale prodlouží vyhledávání a pracuje s jinou škálou skóre.</p>
+            <p>Počet dokumentů a nastavení vyhledávače vybrané kolekce (například minimální confidence a relativní skóre) určují, které pasáže se použijí. Jaká nastavení se nabízejí, záleží na vyhledávači: po změně kolekce na jiný vyhledávač se zobrazí jeho volby, společné hodnoty zůstanou a ostatní dostanou výchozí hodnoty serveru. Re-ranking může zpřesnit pořadí pasáží, ale prodlouží vyhledávání a pracuje s jinou škálou skóre.</p>
           </details>
           <details class="help-details">
             <summary>Model, context window a tokeny</summary>

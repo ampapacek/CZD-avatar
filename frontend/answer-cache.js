@@ -172,15 +172,14 @@ export function cacheSettingsSummary(settings = {}, collectionLabel = (id) => id
   add("Model", [settings.llm_provider, settings.model].filter(Boolean).join(" / "));
   add("Uvažování", settings.reasoning_effort);
   add("Délka", settings.output_length);
+  const retrieval = settings.retrieval || {};
   if (settings.use_sources === false) {
     add("Zdroje", "bez zdrojů");
-  } else if (settings.retrieval_backend === "msearch") {
-    add("Kolekce", settings.msearch_collection ? collectionLabel(settings.msearch_collection) : null);
-    add("Vyhledávání", settings.msearch_mode);
   } else {
-    add("Vyhledávání", settings.retrieval_backend);
+    add("Kolekce", retrieval.collection ? collectionLabel(retrieval.collection) : null);
+    add("Vyhledávání", retrieval.retriever);
+    add("Počet zdrojů", retrieval.top_k);
   }
-  add("Počet zdrojů", settings.top_k);
   add("Context window", settings.context_window_tokens);
   return parts.join(" · ");
 }
