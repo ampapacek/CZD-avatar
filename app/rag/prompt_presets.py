@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.rag.query_transforms import normalize_query_transform
+from app.chat.query_transforms import normalize_query_transform
 from app.rag.wp_config import builtin_prompt_names, default_wp_id
 
 

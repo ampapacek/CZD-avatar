@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.rag.llm import LLMGeneration
 from app.rag.pipeline import RAGPipeline
-from app.rag.prompts import NO_SOURCES_CONTEXT, build_messages
+from app.chat.prompts import NO_SOURCES_CONTEXT, build_messages
 from app.rag.wp_config import restricted_msearch_collection_ids
 from app.retrieval.base import RetrievalParams
 from tests.fake_retriever import FakeRetriever, fake_retrievers

@@ -9,7 +9,7 @@ from app.config import Settings
 from app.config import get_settings
 from app.rag.llm import LLMGeneration
 from app.rag.pipeline import RAGPipeline, RetrievalCandidates
-from app.rag.token_budget import PromptBudgetError
+from app.chat.token_budget import PromptBudgetError
 
 
 class _FakeLLM:

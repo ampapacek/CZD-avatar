@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.rag.prompts import OptionDef, PlaceholderDef
+from app.chat.prompts import OptionDef, PlaceholderDef
 
 
 VALID_KINDS = {"select", "text"}

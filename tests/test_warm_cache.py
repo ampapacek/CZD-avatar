@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import main
-from app.rag.prompts import default_system_prompt_template, default_user_prompt_template
+from app.chat.prompts import default_system_prompt_template, default_user_prompt_template
 from app.chat.cache_warming import Job, interleave_by_model, request_body, select_profiles, warm
 from scripts.warm_cache import build_jobs, build_parser, load_options
 from tests.test_answer_cache import EndpointTestCase

@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from app.rag.prompts import (
+from app.chat.prompts import (
     OptionDef,
     PlaceholderDef,
     build_messages,

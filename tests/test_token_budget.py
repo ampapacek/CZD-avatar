@@ -1,6 +1,6 @@
 import unittest
 
-from app.rag.token_budget import (
+from app.chat.token_budget import (
     PromptBudgetConfig,
     PromptBudgetError,
     prepare_prompt_budget,

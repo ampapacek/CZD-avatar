@@ -10,7 +10,7 @@ from typing import Any
 from app.config import Settings
 from app.analytics import bind_context, current_context
 from app.models import ChatResponse
-from app.rag.answer_cleanup import strip_model_source_list
+from app.chat.answer_cleanup import strip_model_source_list
 from app.rag.links import rewrite_chunk_links
 from app.rag.llm import OpenAICompatibleLLM
 from app.rag.llm_providers import (
@@ -21,7 +21,7 @@ from app.rag.llm_providers import (
     resolve_llm_provider,
 )
 from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
-from app.rag.token_budget import (
+from app.chat.token_budget import (
     PromptBudgetConfig,
     conversation_history_tokens,
     estimate_text_tokens,

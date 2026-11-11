@@ -6,7 +6,7 @@ import httpx
 from app.config import Settings
 from app.retrieval.base import Snippet
 from app.retrieval.msearch import MSearchRetriever
-from app.rag.prompts import format_context
+from app.chat.prompts import format_context
 
 
 NO_THRESHOLDS = {"min_score": 0, "min_relative_score": 0}

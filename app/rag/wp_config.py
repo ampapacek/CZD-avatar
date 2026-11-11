@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.rag.prompts import OptionDef, PlaceholderDef
+from app.chat.prompts import OptionDef, PlaceholderDef
 
 
 INSTANCE_CONFIG_HELP = (

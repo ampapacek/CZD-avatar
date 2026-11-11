@@ -18,7 +18,7 @@ from app.rag.placeholders import (
     placeholder_def_from_record,
     placeholder_defs_from_records,
 )
-from app.rag.prompts import (
+from app.chat.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
     resolve_placeholder_defs,

@@ -10,7 +10,7 @@ import unittest
 
 from app.config import get_settings
 from app.rag.pipeline import ConversationContext, RAGPipeline
-from app.rag.token_budget import PromptBudgetConfig, estimate_text_tokens
+from app.chat.token_budget import PromptBudgetConfig, estimate_text_tokens
 
 
 class StubGeneration:

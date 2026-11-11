@@ -111,7 +111,7 @@ from app.rag.prompt_presets import (
     save_prompt_preset,
 )
 from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore, new_item as new_shared_item
-from app.rag.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
+from app.chat.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
 from app.rag.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
@@ -128,11 +128,11 @@ from app.rag.llm_providers import (
     resolve_llm_provider,
 )
 from app.rag.llm import llm_timeout
-from app.rag.prompts import (
+from app.chat.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
 )
-from app.rag.token_budget import PromptBudgetError
+from app.chat.token_budget import PromptBudgetError
 from app.rag.wp_config import (
     InstanceConfigError,
     builtin_prompt_names,

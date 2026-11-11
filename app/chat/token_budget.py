@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from app.config import Settings
-from app.rag.prompts import PlaceholderDef, build_messages, format_context
+from app.chat.prompts import PlaceholderDef, build_messages, format_context
 from app.retrieval.base import Snippet
 
 try:

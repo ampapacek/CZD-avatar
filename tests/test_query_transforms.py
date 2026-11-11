@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.rag.llm import LLMGeneration
-from app.rag.query_transforms import render_query_transform_prompt
+from app.chat.query_transforms import render_query_transform_prompt
 
 
 class RenderQueryTransformPromptTests(unittest.TestCase):

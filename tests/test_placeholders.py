@@ -14,7 +14,7 @@ from app.rag.placeholders import (
     placeholder_defs_from_records,
     save_placeholder,
 )
-from app.rag.prompts import PlaceholderDef, resolve_placeholder_defs
+from app.chat.prompts import PlaceholderDef, resolve_placeholder_defs
 
 
 class PlaceholderStorageTests(unittest.TestCase):

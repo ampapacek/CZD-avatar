@@ -4,7 +4,7 @@ Mirrors ``prepareCitationMarkdown`` in ``frontend/citations.js``; the cases here
 are the contract both implementations must satisfy.
 """
 
-from app.rag.answer_cleanup import strip_model_source_list
+from app.chat.answer_cleanup import strip_model_source_list
 
 
 def test_inline_markers_survive():

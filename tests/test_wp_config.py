@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.rag.prompts import OptionDef, PlaceholderDef
+from app.chat.prompts import OptionDef, PlaceholderDef
 from app.rag.wp_config import (
     InstanceConfigError,
     default_wp_id,
