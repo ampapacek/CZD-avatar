@@ -10,6 +10,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
+# Local retrieval comes with the 'local' extra (uv sync --extra local).
+for _module in ("qdrant_client", "rank_bm25", "numpy"):
+    pytest.importorskip(_module)
+
 from app.retrieval.local.build import build_retriever
 from app.retrieval.local.config import parse_config
 from app.retrieval.local.hybrid import HybridRetriever

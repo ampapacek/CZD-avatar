@@ -100,6 +100,7 @@ from app.rag.model_metadata import (
 )
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.legacy import settings_retrieval_payload, wp_collections_payload
+from app.retrieval.registry import missing_extras
 from app.retrieval.reranker import RerankerConfig, build_reranker, reranker_model_available
 from app.rag.prompt_presets import (
     delete_builtin_prompt_override,
@@ -194,13 +195,18 @@ def _load_instance() -> None:
                     f"Instance config {instance.source}: WP {wp.id} allowed_providers names "
                     f"provider(s) {', '.join(unknown)} that LLM_PROVIDERS does not configure."
                 )
+        missing = missing_extras(instance.retrievers, instance.reranker)
+        if missing:
+            raise InstanceConfigError(f"Instance config {instance.source}: {' '.join(missing)}")
     except InstanceConfigError as exc:
         raise SystemExit(f"Cannot start: {exc}") from None
     set_instance_config(instance)
     restricted = {wp.id: wp.allowed_providers for wp in instance.wps if wp.allowed_providers is not None}
     logger.info(
-        "Loaded instance config %s: wps=%s shared_presets=%s provider_restricted=%s",
+        "Loaded instance config %s: retrievers=%s reranker=%s wps=%s shared_presets=%s provider_restricted=%s",
         instance.source,
+        [f"{entry.id} ({entry.type})" for entry in instance.retrievers],
+        instance.reranker.model if instance.reranker else "none",
         [wp.id for wp in instance.wps],
         instance.shared_presets,
         restricted or "none",

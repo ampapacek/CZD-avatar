@@ -2,8 +2,11 @@
 
 import subprocess
 import sys
+import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -12,6 +15,8 @@ from app.config import get_settings
 from app.instance import retrieval_top_k
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.base import RetrievalParams, Snippet
+from app.retrieval import registry
+from app.retrieval import reranker as reranker_module
 from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
 from app.retrieval.registry import RetrieverEntry, Retrievers, RetrieverType
 from tests.fake_retriever import FakeRetriever, fake_retrievers
@@ -69,18 +74,63 @@ class RetrieversTests(unittest.TestCase):
         self.assertEqual((used.closed, unused.closed), (True, False))
 
     def test_the_app_loads_without_the_local_retrieval_libraries(self) -> None:
-        # Qdrant, BM25, the embedding model and the PDF reader belong to local
-        # retrieval; a server that only uses mSearch must never import them.
-        script = (
-            "import sys, tests.conftest, app.main\n"
-            "app.main.pipeline.retrievers.get('msearch')\n"
-            "heavy = ('qdrant_client', 'rank_bm25', 'sentence_transformers', 'torch', 'pypdf')\n"
-            "print(','.join(name for name in heavy if name in sys.modules))\n"
-        )
-        result = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, check=False)
+        # Qdrant, BM25, the embedding model, numpy and the PDF reader belong to
+        # local retrieval and the reranker; a server that only uses mSearch
+        # must never import them.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "instance.toml"
+            fixture = (ROOT / "tests" / "fixtures" / "instance.toml").read_text(encoding="utf-8")
+            start, end = fixture.index('[[retrievers]]\nid = "local"'), fixture.index("[[wps]]")
+            local_collection = '[[wps.collections]]\nid = "wp1-local"\nlabel = "Místní index"\nretriever = "local"\n'
+            config.write_text((fixture[:start] + fixture[end:]).replace(local_collection, ""), encoding="utf-8")
+            script = (
+                "import sys, tests.conftest\n"
+                f"tests.conftest.TEST_ENV['INSTANCE_CONFIG_PATH'] = {str(config)!r}\n"
+                "import app.main\n"
+                "assert [entry.type for entry in app.main.instance_config().retrievers] == ['msearch']\n"
+                "app.main.pipeline.retrievers.get('msearch')\n"
+                "heavy = ('qdrant_client', 'rank_bm25', 'sentence_transformers', 'torch', 'pypdf', 'numpy')\n"
+                "print(','.join(name for name in heavy if name in sys.modules))\n"
+            )
+            result = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, check=False)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "")
+
+
+class StartupExtrasTests(unittest.TestCase):
+    """The app refuses to start when the config needs an extra that is not installed."""
+
+    def load(self) -> str:
+        with self.assertRaises(SystemExit) as raised:
+            main._load_instance()
+        return str(raised.exception.code)
+
+    def test_a_retriever_whose_extra_is_missing(self) -> None:
+        local = replace(registry.RETRIEVER_TYPES["local"], requires=("surely_not_installed_module",))
+        with patch.dict(registry.RETRIEVER_TYPES, {"local": local}):
+            message = self.load()
+
+        self.assertIn("Cannot start:", message)
+        self.assertIn("retriever 'local' (type local) needs the 'local' extra", message)
+        self.assertIn("surely_not_installed_module not installed", message)
+        self.assertIn("uv sync --extra local", message)
+
+    def test_a_reranker_whose_extra_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "instance.toml"
+            fixture = (ROOT / "tests" / "fixtures" / "instance.toml").read_text(encoding="utf-8")
+            config.write_text(fixture + '\n[reranker]\nmodel = "some/reranker"\n', encoding="utf-8")
+            with patch.object(main.settings, "instance_config_path", config), patch.object(
+                reranker_module, "REQUIRES", ("surely_not_installed_module",)
+            ):
+                message = self.load()
+
+        self.assertIn("[reranker] needs the 'rerank' extra", message)
+        self.assertIn("uv sync --extra rerank", message)
+
+    def test_with_everything_installed_it_starts(self) -> None:
+        main._load_instance()
 
 
 class PipelineRetrieverChoiceTests(unittest.TestCase):

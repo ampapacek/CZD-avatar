@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.retrieval import msearch
+from app.retrieval import reranker as reranker_module
 from app.retrieval.base import Retriever
 from app.retrieval.local import config as local_config
 
@@ -38,6 +39,29 @@ def missing_modules(modules: Sequence[str]) -> list[str]:
     """The ones of ``modules`` that are not installed, without importing them."""
 
     return [name for name in modules if importlib.util.find_spec(name) is None]
+
+
+def missing_extras(entries: Sequence[RetrieverEntry], reranker: Any) -> list[str]:
+    """What the configured retrievers and reranker need but is not installed,
+    one sentence each, naming the extra to install."""
+
+    problems = []
+    for entry in entries:
+        retriever_type = RETRIEVER_TYPES[entry.type]
+        missing = missing_modules(retriever_type.requires)
+        if missing:
+            problems.append(
+                f"retriever '{entry.id}' (type {entry.type}) needs the '{retriever_type.extra}' extra "
+                f"({', '.join(missing)} not installed): run `uv sync --extra {retriever_type.extra}`."
+            )
+    if reranker is not None:
+        missing = missing_modules(reranker_module.REQUIRES)
+        if missing:
+            problems.append(
+                f"[reranker] needs the '{reranker_module.EXTRA}' extra ({', '.join(missing)} not installed): "
+                f"run `uv sync --extra {reranker_module.EXTRA}`."
+            )
+    return problems
 
 
 def _build_local(config: local_config.LocalConfig) -> Retriever:

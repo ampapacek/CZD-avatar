@@ -10,12 +10,14 @@ before `app.rag.llm_providers` binds `load_env_values` and before
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
 import app.config
+from app.retrieval import registry
 from app import instance as app_instance
 
 # A synthetic instance config; nothing reads the server's real one.
@@ -53,6 +55,10 @@ app.config.load_env_values = _test_env_values
 # Settings also reads `.env` by itself for any field not passed explicitly.
 app.config.Settings.model_config["env_file"] = None
 app.config.get_settings.cache_clear()
+# The fixture declares a local retriever, which the tests never build (they use
+# fakes): the app must start without the 'local' extra installed. The startup
+# check itself is tested with its own requirements (test_retriever_registry).
+registry.RETRIEVER_TYPES["local"] = replace(registry.RETRIEVER_TYPES["local"], requires=())
 # Modules that read the WP config without importing app.main need it loaded too.
 app_instance.set_instance_config(app_instance.load_instance_config(TEST_INSTANCE_CONFIG))
 
