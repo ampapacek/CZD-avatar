@@ -32,8 +32,13 @@ The report skips malformed or unknown-schema lines and prints how many it
 skipped. It supports filters for event, WP, operation, provider, model, endpoint,
 collection, prompt, key source, status, error code, date range, and browser ID.
 
-A streamed answer served from the [answer cache](architecture.md#answer-cache)
-is still a `turn` event, with `cache_hit: true` (other streamed turns have
+`/chat` (`mode: "blocking"`) and `/chat/stream` (`mode: "streaming"`) record a
+turn with the same fields, because they run the same turn; only `http_status`
+differs on a failure (a stream has already answered 200). `generation_ms` is
+filled only in older blocking events.
+
+An answer served from the [answer cache](architecture.md#answer-cache)
+is still a `turn` event, with `cache_hit: true` (other chat turns have
 `false`, older events no flag). It makes no `upstream_call`. The report counts
 hits in its `cache_hit` section, leaves them out of the timings (they are a
 fixed-pace replay) and filters them with `--cache-hit yes|no`.
