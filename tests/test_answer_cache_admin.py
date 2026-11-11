@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import auth, main
 from app.accounts import AccountStore, LoginThrottle
 from app.admin_password_guard import AdminPasswordGuard
-from app.answer_cache import AnswerCache
+from app.chat.answer_cache import AnswerCache
 from tests.test_answer_cache import EndpointTestCase
 
 ADMIN = {"X-Admin-Password": "secret"}

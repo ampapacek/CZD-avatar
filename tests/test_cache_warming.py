@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from app import main
-from app.cache_warming import CACHED, GENERATED, Job, WarmRun, interleave_by_model
+from app.chat.cache_warming import CACHED, GENERATED, Job, WarmRun, interleave_by_model
 from app.rag.llm import OpenAICompatibleLLM, llm_timeout
 from tests.test_answer_cache_admin import ADMIN, AdminTestCase
 

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import auth, main
 from app.accounts import AccountStore, LoginThrottle
-from app.answer_cache import (
+from app.chat.answer_cache import (
     KEY_EXCLUDED_FIELDS,
     REPLAY_MAX_SECONDS,
     REPLAY_MIN_SECONDS,

@@ -142,7 +142,7 @@ class Settings(BaseSettings):
     user_history_max_mb: float = Field(default=50, gt=0, alias="USER_HISTORY_MAX_MB")
 
     # Finished first-turn answers of /chat/stream, replayed for an identical
-    # request instead of calling the LLM again (see app/answer_cache.py).
+    # request instead of calling the LLM again (see app/chat/answer_cache.py).
     answer_cache_enabled: bool = Field(default=True, alias="ANSWER_CACHE_ENABLED")
     answer_cache_path: Path = Field(default=Path("data/answer_cache.sqlite3"), alias="ANSWER_CACHE_PATH")
     answer_cache_ttl_days: float = Field(default=14, gt=0, alias="ANSWER_CACHE_TTL_DAYS")

@@ -13,7 +13,7 @@ and the size cap. Pinning is never possible over HTTP.
     uv run python scripts/warm_cache.py --model a --model b --concurrency 4
     uv run python scripts/warm_cache.py --force   # regenerate the pinned answers
 
-Requests are built as in app/cache_warming.py (shared with the admin Cache
+Requests are built as in app/chat/cache_warming.py (shared with the admin Cache
 dialog, which warms inside the app): the browser's request with its default
 settings. They are queued round-robin over the models, so with --concurrency
 the parallel requests go to different models where possible.
@@ -41,9 +41,9 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app import cache_warming  # noqa: E402
-from app.answer_cache import AnswerCache  # noqa: E402
-from app.cache_warming import Fetch, Job, warm  # noqa: E402
+from app.chat import cache_warming  # noqa: E402
+from app.chat.answer_cache import AnswerCache  # noqa: E402
+from app.chat.cache_warming import Fetch, Job, warm  # noqa: E402
 from app.config import get_settings  # noqa: E402
 
 DEFAULT_CONFIG = ROOT / "data" / "warm_cache.json"

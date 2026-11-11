@@ -21,7 +21,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import Any
 
-from app.answer_cache import NO_SOURCES_COLLECTION, AnswerCache
+from app.chat.answer_cache import NO_SOURCES_COLLECTION, AnswerCache
 
 logger = logging.getLogger(__name__)
 

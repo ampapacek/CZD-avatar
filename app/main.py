@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.answer_cache import (
+from app.chat.answer_cache import (
     CACHE_VERSION as ANSWER_CACHE_VERSION,
     AnswerCache,
     cache_key as answer_cache_key,
@@ -35,7 +35,7 @@ from app.answer_cache import (
     key_input as answer_cache_key_input,
     replay_pieces,
 )
-from app import cache_warming
+from app.chat import cache_warming
 from app.auth import (
     AuthMiddleware,
     account_payload,
