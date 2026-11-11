@@ -26,7 +26,7 @@ OPTIONS = (
     MIN_SCORE_OPTION,
 )
 # Config fields that do not change an answer, left out of the answer-cache key.
-KEY_IGNORED = frozenset({"source_dir"})
+KEY_IGNORED = frozenset({"source_dir", "document_url_prefix"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +43,10 @@ class LocalConfig:
     chunk_overlap: int = 120
     # What scripts/ingest.py indexes when it is not given a path.
     source_dir: Path | None = None
+    # Ingest only: each document links to this prefix plus its path below the
+    # ingested directory (a published copy of the same tree). Empty: no link
+    # unless the document's own metadata has one.
+    document_url_prefix: str = ""
     min_score: float = 0.2
     min_relative_score: float = 0.3
     # How much the dense and the BM25 score count in the hybrid score.

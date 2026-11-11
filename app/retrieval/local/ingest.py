@@ -27,7 +27,7 @@ def ingest(
     """
 
     logger.info("Starting ingestion from %s", path)
-    documents = load_documents(path)
+    documents = load_documents(path, config.document_url_prefix)
     chunks = chunk_documents(documents, config.chunk_size, config.chunk_overlap)
     embeddings = embeddings or load_embeddings(config)
     vector_store = open_vector_store(config, embeddings)

@@ -10,8 +10,6 @@ from pypdf import PdfReader
 
 
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf"}
-WP1_ROOT_MARKER = "WP1-2026-02-subset"
-WP1_STORAGE_BASE = "https://storage.ufal.mff.cuni.cz/lib/2e093cea-cdcd-401d-a664-d1ca05112e55/file/v2026-02"
 
 
 @dataclass(slots=True)
@@ -20,29 +18,36 @@ class Document:
     metadata: dict[str, Any]
 
 
-def load_documents(path: Path) -> list[Document]:
-    """Load all supported files under a directory or a single supported file."""
+def load_documents(path: Path, document_url_prefix: str = "") -> list[Document]:
+    """Load all supported files under a directory or a single supported file.
+
+    With ``document_url_prefix``, each document links to the prefix plus its
+    path below ``path`` (for a published copy of the same directory tree).
+    """
 
     if not path.exists():
         raise FileNotFoundError(f"Document path does not exist: {path}")
 
     files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.suffix.lower() in SUPPORTED_EXTENSIONS)
     documents: list[Document] = []
+    root = path.parent if path.is_file() else path
     for file_path in files:
         suffix = file_path.suffix.lower()
+        document_url = _document_url(document_url_prefix, file_path.relative_to(root))
         if suffix in {".txt", ".md"}:
-            documents.append(_load_text_document(file_path))
+            documents.append(_load_text_document(file_path, document_url))
         elif suffix == ".pdf":
-            documents.extend(_load_pdf_document(file_path))
+            documents.extend(_load_pdf_document(file_path, document_url))
     return documents
 
 
-def _load_text_document(path: Path) -> Document:
+def _load_text_document(path: Path, document_url: str | None = None) -> Document:
     raw = path.read_text(encoding="utf-8", errors="ignore")
     frontmatter, body = _parse_frontmatter(raw)
     title = frontmatter.get("title") or _first_markdown_heading(body) or path.stem
     metadata = _build_base_metadata(
         path,
+        document_url,
         {
             "title": title,
             "page_number": None,
@@ -55,7 +60,7 @@ def _load_text_document(path: Path) -> Document:
     return Document(text=body, metadata=metadata)
 
 
-def _load_pdf_document(path: Path) -> list[Document]:
+def _load_pdf_document(path: Path, document_url: str | None = None) -> list[Document]:
     reader = PdfReader(str(path))
     title = None
     if reader.metadata and reader.metadata.title:
@@ -69,6 +74,7 @@ def _load_pdf_document(path: Path) -> list[Document]:
             continue
         base_metadata = _build_base_metadata(
             path,
+            document_url,
             {
                 "title": folder_metadata.get("collection_title") or title or path.stem,
                 "page_number": page_index,
@@ -87,9 +93,8 @@ def _load_pdf_document(path: Path) -> list[Document]:
     return documents
 
 
-def _build_base_metadata(path: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+def _build_base_metadata(path: Path, document_url: str | None, metadata: dict[str, Any]) -> dict[str, Any]:
     folder_metadata = _load_folder_metadata(path.parent)
-    document_url = _build_wp1_storage_url(path)
     source_url = metadata.get("url") or folder_metadata.get("url")
     source_name = metadata.get("source_name") or folder_metadata.get("source_name")
     title = metadata.get("title") or folder_metadata.get("collection_title") or path.stem
@@ -170,16 +175,11 @@ def _first_markdown_heading(text: str) -> str | None:
     return None
 
 
-def _build_wp1_storage_url(path: Path) -> str | None:
-    parts = list(path.parts)
-    if WP1_ROOT_MARKER not in parts:
+def _document_url(prefix: str, relative: Path) -> str | None:
+    if not prefix or not relative.parts:
         return None
-    start = parts.index(WP1_ROOT_MARKER) + 1
-    relative_parts = parts[start:]
-    if not relative_parts:
-        return None
-    encoded = "/".join(quote(part, safe="") for part in relative_parts)
-    return f"{WP1_STORAGE_BASE}/{encoded}"
+    encoded = "/".join(quote(part, safe="") for part in relative.parts)
+    return f"{prefix.rstrip('/')}/{encoded}"
 
 
 def _display_source_path(path: Path) -> str:
