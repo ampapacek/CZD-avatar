@@ -3,30 +3,83 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from app.config import Settings
 from app.retrieval.base import Snippet, filter_by_thresholds, option
+from app.retrieval.config import RetrieverConfigError, env_value, read_config
 
 
 _MIN_FALLBACK_UNIQUE_WORDS = 10
+MODES = ("hybrid", "semantic", "keyword")
+
+
+@dataclass(frozen=True, slots=True)
+class MSearchConfig:
+    """A ``[[retrievers]]`` entry of type ``msearch``. The per-request options
+    (``mode``, ``min_confidence``, ``rescore``, ``min_score``,
+    ``min_relative_score``) default to the values here."""
+
+    base_url: str
+    # Names of the variables that hold the credentials, not the credentials.
+    username_env: str
+    password_env: str
+    mode: str = "hybrid"
+    # None: not sent, mSearch's own default applies.
+    min_confidence: float | None = None
+    # Ask mSearch to rescore results server-side with its cross-encoder. Faster
+    # and usually better than the local reranker, but returns only the
+    # reordered list (no score blend / baseline comparison).
+    rescore: bool = False
+    min_score: float = 0.2
+    min_relative_score: float = 0.3
+    timeout: float = 60.0
+    # mSearch publishes new collection versions rarely; the background
+    # discovery in app.main refreshes the list daily, this is the fallback.
+    collections_cache_ttl_seconds: float = 172800
+
+
+def parse_config(raw: Mapping[str, Any]) -> MSearchConfig:
+    config = read_config(MSearchConfig, raw)
+    for name in ("base_url", "username_env", "password_env"):
+        if not getattr(config, name):
+            raise RetrieverConfigError(f"needs a non-empty '{name}'.")
+    if config.mode not in MODES:
+        raise RetrieverConfigError(f"'mode' must be one of {', '.join(MODES)}.")
+    if config.timeout <= 0 or config.collections_cache_ttl_seconds <= 0:
+        raise RetrieverConfigError("'timeout' and 'collections_cache_ttl_seconds' must be above 0.")
+    return config
 
 
 class MSearchRetriever:
     """Fetch mSearch documents and normalize their passages to snippets."""
 
-    def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
-        self.settings = settings
+    def __init__(
+        self,
+        config: MSearchConfig,
+        transport: httpx.BaseTransport | None = None,
+        credentials: tuple[str, str] | None = None,
+    ) -> None:
+        self.config = config
         # Tests pass a transport that answers in memory; None is the real network.
         self._transport = transport
+        # Tests pass the credentials; None reads the variables the config names.
+        self._credentials = credentials
         self._collections: list[dict[str, str]] = []
         self._collections_fetched_at: float | None = None
 
+    def _auth(self) -> tuple[str, str] | None:
+        username, password = self._credentials or (
+            env_value(self.config.username_env),
+            env_value(self.config.password_env),
+        )
+        return (username, password) if username and password else None
+
     def list_collections(self, force_refresh: bool = False) -> list[dict[str, str]]:
         """Every collection the account can search, cached for
-        ``MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS``.
+        ``collections_cache_ttl_seconds``.
 
         mSearch publishes new collection versions rarely. The background
         discovery task in ``app.main`` re-fetches the list daily; the TTL is
@@ -35,21 +88,22 @@ class MSearchRetriever:
         list is empty.
         """
 
-        if not self.settings.msearch_username or not self.settings.msearch_password:
+        auth = self._auth()
+        if auth is None:
             return []
 
         now = time.time()
         fetched_at = self._collections_fetched_at
-        ttl_seconds = self.settings.msearch_collections_cache_ttl_seconds
+        ttl_seconds = self.config.collections_cache_ttl_seconds
         if fetched_at is not None and not force_refresh and now - fetched_at < ttl_seconds:
             return self._collections
 
         try:
-            with httpx.Client(timeout=min(self.settings.msearch_timeout, 10.0), transport=self._transport) as client:
+            with httpx.Client(timeout=min(self.config.timeout, 10.0), transport=self._transport) as client:
                 response = client.get(
                     f"{self.base_url}/msearch/collections",
                     params={"include_public": "false", "reload": "false"},
-                    auth=(self.settings.msearch_username, self.settings.msearch_password),
+                    auth=auth,
                 )
                 response.raise_for_status()
                 data = response.json()
@@ -84,49 +138,54 @@ class MSearchRetriever:
 
         if limit <= 0:
             return []
-        if not self.settings.msearch_username or not self.settings.msearch_password:
-            raise RuntimeError("MSEARCH_USERNAME and MSEARCH_PASSWORD must be configured for mSearch retrieval.")
+        auth = self._auth()
+        if auth is None:
+            raise RuntimeError(
+                f"{self.config.username_env} and {self.config.password_env} must be configured for mSearch retrieval."
+            )
+        if not collection:
+            raise RuntimeError("mSearch retrieval needs a collection.")
 
         payload: dict[str, Any] = {
-            "collections": [collection or self.settings.msearch_collection],
+            "collections": [collection],
             "query": query,
             "max_results": limit,
-            "mode": option(options, "mode", self.settings.msearch_mode),
+            "mode": option(options, "mode", self.config.mode),
             "include_content": ["full"],
             "result_format": "flat",
             "highlight": True,
         }
-        min_confidence = option(options, "min_confidence", self.settings.msearch_min_confidence)
+        min_confidence = option(options, "min_confidence", self.config.min_confidence)
         if min_confidence is not None:
             payload["min_confidence"] = min_confidence
         # Rescoring reorders the list server-side and rescales the scores;
         # omitting it keeps mSearch's default ordering. The rescaled scores are
         # what filter_by_thresholds below then sees, so min_score and
         # min_relative_score apply to the rescored values.
-        if option(options, "rescore", self.settings.msearch_rescore):
+        if option(options, "rescore", self.config.rescore):
             payload["rescore_method"] = "cross_encoder"
 
-        data = self._search(payload)
+        data = self._search(payload, auth)
         records = _records_from_response(data, limit)
         if len(records) < limit and _document_count(data) >= limit:
             expanded_payload = {**payload, "max_results": limit * 2}
-            data = self._search(expanded_payload)
+            data = self._search(expanded_payload, auth)
             records = _records_from_response(data, limit * 2)
         return filter_by_thresholds(
             records,
-            option(options, "min_score", self.settings.min_score),
-            option(options, "min_relative_score", self.settings.min_relative_score),
+            option(options, "min_score", self.config.min_score),
+            option(options, "min_relative_score", self.config.min_relative_score),
         )[:limit]
 
     @property
     def base_url(self) -> str:
-        return self.settings.msearch_base_url.rstrip("/")
+        return self.config.base_url.rstrip("/")
 
-    def _search(self, payload: dict[str, Any]) -> dict[str, Any]:
-        with httpx.Client(timeout=self.settings.msearch_timeout, transport=self._transport) as client:
+    def _search(self, payload: dict[str, Any], auth: tuple[str, str]) -> dict[str, Any]:
+        with httpx.Client(timeout=self.config.timeout, transport=self._transport) as client:
             response = client.post(
                 f"{self.base_url}/msearch/collections/search",
-                auth=(self.settings.msearch_username, self.settings.msearch_password),
+                auth=auth,
                 json=payload,
             )
             response.raise_for_status()

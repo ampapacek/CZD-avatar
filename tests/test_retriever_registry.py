@@ -21,8 +21,8 @@ class RetrieversTests(unittest.TestCase):
     def test_a_retriever_is_built_once_on_first_use(self) -> None:
         built = []
 
-        def build(settings):
-            built.append(settings)
+        def build(config):
+            built.append(config)
             return FakeRetriever()
 
         retrievers = Retrievers(get_settings(), {"one": RetrieverType(build), "two": RetrieverType(build)})
@@ -30,7 +30,7 @@ class RetrieversTests(unittest.TestCase):
         self.assertEqual(retrievers.ids(), ["one", "two"])
         self.assertEqual(built, [])
         self.assertIs(retrievers.get("one"), retrievers.get("one"))
-        self.assertEqual(built, [get_settings()])
+        self.assertEqual(len(built), 1)
 
     def test_an_unknown_id_is_refused(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "Unknown retrieval backend: other"):
@@ -171,7 +171,7 @@ class RequestToRetrieverTests(unittest.TestCase):
     def test_omitted_fields_leave_the_defaults_to_the_retriever(self) -> None:
         call, _ = self.retrieve({})
 
-        self.assertEqual((call["collection"], call["limit"]), (None, get_settings().top_k))
+        self.assertEqual((call["collection"], call["limit"]), (get_settings().msearch_collection, get_settings().top_k))
         self.assertEqual(
             call["options"],
             {

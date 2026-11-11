@@ -131,9 +131,12 @@ class RAGPipeline:
         candidate_k = max(top_k, rerank_candidates) if rerank_active else top_k
 
         retriever_id = params.retriever or self.settings.retrieval_backend
+        collection = params.collection
+        if collection is None and retriever_id == "msearch":
+            collection = self.settings.msearch_collection
         chunks = self.retrievers.get(retriever_id).retrieve(
             question,
-            collection=params.collection,
+            collection=collection,
             limit=candidate_k,
             options=params.options,
         )

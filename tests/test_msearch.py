@@ -1,18 +1,24 @@
+import base64
 import json
 import unittest
 
 import httpx
 
-from app.config import Settings
 from app.retrieval.base import Snippet
-from app.retrieval.msearch import MSearchRetriever
+from app.retrieval.msearch import MSearchRetriever, parse_config
 from app.chat.prompts import format_context
 
 
 NO_THRESHOLDS = {"min_score": 0, "min_relative_score": 0}
 
 
-def _msearch(documents: list[dict], **env: str) -> tuple[MSearchRetriever, list[dict]]:
+def _config(**settings):
+    return parse_config(
+        {"base_url": "https://msearch.example.test", "username_env": "USER_VAR", "password_env": "PASSWORD_VAR", **settings}
+    )
+
+
+def _msearch(documents: list[dict], **settings) -> tuple[MSearchRetriever, list[dict]]:
     """A retriever whose mSearch answers with `documents`, and the search payloads it sent."""
 
     payloads: list[dict] = []
@@ -22,18 +28,13 @@ def _msearch(documents: list[dict], **env: str) -> tuple[MSearchRetriever, list[
         payloads.append(payload)
         return httpx.Response(200, json={"documents": documents[: payload["max_results"]]})
 
-    settings = Settings(
-        MSEARCH_USERNAME="user",
-        MSEARCH_PASSWORD="password",
-        MSEARCH_BASE_URL="https://msearch.example.test",
-        **env,
-    )
-    return MSearchRetriever(settings, transport=httpx.MockTransport(search)), payloads
+    retriever = MSearchRetriever(_config(**settings), transport=httpx.MockTransport(search), credentials=("user", "password"))
+    return retriever, payloads
 
 
 def _retrieve(response: dict) -> list[dict]:
     retriever, _ = _msearch(response["documents"])
-    return retriever.retrieve("query", collection=None, limit=10, options=NO_THRESHOLDS)
+    return retriever.retrieve("query", collection="c", limit=10, options=NO_THRESHOLDS)
 
 
 # Shape mirrors a real mSearch hybrid response: when `highlight: true` is sent,
@@ -333,7 +334,7 @@ class MSearchRetrieveTests(unittest.TestCase):
     def test_retrieve_asks_for_top_k_when_first_page_is_usable(self) -> None:
         retriever, payloads = _msearch([_full_doc(index) for index in range(8)])
 
-        records = retriever.retrieve("query", collection=None, limit=4, options=NO_THRESHOLDS)
+        records = retriever.retrieve("query", collection="c", limit=4, options=NO_THRESHOLDS)
 
         self.assertEqual([payload["max_results"] for payload in payloads], [4])
         self.assertEqual(len(records), 4)
@@ -341,7 +342,7 @@ class MSearchRetrieveTests(unittest.TestCase):
     def test_retrieve_expands_once_when_first_page_loses_filtered_fragments(self) -> None:
         retriever, payloads = _msearch([_tiny_doc(0), _tiny_doc(1), *(_full_doc(index) for index in range(2, 8))])
 
-        records = retriever.retrieve("query", collection=None, limit=4, options=NO_THRESHOLDS)
+        records = retriever.retrieve("query", collection="c", limit=4, options=NO_THRESHOLDS)
 
         self.assertEqual([payload["max_results"] for payload in payloads], [4, 8])
         self.assertEqual(len(records), 4)
@@ -373,22 +374,22 @@ class MSearchRetrieveTests(unittest.TestCase):
         )
 
     def test_unset_options_fall_back_to_the_configured_defaults(self) -> None:
-        retriever, payloads = _msearch([_full_doc(0)], MSEARCH_COLLECTION="configured", MSEARCH_MODE="keyword")
+        retriever, payloads = _msearch([_full_doc(0)], mode="keyword")
 
         # An option that is None counts as unset, as the request sends it.
-        retriever.retrieve("query", collection=None, limit=4, options={"mode": None, "rescore": None})
+        retriever.retrieve("query", collection="chosen", limit=4, options={"mode": None, "rescore": None})
 
-        self.assertEqual(payloads[0]["collections"], ["configured"])
+        self.assertEqual(payloads[0]["collections"], ["chosen"])
         self.assertEqual(payloads[0]["mode"], "keyword")
         # No confidence floor and no rescoring unless asked for.
         self.assertNotIn("min_confidence", payloads[0])
         self.assertNotIn("rescore_method", payloads[0])
 
     def test_configured_rescoring_and_confidence_apply_unless_overridden(self) -> None:
-        retriever, payloads = _msearch([_full_doc(0)], MSEARCH_RESCORE="true", MSEARCH_MIN_CONFIDENCE="0.3")
+        retriever, payloads = _msearch([_full_doc(0)], rescore=True, min_confidence=0.3)
 
-        retriever.retrieve("query", collection=None, limit=4, options={})
-        retriever.retrieve("query", collection=None, limit=4, options={"rescore": False, "min_confidence": 0.6})
+        retriever.retrieve("query", collection="c", limit=4, options={})
+        retriever.retrieve("query", collection="c", limit=4, options={"rescore": False, "min_confidence": 0.6})
 
         self.assertEqual((payloads[0]["rescore_method"], payloads[0]["min_confidence"]), ("cross_encoder", 0.3))
         self.assertNotIn("rescore_method", payloads[1])
@@ -399,8 +400,8 @@ class MSearchRetrieveTests(unittest.TestCase):
         documents = [_full_doc(index) for index in (30, 5, 80, 90)]
 
         def retrieve(**thresholds: float) -> list[dict]:
-            retriever, _ = _msearch(documents, MIN_SCORE="0.6", MIN_RELATIVE_SCORE="0")
-            return retriever.retrieve("query", collection=None, limit=4, options=thresholds)
+            retriever, _ = _msearch(documents, min_score=0.6, min_relative_score=0)
+            return retriever.retrieve("query", collection="c", limit=4, options=thresholds)
 
         ranked = retrieve(min_score=0)
         absolute = retrieve(min_score=0.15)
@@ -412,14 +413,15 @@ class MSearchRetrieveTests(unittest.TestCase):
         self.assertEqual([record.id for record in absolute], [f"msearch:doc-{index}" for index in (5, 30, 80)])
         self.assertEqual([record.id for record in relative], ["msearch:doc-5", "msearch:doc-30"])
         self.assertEqual([record.citation_id for record in relative], ["Z1", "Z2"])
-        # Without the option, the configured MIN_SCORE applies.
+        # Without the option, the configured min_score applies.
         self.assertEqual([record.id for record in configured], ["msearch:doc-5", "msearch:doc-30"])
 
     def test_retrieval_without_credentials_is_refused(self) -> None:
-        retriever = MSearchRetriever(Settings(MSEARCH_USERNAME="", MSEARCH_PASSWORD=""))
+        # The variables the config names are not set.
+        retriever = MSearchRetriever(_config(username_env="UNSET_TEST_USER", password_env="UNSET_TEST_PASSWORD"))
 
         with self.assertRaises(RuntimeError):
-            retriever.retrieve("query", collection=None, limit=4, options={})
+            retriever.retrieve("query", collection="c", limit=4, options={})
 
 
 class CollectionListTests(unittest.TestCase):
@@ -429,7 +431,7 @@ class CollectionListTests(unittest.TestCase):
         {"collection_id": "b", "collection_name": "second-v1"},
     ]
 
-    def _retriever(self, ttl: str = "100", **env: str) -> tuple[MSearchRetriever, list[httpx.Request]]:
+    def _retriever(self, ttl: float = 100, password: str = "password") -> tuple[MSearchRetriever, list[httpx.Request]]:
         requests: list[httpx.Request] = []
         self.listed: list[dict] | None = self.LISTED
 
@@ -439,16 +441,12 @@ class CollectionListTests(unittest.TestCase):
                 return httpx.Response(503)
             return httpx.Response(200, json={"collections": self.listed})
 
-        settings = Settings(
-            **{
-                "MSEARCH_USERNAME": "user",
-                "MSEARCH_PASSWORD": "password",
-                "MSEARCH_BASE_URL": "https://msearch.example.test",
-                "MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS": ttl,
-                **env,
-            }
+        retriever = MSearchRetriever(
+            _config(collections_cache_ttl_seconds=ttl),
+            transport=httpx.MockTransport(collections),
+            credentials=("user", password),
         )
-        return MSearchRetriever(settings, transport=httpx.MockTransport(collections)), requests
+        return retriever, requests
 
     def test_lists_the_collections_that_have_an_id(self) -> None:
         retriever, requests = self._retriever()
@@ -465,7 +463,7 @@ class CollectionListTests(unittest.TestCase):
         self.assertEqual(requests[0].url.path, "/msearch/collections")
 
     def test_fresh_list_makes_no_request(self) -> None:
-        retriever, requests = self._retriever(ttl="100")
+        retriever, requests = self._retriever(ttl=100)
 
         retriever.list_collections()
         retriever.list_collections()
@@ -473,7 +471,7 @@ class CollectionListTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
 
     def test_forced_refresh_fetches_again(self) -> None:
-        retriever, requests = self._retriever(ttl="100")
+        retriever, requests = self._retriever(ttl=100)
 
         retriever.list_collections()
         retriever.list_collections(force_refresh=True)
@@ -483,7 +481,7 @@ class CollectionListTests(unittest.TestCase):
     def test_ttl_comes_from_settings_and_a_failed_fetch_serves_the_last_good_list(self) -> None:
         # Past the configured TTL the request path fetches again; a failed fetch
         # still serves the last good list.
-        retriever, requests = self._retriever(ttl="0.000001")
+        retriever, requests = self._retriever(ttl=0.000001)
         first = retriever.list_collections()
         self.listed = None
 
@@ -493,11 +491,56 @@ class CollectionListTests(unittest.TestCase):
         self.assertEqual(second, first)
 
     def test_without_credentials_nothing_is_listed_or_fetched(self) -> None:
-        retriever, requests = self._retriever(MSEARCH_PASSWORD="")
+        retriever, requests = self._retriever(password="")
 
         self.assertEqual(retriever.list_collections(), [])
         self.assertEqual(requests, [])
 
+
+class ConfigTests(unittest.TestCase):
+    REQUIRED = {"base_url": "https://m.test", "username_env": "U", "password_env": "P"}
+
+    def test_defaults_fill_what_the_table_leaves_out(self) -> None:
+        config = parse_config(self.REQUIRED)
+
+        self.assertEqual((config.mode, config.min_confidence, config.rescore), ("hybrid", None, False))
+        self.assertEqual((config.min_score, config.min_relative_score, config.timeout), (0.2, 0.3, 60.0))
+
+    def test_invalid_tables_are_refused(self) -> None:
+        from app.retrieval.config import RetrieverConfigError
+
+        for raw in (
+            {"username_env": "U", "password_env": "P"},
+            {**self.REQUIRED, "base_url": " "},
+            {**self.REQUIRED, "mode": "fuzzy"},
+            {**self.REQUIRED, "rescore": "yes"},
+            {**self.REQUIRED, "min_score": "0.2"},
+            {**self.REQUIRED, "username": "plain-text"},
+            {**self.REQUIRED, "timeout": 0},
+        ):
+            with self.subTest(raw=raw), self.assertRaises(RetrieverConfigError):
+                parse_config(raw)
+
+    def test_credentials_come_from_the_variables_the_config_names(self) -> None:
+        from unittest.mock import patch
+
+        import app.config
+
+        sent: list[httpx.Request] = []
+
+        def collections(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            return httpx.Response(200, json={"collections": []})
+
+        config = parse_config({**self.REQUIRED, "username_env": "MY_USER", "password_env": "MY_PASS"})
+        retriever = MSearchRetriever(config, transport=httpx.MockTransport(collections))
+        with patch.object(app.config, "load_env_values", lambda: {"MY_USER": "u"}), patch.dict(
+            "os.environ", {"MY_PASS": "p", "MY_USER": "ignored"}
+        ):
+            retriever.list_collections()
+
+        # .env first, then the process environment.
+        self.assertEqual(sent[0].headers["authorization"], "Basic " + base64.b64encode(b"u:p").decode())
 
 if __name__ == "__main__":
     unittest.main()

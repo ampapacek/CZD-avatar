@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.config import Settings
-from app.retrieval.local import build_retriever
+from app.retrieval.local.build import build_retriever
+from app.retrieval.local.config import parse_config
 from app.retrieval.local.hybrid import HybridRetriever
 from app.retrieval.local.ingest import ingest
 
@@ -129,22 +129,25 @@ class IngestThenRetrieveTests(unittest.TestCase):
             encoding="utf-8",
         )
         (raw / "karel.md").write_text("# Karel IV.\n\nKarel založil univerzitu.", encoding="utf-8")
-        settings = Settings(
-            QDRANT_PATH=str(root / "qdrant"),
-            QDRANT_COLLECTION="test_chunks",
-            CHUNK_CATALOG_PATH=str(root / "processed" / "chunks.jsonl"),
-            MIN_SCORE="0",
-            MIN_RELATIVE_SCORE="0",
+        config = parse_config(
+            {
+                "qdrant_path": str(root / "qdrant"),
+                "qdrant_collection": "test_chunks",
+                "catalog_path": str(root / "processed" / "chunks.jsonl"),
+                "embedding_model": "stub",
+                "min_score": 0,
+                "min_relative_score": 0,
+            }
         )
         embeddings = _KeywordEmbeddings()
 
-        result = ingest(settings, raw, embeddings=embeddings)
+        result = ingest(config, raw, embeddings=embeddings)
 
         self.assertEqual(result, {"documents_loaded": 2, "chunks_indexed": 2, "collection": "test_chunks"})
-        catalog = [json.loads(line) for line in settings.chunk_catalog_path.read_text(encoding="utf-8").splitlines()]
+        catalog = [json.loads(line) for line in config.catalog_path.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(sorted(record["metadata"]["title"] for record in catalog), ["Husitské války", "Karel IV."])
 
-        retriever = build_retriever(settings, embeddings=embeddings)
+        retriever = build_retriever(config, embeddings=embeddings)
         self.addCleanup(retriever.close)
         records = retriever.retrieve("Kdo byli husité?", collection=None, limit=1, options={})
 
