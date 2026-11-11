@@ -130,8 +130,10 @@ class StartupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "instance.toml"
             path.write_text(
+                "[[retrievers]]\nid = 'm'\ntype = 'msearch'\nbase_url = 'https://m.test'\n"
+                "username_env = 'U'\npassword_env = 'P'\n"
                 "[[wps]]\nid = 'A'\nallowed_providers = ['nope']\n"
-                "[[wps.collections]]\nid = 'c'\nmsearch_collection_id = 'm'\n"
+                "[[wps.collections]]\nid = 'c'\nretriever = 'm'\nremote_id = 'r'\n"
                 "[[wps.prompts]]\nid = 'p'\nname = 'P'\nsystem_prompt = 's'\nuser_prompt_template = '{question}'\n",
                 encoding="utf-8",
             )

@@ -8,7 +8,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.chat.prompts import NO_SOURCES_CONTEXT, build_messages
-from app.instance import restricted_msearch_collection_ids
+from app.instance import restricted_remote_collection_ids
 from tests.fake_llm import FakeLLM, fake_llm
 
 
@@ -104,7 +104,7 @@ class NoSourcesEndpointTests(unittest.TestCase):
                 json={
                     "question": "Co je mediální gramotnost?",
                     "wp_id": "WP2-média",
-                    "msearch_collection": next(iter(restricted_msearch_collection_ids())),
+                    "msearch_collection": next(iter(restricted_remote_collection_ids())),
                     "user_prompt_template": "{question}\n{retrieved_snippets}",
                     **body,
                 },

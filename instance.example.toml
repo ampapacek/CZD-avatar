@@ -4,7 +4,8 @@
 # ignores), edit it, and point INSTANCE_CONFIG_PATH in .env at the copy. The
 # app does not start without a valid file. Restart the app after editing.
 #
-# The file lists WPs (areas). Each WP has its own built-in prompts, document
+# The file lists the retrievers (where snippets come from), the optional
+# reranker, and the WPs (areas). Each WP has its own built-in prompts, document
 # collections and prepared questions. With a single WP, the UI hides every WP
 # selector.
 #
@@ -26,14 +27,65 @@ shared_presets = true
 # from = "https://storage.example.org/lib/<library-id>/file/<folder>/"
 # to = "https://storage.example.org/d/<share-token>/files/?p=/"
 
+# Optional: retrieval defaults.
+[retrieval]
+# How many snippets an answer gets when the request does not say. Default: 10.
+top_k = 10
+
+# One or more retrievers. Each WP collection below names one by its id. The id
+# is stable: collections, and later saved settings, refer to it.
+[[retrievers]]
+id = "msearch-main"
+type = "msearch"
+base_url = "https://api.msearch.example"
+# Names of the .env variables that hold the credentials (not the credentials).
+username_env = "MSEARCH_USERNAME"
+password_env = "MSEARCH_PASSWORD"
+# Optional, shown with their defaults. A request may override the first five.
+# mode = "hybrid"                  # hybrid | semantic | keyword
+# min_confidence = 0.0             # omitted: not sent to mSearch
+# rescore = false                  # mSearch's server-side cross-encoder
+# min_score = 0.2                  # drop snippets scored below this
+# min_relative_score = 0.3         # ... or below this fraction of the best score
+# timeout = 60                     # seconds
+# collections_cache_ttl_seconds = 172800
+
+# A local index: one corpus in Qdrant plus BM25 over its chunk catalog. Needs
+# `uv sync --extra local`; build the index with
+# `uv run python scripts/ingest.py --retriever local-index`.
+# [[retrievers]]
+# id = "local-index"
+# type = "local"
+# qdrant_path = "data/qdrant"      # or qdrant_url = "http://localhost:6333"
+# qdrant_collection = "documents"
+# catalog_path = "data/processed/chunks.jsonl"
+# embedding_model = "BAAI/bge-m3"
+# chunk_size = 800                 # optional, default 800
+# chunk_overlap = 120              # optional, default 120
+# source_dir = "data/raw"          # optional: what ingest.py indexes by default
+# min_score = 0.2                  # optional
+# min_relative_score = 0.3         # optional
+
+# Optional: a cross-encoder that reorders the snippets of any retriever. Needs
+# `uv sync --extra rerank` and the model downloaded beforehand (it is never
+# downloaded on demand). Without this table there is no reranking.
+# [reranker]
+# model = "BAAI/bge-reranker-v2-m3"
+# weight = 0.0                     # 0..1, how much its score counts; 0 = off
+# candidates = 40                  # how many first-stage results it reorders
+# max_length = 512
+# batch_size = 16
+# device = ""                      # "" picks cuda, mps or cpu
+
 [[wps]]
 # Stable id. Saved presets, history and the answer cache refer to it, so
 # renaming it detaches them. The first WP is the default.
 id = "WP1-ukazka"
 label = "WP1 – Ukázka"
 description = "Ukázková oblast."
-# mSearch collections named "<collection_prefix>-..." are offered for this WP,
-# newest first. No "-" inside. Optional: without it only the collections below are offered.
+# Live collections named "<collection_prefix>-..." (of every retriever that can
+# list its collections, such as mSearch) are offered for this WP, newest first.
+# No "-" inside. Optional: without it only the collections below are offered.
 collection_prefix = "wp1"
 # Optional: the first prompt / collection below when omitted.
 default_prompt = "wp1-vychozi"
@@ -42,8 +94,6 @@ default_collection = "wp1-dokumenty"
 # WP's collection content; the UI offers only these providers in this WP.
 # Omit for any provider.
 # allowed_providers = ["provider_id"]
-# Optional: allow the local Qdrant backend for this WP. Default: false.
-# local_retrieval = true
 # Optional: prepared questions for the question buttons. Without them the
 # buttons are hidden.
 questions = [
@@ -51,12 +101,22 @@ questions = [
   "Jaká je druhá ukázková otázka?",
 ]
 
-# One or more collections. They are the fallback when the live mSearch list is
-# unavailable, and the default selection when present in the live list.
+# One or more collections. Each names its retriever and, for a retriever that
+# holds several collections (mSearch), the retriever's own id of the collection.
+# They are the fallback when the live list is unavailable, and the default
+# selection when present in the live list.
 [[wps.collections]]
 id = "wp1-dokumenty"
 label = "wp1-dokumenty-v1"
-msearch_collection_id = "00000000-0000-0000-0000-000000000000"
+retriever = "msearch-main"
+remote_id = "00000000-0000-0000-0000-000000000000"
+
+# A collection on a local retriever offers local retrieval in this WP. A local
+# retriever is one corpus, so it has no remote_id.
+# [[wps.collections]]
+# id = "wp1-mistni"
+# label = "Místní index"
+# retriever = "local-index"
 
 # One or more built-in (read-only) prompts. Ids must be unique across all WPs.
 # The system prompt may use {length}; the user template uses {question},

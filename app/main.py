@@ -99,6 +99,7 @@ from app.rag.model_metadata import (
     resolve_reasoning_support,
 )
 from app.rag.pipeline import RAGPipeline
+from app.retrieval.legacy import wp_collections_payload
 from app.retrieval.reranker import reranker_model_available
 from app.rag.prompt_presets import (
     delete_builtin_prompt_override,
@@ -140,7 +141,7 @@ from app.instance import (
     load_instance_config,
     resolve_wp_id,
     restricted_collection_prefixes,
-    restricted_msearch_collection_ids,
+    restricted_remote_collection_ids,
     set_instance_config,
     shared_presets_enabled,
     wp_collection_prefixes,
@@ -471,7 +472,7 @@ def _restricted_msearch_collection_ids() -> dict[str, list[str]]:
         for prefix, allowed in restricted.items()
         for collection in grouped.get(prefix, [])
     }
-    return {**live, **restricted_msearch_collection_ids()}
+    return {**live, **restricted_remote_collection_ids()}
 
 
 def _live_collections_by_prefix(force_refresh: bool = False) -> dict[str, list[dict[str, str]]]:
@@ -659,6 +660,7 @@ def _wps_payload_with_live_collections(force_refresh: bool = False) -> list[dict
     payload = wp_public_payload()
     builtin_overrides = load_builtin_prompt_overrides(settings.prompt_presets_path)
     for wp in payload:
+        wp["collections"] = wp_collections_payload(wp["collections"])
         for prompt in wp["builtin_prompts"]:
             override = builtin_overrides.get(prompt["id"])
             if override is not None:

@@ -18,7 +18,7 @@ from app.instance import (
     parse_instance_config,
     resolve_wp_id,
     restricted_collection_prefixes,
-    restricted_msearch_collection_ids,
+    restricted_remote_collection_ids,
     wp_allowed_providers,
     wp_collection_prefixes,
     wp_public_payload,
@@ -26,11 +26,17 @@ from app.instance import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+MSEARCH = {"id": "m", "type": "msearch", "base_url": "https://m.test", "username_env": "U", "password_env": "P"}
+LOCAL = {"id": "l", "type": "local", "qdrant_path": "q", "qdrant_collection": "c", "catalog_path": "c.jsonl", "embedding_model": "e"}
+RETRIEVERS = [MSEARCH]
+TOML_RETRIEVER = "[[retrievers]]\nid = 'm'\ntype = 'msearch'\nbase_url = 'https://m.test'\nusername_env = 'U'\npassword_env = 'P'\n"
+
 MINIMAL = {
+    "retrievers": RETRIEVERS,
     "wps": [
         {
             "id": "A",
-            "collections": [{"id": "a-docs", "msearch_collection_id": "id-a"}],
+            "collections": [{"id": "a-docs", "retriever": "m", "remote_id": "id-a"}],
             "prompts": [{"id": "a-p", "name": "P", "system_prompt": "S", "user_prompt_template": "{question}"}],
         }
     ]
@@ -67,7 +73,7 @@ class ActiveInstanceTests(unittest.TestCase):
         self.assertIsNone(wp_allowed_providers("WP1-historie"))
         self.assertIsNone(wp_allowed_providers("unknown"))
         self.assertEqual(restricted_collection_prefixes(), {"wp2": ["test"]})
-        self.assertEqual(restricted_msearch_collection_ids(), {"00000000-0000-4000-8000-000000000002": ["test"]})
+        self.assertEqual(restricted_remote_collection_ids(), {"00000000-0000-4000-8000-000000000002": ["test"]})
         self.assertEqual(wp_collection_prefixes(), {"wp1", "wp2", "wp3"})
 
     def test_public_payload_shape(self) -> None:
@@ -85,7 +91,6 @@ class ActiveInstanceTests(unittest.TestCase):
                 "default_collection_id",
                 "collection_prefix",
                 "questions",
-                "local_retrieval_enabled",
                 "placeholders",
                 "allowed_providers",
             },
@@ -166,8 +171,8 @@ class LoaderTests(unittest.TestCase):
 
     def test_literal_strings_keep_the_text_verbatim(self) -> None:
         path = self._write(
-            "[[wps]]\nid = 'A'\n"
-            "[[wps.collections]]\nid = 'c'\nmsearch_collection_id = 'm'\n"
+            TOML_RETRIEVER + "[[wps]]\nid = 'A'\n"
+            "[[wps.collections]]\nid = 'c'\nretriever = 'm'\nremote_id = 'r'\n"
             "[[wps.prompts]]\nid = 'p'\nname = 'P'\n"
             "system_prompt = '''\nŘádek \\n bez escape.  \n\n  Odsazení {length} '''\n"
             "user_prompt_template = '''\n{question}'''\n"
@@ -186,7 +191,8 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(wp.questions, [])
         self.assertEqual(wp.collection_prefix, "")
         self.assertIsNone(wp.allowed_providers)
-        self.assertFalse(wp.local_retrieval_enabled)
+        self.assertEqual(instance.retrieval.top_k, 10)
+        self.assertIsNone(instance.reranker)
 
     def test_values_are_normalized(self) -> None:
         wp = parse_instance_config(
@@ -237,11 +243,14 @@ class LoaderTests(unittest.TestCase):
         same_prompt = copy.deepcopy(MINIMAL["wps"][0])
         same_prompt["id"] = "B"
         cases = {
-            "no wps": ({}, "at least one [[wps]]"),
+            "no wps": ({"retrievers": RETRIEVERS}, "at least one [[wps]]"),
             "unknown top key": ({**_minimal(), "wp": []}, "unknown key(s) wp"),
             "unknown wp key": (_minimal(requires_aiufal=True), "unknown key(s) requires_aiufal"),
-            "duplicate wp": ({"wps": [MINIMAL["wps"][0], second]}, "duplicate WP id 'A'"),
-            "duplicate prompt": ({"wps": [MINIMAL["wps"][0], same_prompt]}, "duplicate prompt id 'a-p'"),
+            "duplicate wp": ({"retrievers": RETRIEVERS, "wps": [MINIMAL["wps"][0], second]}, "duplicate WP id 'A'"),
+            "duplicate prompt": (
+                {"retrievers": RETRIEVERS, "wps": [MINIMAL["wps"][0], same_prompt]},
+                "duplicate prompt id 'a-p'",
+            ),
             "no prompts": (_minimal(prompts=[]), "at least one [[wps.prompts]]"),
             "no collections": (_minimal(collections=[]), "at least one [[wps.collections]]"),
             "default prompt": (_minimal(default_prompt="nope"), "default_prompt 'nope'"),
@@ -271,13 +280,82 @@ class LoaderTests(unittest.TestCase):
         second = copy.deepcopy(MINIMAL["wps"][0])
         second.update(id="B", collection_prefix="b", allowed_providers=["other"])
         second["prompts"][0]["id"] = "b-p"
-        second["collections"][0]["msearch_collection_id"] = "id-b"
+        second["collections"][0]["remote_id"] = "id-b"
         instance = parse_instance_config(
-            {"wps": [{**MINIMAL["wps"][0], "collection_prefix": "a", "allowed_providers": ["one"]}, second]}
+            {"retrievers": RETRIEVERS, "wps": [{**MINIMAL["wps"][0], "collection_prefix": "a", "allowed_providers": ["one"]}, second]}
         )
         with patch("app.instance._instance", instance):
             self.assertEqual(restricted_collection_prefixes(), {"a": ["one"], "b": ["other"]})
-            self.assertEqual(restricted_msearch_collection_ids(), {"id-a": ["one"], "id-b": ["other"]})
+            self.assertEqual(restricted_remote_collection_ids(), {"id-a": ["one"], "id-b": ["other"]})
+
+
+class RetrieverConfigTests(unittest.TestCase):
+    """[[retrievers]], [retrieval], [reranker] and the collections that use them."""
+
+    def _collection(self, **fields: object) -> dict:
+        return _minimal(collections=[{"id": "a-docs", **fields}])
+
+    def test_retrievers_keep_their_id_type_and_parsed_settings(self) -> None:
+        instance = parse_instance_config({**_minimal(), "retrievers": [MSEARCH, LOCAL]})
+
+        self.assertEqual([(entry.id, entry.type) for entry in instance.retrievers], [("m", "msearch"), ("l", "local")])
+        self.assertEqual(instance.retriever("m").config.base_url, "https://m.test")
+        self.assertEqual(instance.retriever("l").config.embedding_model, "e")
+        self.assertIsNone(instance.retriever("x"))
+
+    def test_collections_point_at_a_retriever(self) -> None:
+        data = _minimal(collections=[{"id": "a-docs", "retriever": "m", "remote_id": "id-a"}, {"id": "a-local", "retriever": "l"}])
+        wp = parse_instance_config({**data, "retrievers": [MSEARCH, LOCAL]}).wps[0]
+
+        self.assertEqual(
+            [(item.id, item.label, item.retriever, item.remote_id) for item in wp.collections],
+            [("a-docs", "a-docs", "m", "id-a"), ("a-local", "a-local", "l", "")],
+        )
+
+    def test_retrieval_defaults_and_the_reranker(self) -> None:
+        instance = parse_instance_config(
+            {**_minimal(), "retrieval": {"top_k": 4}, "reranker": {"model": "some/reranker", "weight": 0.5}}
+        )
+
+        self.assertEqual(instance.retrieval.top_k, 4)
+        self.assertEqual(
+            (instance.reranker.model, instance.reranker.weight, instance.reranker.candidates, instance.reranker.device),
+            ("some/reranker", 0.5, 40, ""),
+        )
+
+    def test_invalid_retrieval_config_is_rejected(self) -> None:
+        cases = {
+            "no retrievers": ({"wps": MINIMAL["wps"]}, "at least one [[retrievers]]"),
+            "duplicate retriever": ({**_minimal(), "retrievers": [MSEARCH, MSEARCH]}, "duplicate retriever id 'm'"),
+            "unknown type": ({**_minimal(), "retrievers": [{**MSEARCH, "type": "elastic"}]}, "unknown type 'elastic'"),
+            "unknown key in a retriever": (
+                {**_minimal(), "retrievers": [{**MSEARCH, "max_results": 5}]},
+                "retriever m: unknown key(s) max_results",
+            ),
+            "missing setting": ({**_minimal(), "retrievers": [{"id": "m", "type": "msearch"}]}, "retriever m: needs"),
+            "no type": ({**_minimal(), "retrievers": [{"id": "m"}]}, "needs a non-empty 'type'"),
+            "unknown retriever in a collection": (self._collection(retriever="other", remote_id="x"), "'other'"),
+            "collection without retriever": (self._collection(remote_id="x"), "needs a non-empty 'retriever'"),
+            "missing remote_id": (self._collection(retriever="m"), "needs a non-empty 'remote_id'"),
+            "remote_id on one corpus": (
+                {**self._collection(retriever="l", remote_id="x"), "retrievers": [MSEARCH, LOCAL]},
+                "takes no remote_id",
+            ),
+            "old collection key": (self._collection(msearch_collection_id="x"), "unknown key(s) msearch_collection_id"),
+            "old wp flag": (_minimal(local_retrieval=True), "unknown key(s) local_retrieval"),
+            "unknown retrieval key": ({**_minimal(), "retrieval": {"top": 3}}, "[retrieval]: unknown key(s) top"),
+            "negative top_k": ({**_minimal(), "retrieval": {"top_k": -1}}, "top_k"),
+            "reranker without model": ({**_minimal(), "reranker": {"weight": 0.5}}, "[reranker]: needs 'model'"),
+            "reranker enabled key": (
+                {**_minimal(), "reranker": {"model": "r", "enabled": True}},
+                "[reranker]: unknown key(s) enabled",
+            ),
+            "reranker weight": ({**_minimal(), "reranker": {"model": "r", "weight": 2}}, "weight"),
+        }
+        for name, (data, message) in cases.items():
+            with self.subTest(name), self.assertRaises(InstanceConfigError) as raised:
+                parse_instance_config(data)
+            self.assertIn(message, str(raised.exception))
 
 
 if __name__ == "__main__":

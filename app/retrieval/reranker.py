@@ -2,13 +2,49 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
+from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 from app.retrieval.base import Snippet
+from app.retrieval.config import RetrieverConfigError, read_config
 
 logger = logging.getLogger(__name__)
+
+
+# What the reranker needs: comes with the ``rerank`` extra.
+REQUIRES = ("sentence_transformers",)
+EXTRA = "rerank"
+
+
+@dataclass(frozen=True, slots=True)
+class RerankerConfig:
+    """The ``[reranker]`` table. Without it there is no reranker."""
+
+    # A Hugging Face model id or a local directory; never downloaded on demand.
+    model: str
+    # How much the cross-encoder score counts in the blend (0 = not at all),
+    # unless the request sets it. At 0 nothing is reranked.
+    weight: float = 0.0
+    # How many first-stage results the cross-encoder reorders.
+    candidates: int = 40
+    max_length: int = 512
+    batch_size: int = 16
+    # "" lets sentence-transformers pick (cuda, mps or cpu).
+    device: str = ""
+
+
+def parse_config(raw: Mapping[str, Any]) -> RerankerConfig:
+    config = read_config(RerankerConfig, raw)
+    if not config.model:
+        raise RetrieverConfigError("needs a non-empty 'model'.")
+    if not 0 <= config.weight <= 1:
+        raise RetrieverConfigError("'weight' must be between 0 and 1.")
+    if config.candidates <= 0 or config.max_length <= 0 or config.batch_size <= 0:
+        raise RetrieverConfigError("'candidates', 'max_length' and 'batch_size' must be above 0.")
+    return config
 
 
 class RerankEtaEstimator:

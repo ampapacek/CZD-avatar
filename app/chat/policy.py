@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
-from app.instance import get_wp_config, is_valid_wp_id, load_wp_configs, resolve_wp_id, wp_allowed_providers
+from app.instance import is_valid_wp_id, wp_allowed_providers
+from app.retrieval.legacy import backend_refusal
 
 
 def provider_is(
@@ -59,14 +60,6 @@ def require_known_wp(wp_id: str | None) -> None:
 
 
 def enforce_retrieval_backend_policy(wp_id: str | None, retrieval_backend: str | None) -> None:
-    if retrieval_backend != "local":
-        return
-    resolved_wp_id = resolve_wp_id(wp_id)
-    wp = get_wp_config(resolved_wp_id)
-    if not wp or not wp.local_retrieval_enabled:
-        enabled = [item.id for item in load_wp_configs() if item.local_retrieval_enabled]
-        available = f"available only for {', '.join(enabled)}" if enabled else "not enabled for any WP"
-        raise HTTPException(
-            status_code=400,
-            detail=f"Local retrieval is {available}. Use mSearch for {resolved_wp_id}.",
-        )
+    refusal = backend_refusal(wp_id, retrieval_backend)
+    if refusal is not None:
+        raise HTTPException(status_code=400, detail=refusal)

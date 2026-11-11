@@ -14,7 +14,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(main.app, raise_server_exceptions=False)
         # A collection of the fixture's provider-restricted WP (allowed: "test").
-        self.gated_collection = next(iter(main.restricted_msearch_collection_ids()))
+        self.gated_collection = next(iter(main.restricted_remote_collection_ids()))
 
     def test_retrieve_allows_gated_collection_regardless_of_provider(self) -> None:
         # Retrieve-only returns chunks to the browser and never sends them to an

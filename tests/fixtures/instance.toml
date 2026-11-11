@@ -3,6 +3,23 @@
 
 shared_presets = true
 
+# The ids are the type names, so tests reach the fakes that tests/conftest.py
+# puts in their place as main.pipeline.retrievers.get("msearch") / ("local").
+[[retrievers]]
+id = "msearch"
+type = "msearch"
+base_url = "https://msearch.test.invalid"
+username_env = "MSEARCH_USERNAME"
+password_env = "MSEARCH_PASSWORD"
+
+[[retrievers]]
+id = "local"
+type = "local"
+qdrant_path = "data/qdrant"
+qdrant_collection = "czech_history_chunks"
+catalog_path = "data/processed/chunks.jsonl"
+embedding_model = "BAAI/bge-m3"
+
 [[wps]]
 id = "WP1-historie"
 label = "WP1 – Historie"
@@ -10,7 +27,6 @@ description = "Testovací WP s místním vyhledáváním a připravenými otázk
 collection_prefix = "wp1"
 default_prompt = "wp1-ucitel"
 default_collection = "wp1-histoedu"
-local_retrieval = true
 questions = [
   "Kdo byl Karel IV.?",
   "Co byla normalizace?",
@@ -19,7 +35,13 @@ questions = [
 [[wps.collections]]
 id = "wp1-histoedu"
 label = "wp1-histoedu-v2026-02"
-msearch_collection_id = "00000000-0000-4000-8000-000000000001"
+retriever = "msearch"
+remote_id = "00000000-0000-4000-8000-000000000001"
+
+[[wps.collections]]
+id = "wp1-local"
+label = "Místní index"
+retriever = "local"
 
 [[wps.prompts]]
 id = "wp1-ucitel"
@@ -89,7 +111,8 @@ allowed_providers = ["test"]
 [[wps.collections]]
 id = "wp2-zaplavy"
 label = "wp2-zaplavy-v2026-6"
-msearch_collection_id = "00000000-0000-4000-8000-000000000002"
+retriever = "msearch"
+remote_id = "00000000-0000-4000-8000-000000000002"
 
 [[wps.prompts]]
 id = "wp2-vychozi"
@@ -116,7 +139,8 @@ default_collection = "wp3-law"
 [[wps.collections]]
 id = "wp3-law"
 label = "wp3-law-v2026-02"
-msearch_collection_id = "00000000-0000-4000-8000-000000000003"
+retriever = "msearch"
+remote_id = "00000000-0000-4000-8000-000000000003"
 
 [[wps.prompts]]
 id = "wp3-vychozi"

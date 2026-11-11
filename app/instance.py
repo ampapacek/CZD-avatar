@@ -1,10 +1,14 @@
-"""WP (work package) configuration, loaded from the instance config file.
+"""The instance config: what this server offers, loaded from one TOML file.
 
-The code knows no specific WP. Each server points ``INSTANCE_CONFIG_PATH`` at a
-TOML file that lists its WPs: their built-in (read-only) prompts, the mSearch
-collections they search, their prepared questions and an optional provider
-restriction. What the file defines is what the server offers.
-``instance.example.toml`` in the repo root documents every field.
+The code knows no specific WP and no specific retriever. Each server points
+``INSTANCE_CONFIG_PATH`` at a TOML file that lists its retrievers, the optional
+reranker, and its WPs: their built-in (read-only) prompts, the collections they
+search, their prepared questions and an optional provider restriction. What the
+file defines is what the server offers. ``instance.example.toml`` in the repo
+root documents every field.
+
+A retriever's own settings are read by its type (``app.retrieval.registry``);
+this module knows only ``id`` and ``type``.
 
 Shared and local prompt presets reference a WP through ``wp_id``.
 """
@@ -12,11 +16,15 @@ Shared and local prompt presets reference a WP through ``wp_id``.
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from app.chat.prompts import OptionDef, PlaceholderDef
+from app.retrieval import reranker as reranker_config
+from app.retrieval.config import RetrieverConfigError
+from app.retrieval.registry import RETRIEVER_TYPES, RetrieverType
 
 
 INSTANCE_CONFIG_HELP = (
@@ -49,16 +57,18 @@ class BuiltInPrompt:
 
 @dataclass(frozen=True)
 class WPCollection:
-    """A document collection a WP may search, mapped to an mSearch collection.
+    """A document collection a WP may search: a retriever and, for a retriever
+    that holds several, the retriever's own id of the collection.
 
     These are the offline fallback / default selection; at runtime the live list
-    of all mSearch collections whose name starts with the WP's
-    ``collection_prefix`` replaces them (see ``group_collections_by_prefix``).
+    of every collection whose name starts with the WP's ``collection_prefix``
+    replaces them (see ``group_collections_by_prefix``).
     """
 
     id: str
     label: str
-    msearch_collection_id: str
+    retriever: str
+    remote_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,7 +83,6 @@ class WPConfig:
     # Live mSearch collections named ``<collection_prefix>-...`` belong to this WP.
     collection_prefix: str = ""
     questions: list[str] = field(default_factory=list)
-    local_retrieval_enabled: bool = False
     placeholders: dict[str, PlaceholderDef] = field(default_factory=dict)
     # None: any provider. Otherwise the ids of the only LLM providers that may
     # receive this WP's collection content. Backend policy and the frontend
@@ -94,17 +103,42 @@ class LinkRewrite:
 
 
 @dataclass(frozen=True)
+class RetrieverEntry:
+    """A ``[[retrievers]]`` table: its id, its type and the type's own config object."""
+
+    id: str
+    type: str
+    config: Any = None
+
+
+@dataclass(frozen=True)
+class RetrievalDefaults:
+    """The ``[retrieval]`` table."""
+
+    # How many snippets a request gets when it does not say.
+    top_k: int = 10
+
+
+@dataclass(frozen=True)
 class InstanceConfig:
     wps: list[WPConfig]
+    retrievers: list[RetrieverEntry] = field(default_factory=list)
+    retrieval: RetrievalDefaults = field(default_factory=RetrievalDefaults)
+    # None: no reranker on this server.
+    reranker: reranker_config.RerankerConfig | None = None
     # Whether the shared presets from PROMPT_PRESETS_PATH are offered.
     shared_presets: bool = True
     link_rewrites: list[LinkRewrite] = field(default_factory=list)
     source: str = ""
 
+    def retriever(self, retriever_id: str) -> RetrieverEntry | None:
+        return next((entry for entry in self.retrievers if entry.id == retriever_id), None)
+
 
 # --- loading and validation -------------------------------------------------
 
-_TOP_KEYS = {"shared_presets", "link_rewrites", "wps"}
+_TOP_KEYS = {"shared_presets", "link_rewrites", "retrieval", "retrievers", "reranker", "wps"}
+_RETRIEVAL_KEYS = {"top_k"}
 _LINK_REWRITE_KEYS = {"from", "to"}
 _WP_KEYS = {
     "id",
@@ -114,13 +148,12 @@ _WP_KEYS = {
     "default_prompt",
     "default_collection",
     "allowed_providers",
-    "local_retrieval",
     "questions",
     "placeholders",
     "collections",
     "prompts",
 }
-_COLLECTION_KEYS = {"id", "label", "msearch_collection_id"}
+_COLLECTION_KEYS = {"id", "label", "retriever", "remote_id"}
 _PROMPT_KEYS = {"id", "name", "system_prompt", "user_prompt_template", "placeholders"}
 _PLACEHOLDER_KEYS = {"label", "kind", "help", "default", "options"}
 _OPTION_KEYS = {"name", "label", "text"}
@@ -144,15 +177,26 @@ def load_instance_config(path: str | Path | None) -> InstanceConfig:
         raise InstanceConfigError(f"Instance config {file}: {exc}") from exc
 
 
-def parse_instance_config(data: dict[str, Any], source: str = "") -> InstanceConfig:
+def parse_instance_config(
+    data: dict[str, Any],
+    source: str = "",
+    types: Mapping[str, RetrieverType] = RETRIEVER_TYPES,
+) -> InstanceConfig:
     _check_keys(data, _TOP_KEYS, "top level")
     shared_presets = data.get("shared_presets", True)
     if not isinstance(shared_presets, bool):
         raise InstanceConfigError("shared_presets must be true or false.")
+    retrievers = [
+        _parse_retriever(raw, index, types) for index, raw in enumerate(_table_list(data, "retrievers", "top level"))
+    ]
+    if not retrievers:
+        raise InstanceConfigError("define at least one [[retrievers]] table.")
+    _check_unique([entry.id for entry in retrievers], "retriever id")
     raw_wps = data.get("wps")
     if not isinstance(raw_wps, list) or not raw_wps:
         raise InstanceConfigError("define at least one [[wps]] table.")
-    wps = [_parse_wp(raw, index) for index, raw in enumerate(raw_wps)]
+    retriever_types = {entry.id: types[entry.type] for entry in retrievers}
+    wps = [_parse_wp(raw, index, retriever_types) for index, raw in enumerate(raw_wps)]
     _check_unique([wp.id for wp in wps], "WP id")
     _check_unique([wp.collection_prefix for wp in wps if wp.collection_prefix], "collection_prefix")
     _check_unique([prompt.id for wp in wps for prompt in wp.builtin_prompts], "prompt id")
@@ -161,7 +205,53 @@ def parse_instance_config(data: dict[str, Any], source: str = "") -> InstanceCon
         for i, item in enumerate(_table_list(data, "link_rewrites", "top level"))
     ]
     _check_unique([rewrite.from_prefix for rewrite in link_rewrites], "link_rewrites from")
-    return InstanceConfig(wps=wps, shared_presets=shared_presets, link_rewrites=link_rewrites, source=source)
+    return InstanceConfig(
+        wps=wps,
+        retrievers=retrievers,
+        retrieval=_parse_retrieval(data.get("retrieval", {})),
+        reranker=_parse_reranker(data.get("reranker")),
+        shared_presets=shared_presets,
+        link_rewrites=link_rewrites,
+        source=source,
+    )
+
+
+def _parse_retriever(raw: Any, index: int, types: Mapping[str, RetrieverType]) -> RetrieverEntry:
+    where = f"retrievers[{index}]"
+    if not isinstance(raw, dict):
+        raise InstanceConfigError(f"{where} must be a table.")
+    retriever_id = _required_str(raw, "id", where)
+    where = f"retriever {retriever_id}"
+    retriever_type = _required_str(raw, "type", where)
+    if retriever_type not in types:
+        raise InstanceConfigError(
+            f"{where} has the unknown type '{retriever_type}' (known: {', '.join(sorted(types))})."
+        )
+    settings = {key: value for key, value in raw.items() if key not in {"id", "type"}}
+    try:
+        config = types[retriever_type].parse_config(settings)
+    except RetrieverConfigError as exc:
+        raise InstanceConfigError(f"{where}: {exc}") from None
+    return RetrieverEntry(id=retriever_id, type=retriever_type, config=config)
+
+
+def _parse_retrieval(raw: Any) -> RetrievalDefaults:
+    if not isinstance(raw, dict):
+        raise InstanceConfigError("[retrieval] must be a table.")
+    _check_keys(raw, _RETRIEVAL_KEYS, "[retrieval]")
+    top_k = raw.get("top_k", RetrievalDefaults.top_k)
+    if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 0:
+        raise InstanceConfigError("[retrieval] top_k must be a whole number, 0 or more.")
+    return RetrievalDefaults(top_k=top_k)
+
+
+def _parse_reranker(raw: Any) -> reranker_config.RerankerConfig | None:
+    if raw is None:
+        return None
+    try:
+        return reranker_config.parse_config(raw)
+    except RetrieverConfigError as exc:
+        raise InstanceConfigError(f"[reranker]: {exc}") from None
 
 
 def _parse_link_rewrite(raw: Any, where: str) -> LinkRewrite:
@@ -171,7 +261,7 @@ def _parse_link_rewrite(raw: Any, where: str) -> LinkRewrite:
     return LinkRewrite(from_prefix=_required_str(raw, "from", where), to_prefix=_required_str(raw, "to", where))
 
 
-def _parse_wp(raw: Any, index: int) -> WPConfig:
+def _parse_wp(raw: Any, index: int, retriever_types: Mapping[str, RetrieverType]) -> WPConfig:
     where = f"wps[{index}]"
     if not isinstance(raw, dict):
         raise InstanceConfigError(f"{where} must be a table.")
@@ -182,7 +272,7 @@ def _parse_wp(raw: Any, index: int) -> WPConfig:
     if not prompts:
         raise InstanceConfigError(f"{where} needs at least one [[wps.prompts]].")
     collections = [
-        _parse_collection(item, f"{where} collections[{i}]")
+        _parse_collection(item, f"{where} collections[{i}]", retriever_types)
         for i, item in enumerate(_table_list(raw, "collections", where))
     ]
     if not collections:
@@ -205,9 +295,6 @@ def _parse_wp(raw: Any, index: int) -> WPConfig:
     collection_prefix = _optional_str(raw, "collection_prefix", where).lower()
     if "-" in collection_prefix:
         raise InstanceConfigError(f"{where} collection_prefix must not contain '-' (it is the part before the first '-').")
-    local_retrieval = raw.get("local_retrieval", False)
-    if not isinstance(local_retrieval, bool):
-        raise InstanceConfigError(f"{where} local_retrieval must be true or false.")
     return WPConfig(
         id=wp_id,
         label=_optional_str(raw, "label", where) or wp_id,
@@ -218,7 +305,6 @@ def _parse_wp(raw: Any, index: int) -> WPConfig:
         default_collection_id=default_collection,
         collection_prefix=collection_prefix,
         questions=[item.strip() for item in questions if item.strip()],
-        local_retrieval_enabled=local_retrieval,
         placeholders=_parse_placeholders(raw.get("placeholders"), where),
         allowed_providers=allowed,
     )
@@ -240,15 +326,26 @@ def _parse_prompt(raw: Any, where: str) -> BuiltInPrompt:
     )
 
 
-def _parse_collection(raw: Any, where: str) -> WPCollection:
+def _parse_collection(raw: Any, where: str, retriever_types: Mapping[str, RetrieverType]) -> WPCollection:
     if not isinstance(raw, dict):
         raise InstanceConfigError(f"{where} must be a table.")
     _check_keys(raw, _COLLECTION_KEYS, where)
     collection_id = _required_str(raw, "id", where)
+    where = f"{where} ({collection_id})"
+    retriever = _required_str(raw, "retriever", where)
+    if retriever not in retriever_types:
+        raise InstanceConfigError(f"{where} names the retriever '{retriever}', which no [[retrievers]] table defines.")
+    if retriever_types[retriever].needs_remote_id:
+        remote_id = _required_str(raw, "remote_id", where)
+    else:
+        remote_id = _optional_str(raw, "remote_id", where)
+        if remote_id:
+            raise InstanceConfigError(f"{where}: the retriever '{retriever}' is one corpus and takes no remote_id.")
     return WPCollection(
         id=collection_id,
         label=_optional_str(raw, "label", where) or collection_id,
-        msearch_collection_id=_required_str(raw, "msearch_collection_id", where),
+        retriever=retriever,
+        remote_id=remote_id,
     )
 
 
@@ -444,17 +541,24 @@ def restricted_collection_prefixes() -> dict[str, list[str]]:
     }
 
 
-def restricted_msearch_collection_ids() -> dict[str, list[str]]:
-    """Static fallback mSearch collection id -> allowed provider ids.
+def restricted_remote_collection_ids() -> dict[str, list[str]]:
+    """Static fallback remote collection id -> allowed provider ids.
 
-    Live enforcement also folds in the current mSearch collections under the
+    Live enforcement also folds in the current live collections under the
     restricted WPs' prefixes; this keeps the configured ids restricted even when
     the live list is unavailable.
     """
 
     return {
-        collection.msearch_collection_id: wp.allowed_providers
+        collection.remote_id: wp.allowed_providers
         for wp in instance_config().wps
         if wp.allowed_providers is not None
         for collection in wp.collections
+        if collection.remote_id
     }
+
+
+def retrieval_top_k() -> int:
+    """How many snippets a request gets when it does not say."""
+
+    return instance_config().retrieval.top_k

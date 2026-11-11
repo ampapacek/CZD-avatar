@@ -15,10 +15,13 @@ PUBLIC = "https://storage.test/d/token/files/?p=/"
 RULE = LinkRewrite(from_prefix=PRIVATE, to_prefix=PUBLIC)
 
 MINIMAL = {
+    "retrievers": [
+        {"id": "msearch", "type": "msearch", "base_url": "https://m.test", "username_env": "U", "password_env": "P"}
+    ],
     "wps": [
         {
             "id": "A",
-            "collections": [{"id": "a-docs", "msearch_collection_id": "id-a"}],
+            "collections": [{"id": "a-docs", "retriever": "msearch", "remote_id": "id-a"}],
             "prompts": [{"id": "a-p", "name": "P", "system_prompt": "S", "user_prompt_template": "{question}"}],
         }
     ]
