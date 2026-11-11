@@ -39,7 +39,7 @@ Create a virtual environment and install the app:
 ```bash
 uv venv --python python3.12
 source .venv/bin/activate
-uv pip install -e .
+uv pip install -e .          # mSearch only; add [local] or [rerank] for those
 cp .env.example .env
 mkdir -p data/instances
 cp instance.example.toml data/instances/local.toml
@@ -47,8 +47,13 @@ cp instance.example.toml data/instances/local.toml
 
 Edit `.env` with your mSearch and LLM provider credentials and set
 `INSTANCE_CONFIG_PATH=data/instances/local.toml`. The instance file lists the
-work packages, built-in prompts, collections and prepared questions this server
-offers; the app does not start without it. See
+retrievers, work packages, built-in prompts, collections and prepared questions
+this server offers; the app does not start without it.
+
+The default install has no torch, Qdrant or sentence-transformers. Local
+retrieval needs the `local` extra and the cross-encoder reranker the `rerank`
+extra (`uv pip install -e '.[local,rerank]'`, or `uv sync --extra local`); the
+app refuses to start when the instance config uses one that is not installed. See
 [Configuration and LLM providers](docs/configuration.md) and
 [Instance config](docs/prompts.md#instance-config) for details.
 

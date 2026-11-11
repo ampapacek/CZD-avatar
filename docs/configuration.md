@@ -19,11 +19,11 @@ Each provider can define:
 
 If `LLM_PROVIDER` is set, that provider is selected by default in the UI. If it is empty, the first provider in `LLM_PROVIDERS` is used.
 
-Discovered model lists and the live mSearch collections are fetched at startup and re-fetched in the background every `DISCOVERY_REFRESH_INTERVAL_SECONDS` (default `86400`, one day), so warm requests can use cached lists. Requests during startup prewarming can still wait for discovery. A failed refresh keeps the previous lists. `LLM_MODELS_CACHE_TTL_SECONDS` and `MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS` (default `172800`) are the request-side fallback for when that refresh keeps failing; the Settings dialog also has an `Obnovit seznam modelů` button that forces an immediate server-side refresh without exposing provider API keys to the browser.
+Discovered model lists and the retrievers' live collections (mSearch) are fetched at startup and re-fetched in the background every `DISCOVERY_REFRESH_INTERVAL_SECONDS` (default `86400`, one day), so warm requests can use cached lists. Requests during startup prewarming can still wait for discovery. A failed refresh keeps the previous lists. `LLM_MODELS_CACHE_TTL_SECONDS` and an mSearch retriever's `collections_cache_ttl_seconds` (both default `172800`) are the request-side fallback for when that refresh keeps failing; the Settings dialog also has an `Obnovit seznam modelů` button that forces an immediate server-side refresh without exposing provider API keys to the browser.
 
 If you also set `ADMIN_PASSWORD`, the browser can enter that shared admin password to unlock the full model list and to modify or delete shared prompt presets owned by another browser (creating a new shared prompt stays open). Without it, only the public models configured for the selected provider appear in the selector, and the server refuses other models unless the request carries the browser's own API key: the server's key pays for public models only. Creating shared prompts currently requires no admin password.
 
-Wrong guesses of the shared password are counted for the whole server: after 10 different wrong values within 10 minutes, the shared password is refused (HTTP 429) for the next 10 minutes, even when correct. The password is only checked when a request needs it (a locked model, someone else's shared item, `/unlock`), so chats with public models keep working while it is blocked. There is no per-client identity without accounts, so someone guessing can keep it blocked for everyone; logged-in admin accounts ([User accounts](accounts.md)) are not affected. Use a long random value. The `Obnovit modely a kolekce` button (`POST /llm-providers/refresh`) re-fetches model lists and mSearch collections at most once a minute for the whole server; within that minute it returns the cached lists.
+Wrong guesses of the shared password are counted for the whole server: after 10 different wrong values within 10 minutes, the shared password is refused (HTTP 429) for the next 10 minutes, even when correct. The password is only checked when a request needs it (a locked model, someone else's shared item, `/unlock`), so chats with public models keep working while it is blocked. There is no per-client identity without accounts, so someone guessing can keep it blocked for everyone; logged-in admin accounts ([User accounts](accounts.md)) are not affected. Use a long random value. The `Obnovit modely a kolekce` button (`POST /llm-providers/refresh`) re-fetches model lists and live collections at most once a minute for the whole server; within that minute it returns the cached lists.
 
 Set `LLM_PROVIDER_<ID>_PUBLIC_MODELS=*` to make every resolved model for that provider public. If discovery succeeds, this means all discovered models. If discovery fails, it means the fallback configured models from `MODELS` plus `DEFAULT_MODEL`.
 
@@ -60,17 +60,28 @@ curl https://openrouter.ai/api/v1/models | jq ".data[].id"
 
 The app filters internal/non-chat model ids matching `rag-*` and `openwebuidocs` from configured and discovered model lists.
 
+## Retrievers and the reranker
+
+Where snippets come from is described in the instance config (`INSTANCE_CONFIG_PATH`), not in `.env`; `instance.example.toml` documents every key:
+
+- `[[retrievers]]`: one table per retriever, with a stable `id`, a `type` (`msearch` or `local`) and the type's own settings. An mSearch retriever needs `base_url` and the *names* of the variables that hold its credentials (`username_env = "MSEARCH_USERNAME"`, `password_env = "MSEARCH_PASSWORD"`); the variables themselves are looked up in `.env` first, then in the environment. Missing credentials make the first search fail, not the start.
+- `[retrieval]`: `top_k`, the number of snippets an answer gets when the request does not say (default 10).
+- `[reranker]`: optional. Without it nothing is reranked and the UI shows no reranking; with it, `model` is required and `weight`, `candidates`, `max_length`, `batch_size`, `device` are optional.
+- Each WP collection names its retriever (`retriever`) and, for mSearch, the collection id there (`remote_id`). A WP offers local retrieval when one of its collections is on a local retriever.
+
+A local retriever needs `uv sync --extra local`, the reranker `uv sync --extra rerank` (see [Retrieval](retrieval.md)). The app refuses to start when the config names one whose extra is not installed, and says which command to run.
+
 ## Configuration
 
 Important `.env` variables:
 
-- `INSTANCE_CONFIG_PATH` (required): the TOML file listing this server's WPs, built-in prompts, collections and prepared questions. Start from `instance.example.toml`; see [Instance config](prompts.md#instance-config).
+- `INSTANCE_CONFIG_PATH` (required): the TOML file listing this server's retrievers, WPs, built-in prompts, collections and prepared questions. Start from `instance.example.toml`; see [Instance config](prompts.md#instance-config).
 - `LLM_PROVIDER`
 - `LLM_PROVIDERS`
 - `ADMIN_PASSWORD`
 - `LLM_MODELS_CACHE_TTL_SECONDS`
 - `DISCOVERY_REFRESH_INTERVAL_SECONDS` (`0` runs discovery at startup only)
-- `MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS`
+- `MSEARCH_USERNAME`, `MSEARCH_PASSWORD`: the usual names of the mSearch credentials; any names work, as long as the retriever's `username_env` / `password_env` name them
 - `LLM_PROVIDER_<ID>_NAME`
 - `LLM_PROVIDER_<ID>_BASE_URL`
 - `LLM_PROVIDER_<ID>_API_KEY`
@@ -84,31 +95,6 @@ Important `.env` variables:
 - `LLM_PROVIDER_<ID>_API_KEY_LABEL`
 - `LLM_PROVIDER_<ID>_MAX_CONCURRENCY` (optional cap on requests in flight per API key; a request over it waits for a free slot up to the LLM timeout instead of being sent and refused with a 429. Counted per uvicorn worker process)
 - `MODEL_METADATA_PATH` (context windows and reasoning support per model; see `data/models.json`)
-- `QDRANT_URL` for a remote/server Qdrant; leave empty for local disk mode
-- `QDRANT_PATH`
-- `QDRANT_COLLECTION`
-- `EMBEDDING_MODEL`
-- `CHUNK_SIZE`
-- `CHUNK_OVERLAP`
-- `TOP_K`
-- `MIN_SCORE`
-- `MIN_RELATIVE_SCORE`
-- `RETRIEVAL_BACKEND`
-- `RERANKER_ENABLED`
-- `RERANKER_MODEL`
-- `RERANKER_WEIGHT`
-- `RERANKER_CANDIDATES`
-- `RERANKER_MAX_LENGTH`
-- `RERANKER_BATCH_SIZE`
-- `RERANKER_DEVICE`
-- `MSEARCH_BASE_URL`
-- `MSEARCH_USERNAME`
-- `MSEARCH_PASSWORD`
-- `MSEARCH_COLLECTION`
-- `MSEARCH_MAX_RESULTS`
-- `MSEARCH_MODE`
-- `MSEARCH_MIN_CONFIDENCE`
-- `MSEARCH_TIMEOUT`
 - `CONTEXT_WINDOW_TOKENS`
 - `OUTPUT_TOKEN_BUDGET_SHORT`
 - `OUTPUT_TOKEN_BUDGET_MEDIUM`
@@ -118,8 +104,6 @@ Important `.env` variables:
 - `CONVERSATION_SUMMARY_TRIGGER_TOKENS`
 - `CONVERSATION_SUMMARY_TRIGGER_MESSAGES`
 - `CONVERSATION_RECENT_MESSAGES`
-- `RAW_DATA_DIR`
-- `CHUNK_CATALOG_PATH`
 - `PROMPT_PRESETS_PATH` (gitignored mutable overlay; may be absent)
 - `PLACEHOLDERS_PATH` (gitignored mutable overlay; may be absent)
 - `AUTH_ENABLED`, `AUTH_DB_PATH`, `AUTH_REGISTRATION_MODE`, `AUTH_SESSION_DAYS`, `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_NAME`, `USER_DAILY_REQUEST_LIMIT`, `USER_HISTORY_MAX_ENTRIES`, `USER_HISTORY_MAX_MB` (see [User accounts](accounts.md))
@@ -160,14 +144,14 @@ LLM_PROVIDER_EINFRA_DEFAULT_MODEL=mini
 LLM_PROVIDER_EINFRA_PUBLIC_MODELS=*
 LLM_PROVIDER_EINFRA_DISCOVER_MODELS=true
 
-RETRIEVAL_BACKEND=msearch
+# Named by the mSearch retriever in the instance config.
 MSEARCH_USERNAME=your_username
 MSEARCH_PASSWORD=your_password
 ```
 
 ## Discovery implementation and diagnostics
 
-Model and collection discovery run at startup and in `_discovery_loop` in `app/main.py`. Forced provider fetching runs outside `_provider_state_lock`, because `/settings` takes that lock on every call. Keep `LLM_MODELS_CACHE_TTL_SECONDS` and `MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS` longer than the refresh interval; they are request-side fallback TTLs. `/llm-providers/refresh` forces both lists immediately.
+Model and collection discovery run at startup and in `_discovery_loop` in `app/main.py`. Forced provider fetching runs outside `_provider_state_lock`, because `/settings` takes that lock on every call. Keep `LLM_MODELS_CACHE_TTL_SECONDS` and the retrievers' `collections_cache_ttl_seconds` longer than the refresh interval; they are request-side fallback TTLs. `/llm-providers/refresh` forces both lists immediately.
 
 The browser's `LLM API` panel can override the LLM base URL and key for the session. A base URL that is not one of the configured providers' must be `https` and resolve only to public addresses (no localhost, private, link-local or metadata addresses), because the server calls it itself. httpx resolves the name again when it connects, so a DNS server that answers differently the second time (DNS rebinding) can still make the server open a connection to an internal address; https stops it there, since an internal host cannot present a valid certificate for that name, so nothing is sent or read. Only probing for open internal ports remains. Non-ASCII host names are refused (use the `xn--` form), because the check and httpx would convert them differently. The key check against such a URL reports only the HTTP status, never the upstream body. A server key is only ever sent to its own provider's URL; a request to another URL without a browser key goes without one. If credentials appear inconsistent, check the key fingerprint in startup logs; never print the key. The project `.env` intentionally takes precedence over exported environment variables.
 

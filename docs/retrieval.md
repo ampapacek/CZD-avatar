@@ -1,14 +1,16 @@
 # Retrieval and reranking
 
-The supported setup uses the private mSearch service from MAMA AI. Local retrieval (Qdrant + BM25) remains as reference code.
+The supported setup uses the private mSearch service from MAMA AI. Local retrieval (Qdrant + BM25) remains as reference code and is installed only on request (`uv sync --extra local`).
 
 ## How retrieval is wired
 
 Every retriever implements one interface (`Retriever` in `app/retrieval/base.py`): `retrieve(query, collection, limit, options)` returns `Snippet`s, best first, with the citations numbered. A retriever reads the options it knows and falls back to its configured default for the rest, so the pipeline does not know which options belong to which retriever. A retriever may also list the collections it can search (`list_collections`); mSearch does, and `/settings` groups that list by the WPs' `collection_prefix`.
 
-`app/retrieval/registry.py` holds the retriever types and builds each retriever on first use. There are two, `msearch` and `local`, named by the request's `retrieval_backend`; the endpoints turn the request's retrieval fields into one `RetrievalParams` and the pipeline asks the registry for the retriever. Whatever a type needs is imported when it is built, so a server that only uses mSearch never loads Qdrant, BM25 or the embedding model.
+The retrievers are declared in the instance config (`[[retrievers]]`, see `instance.example.toml`): each has an `id`, a `type` and the type's own settings. `app/retrieval/registry.py` holds the types (`msearch`, `local`); each type reads its table into a typed config (`MSearchConfig`, `LocalConfig`) without importing anything heavy, and the registry builds each configured retriever on first use. Whatever a type needs is imported when it is built, so a server that only uses mSearch never loads Qdrant, BM25 or the embedding model.
 
-To add a retriever type, implement the interface, add it to `RETRIEVER_TYPES` and allow its name in `RetrievalBackend` (`app/models.py`). The retrievers' settings come from `.env`.
+A WP collection names its retriever. The request still carries the old fields `retrieval_backend` (a type name) and `msearch_collection` (a remote collection id); `app/retrieval/legacy.py` maps them onto a configured retriever: another type than the WP's default picks the WP's first collection of that type, a configured `remote_id` picks its collection's retriever, a live collection the retriever that listed it, and no collection the WP's default collection. That module also gives `/settings` and the answer-cache key their old shape; it goes away when the request gets its own `retrieval` object.
+
+To add a retriever type, implement the interface, give it a config dataclass with `parse_config`, add it to `RETRIEVER_TYPES` with the modules it needs and the extra that brings them, and allow its name in `RetrievalBackend` (`app/models.py`).
 
 ## Retrieval Controls
 
@@ -29,9 +31,19 @@ The web UI lets you tune retrieval while testing:
 
 ## Reranking
 
-After first-stage retrieval (`msearch` or `local`), an optional cross-encoder reranker can reorder the candidates. The cross-encoder scores each `(question, chunk)` pair jointly, which can improve ordering compared with the bi-encoder/BM25 first stage but is slower, so it only runs on a larger candidate pool (`RERANKER_CANDIDATES`) which is then truncated back to `top-k`.
+After first-stage retrieval (any retriever), an optional cross-encoder reranker can reorder the candidates. The cross-encoder scores each `(question, chunk)` pair jointly, which can improve ordering compared with the bi-encoder/BM25 first stage but is slower, so it only runs on a larger candidate pool (`candidates`) which is then truncated back to `top-k`.
 
-It is **disabled by default**. Set the `Váha re-rankingu` slider above 0 (or `RERANKER_WEIGHT>0` with `RERANKER_ENABLED=true`) to enable it. The weight blends the reranker score with the first-stage score: `0` ignores the reranker, `1` trusts it entirely, and intermediate values mix both (each signal is min-max normalized across the candidates first). The default model is `BAAI/bge-reranker-v2-m3` (multilingual, covers Czech), run locally. Reranking happens before the conversation/token-budget step, so the chunks dropped to fit the context window are chosen from the reranked order.
+It exists only when the instance config has a `[reranker]` table, and it needs `uv sync --extra rerank`. Without the table nothing is reranked: a request that asks for it runs without it, and `/settings` reports it unavailable. With the table it runs unless the request switches it off, at the request's weight or the table's `weight` (default `0`, which reranks nothing). The weight blends the reranker score with the first-stage score: `0` ignores the reranker, `1` trusts it entirely, and intermediate values mix both (each signal is min-max normalized across the candidates first). `BAAI/bge-reranker-v2-m3` (multilingual, covers Czech) is a good `model`, run locally. Reranking happens before the conversation/token-budget step, so the chunks dropped to fit the context window are chosen from the reranked order.
+
+```toml
+[reranker]
+model = "BAAI/bge-reranker-v2-m3"
+weight = 0.0        # optional; how much its score counts when the request does not say
+candidates = 40     # optional
+max_length = 512    # optional
+batch_size = 16     # optional
+device = ""         # optional; "" picks cuda, mps or cpu
+```
 
 ### Downloading the model
 
@@ -46,12 +58,13 @@ python3 -c "from huggingface_hub import snapshot_download; snapshot_download('BA
 huggingface-cli download BAAI/bge-reranker-v2-m3
 ```
 
-For another server (e.g. air-gapped), download to a directory and point `RERANKER_MODEL` at it:
+For another server (e.g. air-gapped), download to a directory and point the `[reranker]` `model` at it:
 
 ```bash
 huggingface-cli download BAAI/bge-reranker-v2-m3 --local-dir /models/bge-reranker-v2-m3
-# copy /models/bge-reranker-v2-m3 to the target machine, then set in .env:
-#   RERANKER_MODEL=/models/bge-reranker-v2-m3
+# copy /models/bge-reranker-v2-m3 to the target machine, then in the instance config:
+#   [reranker]
+#   model = "/models/bge-reranker-v2-m3"
 ```
 
 `reranker_model_available()` accepts either a populated HF cache entry or a local directory path.
@@ -62,36 +75,43 @@ To hide the reranker's latency, the streaming endpoint (`/chat/stream`) reveals 
 
 ## Local retrieval reference
 
-The local Qdrant + BM25 implementation and ingestion scripts remain as reference code. This workflow is not currently maintained or verified end to end. The following instructions describe the existing implementation:
+The local Qdrant + BM25 implementation and ingestion scripts remain as reference code. This workflow is not currently maintained or verified end to end. A local retriever is one corpus: its own Qdrant collection, chunk catalog, embedding model and chunking settings.
 
-1. Set `RETRIEVAL_BACKEND=local` in `.env`.
-2. Put your `.txt`, `.md`, or `.pdf` files under `data/raw/`.
-3. Ingest the files into the local index.
-4. Run the app or ask questions from the CLI.
+1. Install the extra: `uv sync --extra local`.
+2. Declare the retriever in the instance config and give a WP a collection on it:
 
-Example:
+   ```toml
+   [[retrievers]]
+   id = "local-index"
+   type = "local"
+   qdrant_path = "data/qdrant"          # or qdrant_url = "http://localhost:6333"
+   qdrant_collection = "documents"
+   catalog_path = "data/processed/chunks.jsonl"
+   embedding_model = "BAAI/bge-m3"
+   chunk_size = 800                     # optional
+   chunk_overlap = 120                  # optional
+   source_dir = "data/raw"              # optional: what ingest.py reads by default
+   # min_score = 0.2, min_relative_score = 0.3 (optional)
 
-```env
-RETRIEVAL_BACKEND=local
-```
+   [[wps.collections]]                  # in the WP that offers it
+   id = "wp1-local"
+   label = "Místní index"
+   retriever = "local-index"
+   ```
 
-```bash
-uv run python scripts/ingest.py --path data/raw
-uvicorn app.main:app --reload
-```
+3. Put your `.txt`, `.md`, or `.pdf` files under the `source_dir`.
+4. Build the index, then run the app (requests choose it with `retrieval_backend: "local"`):
 
-The ingest step creates/updates:
+   ```bash
+   uv run python scripts/ingest.py --retriever local-index      # --path <dir> overrides source_dir
+   uvicorn app.main:app --reload
+   ```
 
-- local Qdrant storage in `data/qdrant/`
-- BM25/debug chunk catalog in `data/processed/chunks.jsonl`
+The ingest step recreates (or with `--no-reset` updates) the Qdrant collection at `qdrant_path` / `qdrant_url` and writes the BM25/debug chunk catalog to `catalog_path`.
 
 ## Add Local Documents
 
-Put `.txt`, `.md`, or `.pdf` files under:
-
-```text
-data/raw/
-```
+Put `.txt`, `.md`, or `.pdf` files under the local retriever's `source_dir` (for example `data/raw/`).
 
 Text and Markdown files may include simple metadata frontmatter:
 

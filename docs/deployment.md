@@ -6,6 +6,8 @@ These instructions describe the tracked pull-based deployment tooling. They do n
 
 The server pulls; nothing pushes to it. A systemd timer runs `deploy/deploy.sh` every minute. When the `production` branch on GitHub points at a new commit, the script checks it out, reinstalls dependencies if `pyproject.toml` or `uv.lock` changed, restarts `czdemos.service` and waits up to 90 s for `/settings` to answer. If it does not, the script goes back to the previous commit and skips the bad one until the next push. It refuses to deploy over files edited by hand on the server. `.env`, `data/` and other untracked files are left alone, including the server's instance config (`INSTANCE_CONFIG_PATH`, usually `data/instances/<server>.toml`), which is copied there by hand. Without a valid one the app does not start, so the health check fails and the deploy rolls back.
 
+The install command (`INSTALL_CMD`, default `uv pip install --quiet --python .venv/bin/python -e .`) installs no extras. A server whose instance config has a local retriever or a `[reranker]` sets it in `deploy/deploy.env`, for example `INSTALL_CMD="uv pip install --quiet --python .venv/bin/python -e .[rerank]"`; otherwise the app refuses to start and the deploy rolls back. `uv pip install` does not remove packages a server already has.
+
 Deploy from any machine with push access:
 
 ```bash
