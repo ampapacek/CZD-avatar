@@ -1,4 +1,5 @@
 import base64
+import copy
 import json
 import unittest
 
@@ -177,6 +178,15 @@ class MSearchTextTests(unittest.TestCase):
         # the cited page.
         for key in ("url", "document_url", "source_url"):
             self.assertEqual(metadata[key], "https://storage.ufal.mff.cuni.cz/x.pdf#page=108")
+
+    def test_a_doubled_slash_after_the_host_is_collapsed(self) -> None:
+        response = copy.deepcopy(KEYWORD_HIT_RESPONSE)
+        response["documents"][0]["document"]["url"] = "https://files.example.test//dir//x.pdf"
+
+        metadata = _retrieve(response)[0].metadata
+
+        # Only the one after the host: the rest of the path is left as stored.
+        self.assertEqual(metadata["url"], "https://files.example.test/dir//x.pdf#page=108")
 
     def test_url_has_no_fragment_when_page_number_missing(self) -> None:
         response = {

@@ -247,7 +247,7 @@ def _records_from_response(data: dict[str, Any], limit: int) -> list[Snippet]:
         if not _string(document.get("content")) and _unique_word_count(text) < _MIN_FALLBACK_UNIQUE_WORDS:
             continue
 
-        url = _string(document.get("url")).replace("https://storage.ufal.mff.cuni.cz//", "https://storage.ufal.mff.cuni.cz/")
+        url = _collapse_leading_slashes(_string(document.get("url")))
         # `Název` is the collection-level name curated in MAMA (e.g. "Archiv
         # časopisu Soudobé dějiny"); `title` is usually just the file name. Only
         # some collections carry `Název` and `Citace`; `Citace` is often empty
@@ -340,6 +340,16 @@ def _trim_doc_id(doc_id: str) -> str:
     if marker in value:
         value = value.split(marker, 1)[1]
     return value.lstrip("/")
+
+
+_DOUBLED_SLASH_AFTER_HOST = re.compile(r"^(https?://[^/]+)//+")
+
+
+def _collapse_leading_slashes(url: str) -> str:
+    """``https://host//path`` -> ``https://host/path``: some stored URLs carry
+    a doubled slash after the host."""
+
+    return _DOUBLED_SLASH_AFTER_HOST.sub(r"\1/", url)
 
 
 def _string(value: Any) -> str:
