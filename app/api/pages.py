@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from app.api import deps
 from app.auth import current_user
+from app.instance import instance_config
 from app.models import HealthResponse
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ def _render_page(name: str = "index.html") -> str:
             return match.group(0)
 
     html = (static_dir / name).read_text(encoding="utf-8")
-    html = html.replace("{{APP_TITLE}}", escape(deps.settings.app_title))
+    html = html.replace("{{APP_TITLE}}", escape(instance_config().app_title))
     return _VERSIONED_ASSET_RE.sub(versioned, html)
 
 

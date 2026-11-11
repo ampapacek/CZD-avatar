@@ -25,14 +25,9 @@ TEST_INSTANCE_CONFIG = Path(__file__).parent / "fixtures" / "instance.toml"
 
 TEST_ENV = {
     "INSTANCE_CONFIG_PATH": str(TEST_INSTANCE_CONFIG),
-    "LLM_PROVIDERS": "test",
-    "LLM_PROVIDER": "test",
-    "LLM_PROVIDER_TEST_NAME": "Test provider",
-    "LLM_PROVIDER_TEST_BASE_URL": "https://llm.test.invalid/v1",
-    "LLM_PROVIDER_TEST_API_KEY": "test-key",
-    "LLM_PROVIDER_TEST_DEFAULT_MODEL": "test-model",
-    "LLM_PROVIDER_TEST_PUBLIC_MODELS": "test-model",
-    "LLM_PROVIDER_TEST_DISCOVER_MODELS": "false",
+    # The key the fixture's provider names (api_key_env); the provider itself
+    # is in the instance config.
+    "TEST_LLM_API_KEY": "test-key",
     # The credentials the fixture's mSearch retriever names (username_env,
     # password_env); the retrievers themselves are in the instance config.
     "MSEARCH_USERNAME": "test",

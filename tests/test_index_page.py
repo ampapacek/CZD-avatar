@@ -2,13 +2,14 @@ import hashlib
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app import main
-from app.api import deps
 from app.api import pages
+from app.instance import instance_config, set_instance_config
 
 
 class IndexPageTests(unittest.TestCase):
@@ -30,9 +31,8 @@ class IndexPageTests(unittest.TestCase):
             self.assertIn(f"static/{name}?v={expected}", html)
         self.assertNotIn("?v=auto", html)
 
-    def test_title_comes_from_settings(self) -> None:
-        orig = deps.settings
-        deps.settings = orig.model_copy(update={"app_title": "CZD-Demo <1>"})
+    def test_title_comes_from_the_instance_config(self) -> None:
+        previous = set_instance_config(replace(instance_config(), app_title="CZD-Demo <1>"))
         try:
             for name in ("index.html", "login.html"):
                 html = pages._render_page(name)
@@ -40,7 +40,7 @@ class IndexPageTests(unittest.TestCase):
                 self.assertIn("<h1>CZD-Demo &lt;1&gt;</h1>", html)
                 self.assertNotIn("{{APP_TITLE}}", html)
         finally:
-            deps.settings = orig
+            set_instance_config(previous)
 
     def test_version_follows_file_contents(self) -> None:
         orig_dir = pages.static_dir

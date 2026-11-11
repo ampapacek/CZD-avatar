@@ -18,7 +18,7 @@ from app.analytics import AnalyticsWriter
 from app.auth import is_admin_user
 from app.chat import analytics_fields, policy as chat_policy, request as chat_request
 from app.chat.answer_cache import AnswerCache
-from app.config import get_settings
+from app.config import get_settings, retired_configuration
 from app.instance import (
     InstanceConfigError,
     get_wp_config,
@@ -35,13 +35,13 @@ from app.instance import (
 )
 from app.models import ChatRequest, RetrieveRequest
 from app.llm.providers import (
-    configured_provider_ids,
+    LLMProviderConfig,
     load_provider_configs,
     provider_default_model,
     provider_preset,
     resolve_llm_provider,
 )
-from app.llm.model_metadata import ReasoningSupport, load_model_metadata, resolve_reasoning_support
+from app.llm.model_metadata import resolve_reasoning_support
 from app.retrieval.pipeline import RAGPipeline
 from app.stores.prompt_presets import load_prompt_presets
 from app.retrieval.registry import missing_extras
@@ -67,16 +67,11 @@ settings = get_settings()
 def _load_instance() -> None:
     """Load the instance config; without a valid one the app does not start."""
 
+    retired = retired_configuration()
+    if retired:
+        raise SystemExit(f"Cannot start: {' '.join(retired)}")
     try:
         instance = load_instance_config(settings.instance_config_path)
-        provider_ids = set(configured_provider_ids())
-        for wp in instance.wps:
-            unknown = sorted(set(wp.allowed_providers or []) - provider_ids)
-            if unknown:
-                raise InstanceConfigError(
-                    f"Instance config {instance.source}: WP {wp.id} allowed_providers names "
-                    f"provider(s) {', '.join(unknown)} that LLM_PROVIDERS does not configure."
-                )
         missing = missing_extras(instance.retrievers, instance.reranker)
         if missing:
             raise InstanceConfigError(f"Instance config {instance.source}: {' '.join(missing)}")
@@ -85,8 +80,10 @@ def _load_instance() -> None:
     set_instance_config(instance)
     restricted = {wp.id: wp.allowed_providers for wp in instance.wps if wp.allowed_providers is not None}
     logger.info(
-        "Loaded instance config %s: retrievers=%s reranker=%s wps=%s shared_presets=%s provider_restricted=%s",
+        "Loaded instance config %s: providers=%s retrievers=%s reranker=%s wps=%s shared_presets=%s "
+        "provider_restricted=%s",
         instance.source,
+        [entry.id for entry in instance.providers],
         [f"{entry.id} ({entry.type})" for entry in instance.retrievers],
         instance.reranker.model if instance.reranker else "none",
         [wp.id for wp in instance.wps],
@@ -102,17 +99,12 @@ analytics = AnalyticsWriter(
     settings.analytics_dir,
     settings.analytics_instance_id,
 )
-model_metadata = load_model_metadata(settings.model_metadata_path)
+provider_configs: list[LLMProviderConfig] = []
 provider_presets: list[dict[str, object]] = []
 default_provider = ""
 default_provider_preset: dict[str, object] = {}
 all_llm_models: list[str] = []
 default_model = ""
-# `data/models.json` plus whatever the providers' own catalogues added. Keyed by
-# model name across every provider, the same way the declared map always was: in
-# practice the names are provider-qualified (`openai/gpt-oss-120b` on OpenRouter
-# against `gpt-oss-120b` on e-infra), so they do not collide.
-model_reasoning: dict[str, ReasoningSupport] = {}
 _provider_state_ready = False
 # One refresh at a time. The startup prewarm below runs in a worker thread while
 # requests are served from other threadpool threads, and a refresh rebuilds
@@ -127,23 +119,11 @@ def refresh_provider_state(force_model_refresh: bool = False) -> None:
 
 
 def _refresh_provider_state_locked(force_model_refresh: bool) -> None:
-    global model_metadata, model_reasoning, _provider_state_ready
+    global provider_configs, _provider_state_ready
     global provider_presets, default_provider, default_provider_preset, all_llm_models, default_model
-    model_metadata = load_model_metadata(settings.model_metadata_path)
-    provider_configs = load_provider_configs(
-        force_model_refresh=force_model_refresh,
-        model_context_windows=model_metadata.context_windows,
-        provider_context_window_defaults=model_metadata.provider_context_windows,
-        provider_context_window_ceilings=model_metadata.provider_context_window_ceilings,
-        model_reasoning=model_metadata.reasoning,
-    )
+    provider_configs = load_provider_configs(force_model_refresh=force_model_refresh)
     provider_presets = [provider.to_dict() for provider in provider_configs]
-    model_reasoning = {
-        model: support
-        for provider in provider_configs
-        for model, support in (provider.model_reasoning or {}).items()
-    }
-    default_provider = resolve_llm_provider(settings.llm_provider, provider_presets)
+    default_provider = resolve_llm_provider(instance_config().default_provider, provider_presets)
     default_provider_preset = provider_preset(default_provider, provider_presets)
     provider_model_presets = _dedupe_preserve_order(
         [model for provider in provider_presets for model in provider["model_presets"]]
@@ -184,12 +164,14 @@ def reasoning_payload(model: str | None, provider_id: str | None, effort: str | 
     value into the upstream payload.
     """
 
-    label = str(provider_preset(provider_id or "", provider_presets).get("label") or "")
+    resolved_id = resolve_llm_provider(provider_id or "", provider_presets)
+    provider = next((config for config in provider_configs if config.id == resolved_id), None)
+    if provider is None:
+        return {}
     support = resolve_reasoning_support(
         model,
-        provider_label=label,
-        model_reasoning=model_reasoning,
-        provider_reasoning_defaults=model_metadata.provider_reasoning,
+        model_reasoning=provider.model_reasoning,
+        provider_default=provider.reasoning_default,
     )
     if support is None:
         return {}
@@ -205,12 +187,6 @@ def llm_settings_payload() -> dict[str, object]:
         "llm_providers": provider_presets,
         "model_presets": selected_provider["model_presets"],
         "all_model_presets": all_llm_models,
-        "model_context_windows": model_metadata.context_windows,
-        "provider_context_window_defaults": model_metadata.provider_context_windows,
-        "model_reasoning": {name: support.as_dict() for name, support in model_reasoning.items()},
-        "provider_reasoning_defaults": {
-            name: support.as_dict() for name, support in model_metadata.provider_reasoning.items()
-        },
         "llm_policy": {
             "provider": default_provider,
             "providers": provider_presets,
@@ -237,13 +213,7 @@ def refresh_provider_state_in_background() -> None:
     keeps its previous list (the caches fall back to the last good entry).
     """
 
-    load_provider_configs(
-        force_model_refresh=True,
-        model_context_windows=model_metadata.context_windows,
-        provider_context_window_defaults=model_metadata.provider_context_windows,
-        provider_context_window_ceilings=model_metadata.provider_context_window_ceilings,
-        model_reasoning=model_metadata.reasoning,
-    )
+    load_provider_configs(force_model_refresh=True)
     refresh_provider_state()
 
 

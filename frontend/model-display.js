@@ -1,6 +1,12 @@
-const MODEL_DISPLAY_OVERRIDES = new Map([
-  ["openrouter/free", "OpenRouter Free"],
-]);
+// Display names declared in the instance config (`display_name` of a
+// `[[providers.models]]` entry), by model id. Set from /settings.
+let configuredDisplayNames = new Map();
+
+export function setModelDisplayNames(providers) {
+  configuredDisplayNames = new Map(
+    (providers || []).flatMap((provider) => Object.entries(provider?.model_display_names || {})),
+  );
+}
 
 // Compact only presentation noise. The raw model id remains the option value,
 // so the compact and full-name selects always address the same model exactly.
@@ -9,8 +15,8 @@ export function shortenModelName(modelName) {
   if (!raw) {
     return raw;
   }
-  if (MODEL_DISPLAY_OVERRIDES.has(raw)) {
-    return MODEL_DISPLAY_OVERRIDES.get(raw);
+  if (configuredDisplayNames.has(raw)) {
+    return configuredDisplayNames.get(raw);
   }
   const label = raw
     // Host prefixes: "MAC2.", "LLM3.", "LLM1-A40." ...

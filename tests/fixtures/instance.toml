@@ -2,6 +2,18 @@
 # The ids mirror a real multi-WP server; the texts and collection ids are made up.
 
 shared_presets = true
+default_provider = "test"
+
+[[providers]]
+id = "test"
+name = "Test provider"
+base_url = "https://llm.test.invalid/v1"
+api_key_env = "TEST_LLM_API_KEY"
+default_model = "test-model"
+
+[[providers.models]]
+id = "test-model"
+public = true
 
 # The ids are the type names, so tests reach the fakes that tests/conftest.py
 # puts in their place as deps.pipeline.retrievers.get("msearch") / ("local").

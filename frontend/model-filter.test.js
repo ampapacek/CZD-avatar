@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { curatedOpenRouterModels, modelSelectorView } from "./model-filter.js";
+import { curatedModels, modelSelectorView } from "./model-filter.js";
 
-describe("curated OpenRouter catalogue", () => {
+describe("curated model catalogue", () => {
   it("replaces older versions within a variant using numeric comparison", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "openai/gpt-5.6-luna", "openai/gpt-6-luna", "openai/gpt-6.1-sol", "openai/gpt-6-sol",
       "google/gemini-3.7-flash", "google/gemini-3.8-flash", "google/gemini-3.10-flash",
     ])).toEqual(["openai/gpt-6-luna", "openai/gpt-6.1-sol", "google/gemini-3.10-flash"]);
@@ -17,11 +17,11 @@ describe("curated OpenRouter catalogue", () => {
       "anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-4.5",
       "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-r1",
     ];
-    expect(curatedOpenRouterModels(models)).toEqual(models);
+    expect(curatedModels(models)).toEqual(models);
   });
 
   it("only includes Claude Sonnet and Haiku, including older naming schemes", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "anthropic/claude-3.5-sonnet", "anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-5.5",
       "anthropic/claude-3-haiku", "anthropic/claude-haiku-4.5",
       "anthropic/claude-opus-5.5", "anthropic/claude-fable-5.1",
@@ -34,13 +34,13 @@ describe("curated OpenRouter catalogue", () => {
       "openai/gpt-5.6-terra-pro", "openai/gpt-5.5-pro", "openai/gpt-5.5-pro-20260901",
       "openai/gpt-6-luna", "google/gemini-3.1-pro-preview", "deepseek/deepseek-v4-pro",
     ];
-    expect(curatedOpenRouterModels(models)).toEqual(models.slice(6));
-    expect(modelSelectorView({ id: "openrouter", model_presets: models }, { unlocked: true, showAll: true }).models)
+    expect(curatedModels(models)).toEqual(models.slice(6));
+    expect(modelSelectorView({ id: "router", curated_model_filter: true, model_presets: models }, { unlocked: true, showAll: true }).models)
       .toEqual(models);
   });
 
   it("drops unrelated, batch and specialized routes from the compact view", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "meta-llama/llama-4-scout", "openai/gpt-6-luna:batch", "openai/gpt-5-image",
       "openai/gpt-audio", "openai/gpt-5.3-codex", "openai/gpt-oss-safeguard-20b",
       "google/gemini-3-pro-image", "google/gemini-3.1-pro-preview-customtools",
@@ -49,14 +49,14 @@ describe("curated OpenRouter catalogue", () => {
   });
 
   it("prefers stable over preview for equal versions, but accepts newer previews", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "google/gemini-3.1-flash-lite-preview", "google/gemini-3.1-flash-lite",
       "google/gemini-2.5-pro", "google/gemini-3.1-pro-preview",
     ])).toEqual(["google/gemini-3.1-flash-lite", "google/gemini-3.1-pro-preview"]);
   });
 
   it("collapses dated snapshots without splitting them into model families", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "openai/gpt-4o-2024-05-13", "openai/gpt-4o-2024-11-20", "openai/gpt-4o",
       "deepseek/deepseek-v4-flash-0731", "deepseek/deepseek-v4.1-flash",
       "deepseek/deepseek-v4-pro-0813", "deepseek/deepseek-v4-pro",
@@ -65,13 +65,13 @@ describe("curated OpenRouter catalogue", () => {
   });
 
   it("keeps only the latest snapshot if no unpinned route exists", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "openai/gpt-4o-2024-05-13", "openai/gpt-4o-2024-11-20",
     ])).toEqual(["openai/gpt-4o-2024-11-20"]);
   });
 
   it("folds generic DeepSeek V models into the newer Pro slot, preserving reasoning", () => {
-    expect(curatedOpenRouterModels([
+    expect(curatedModels([
       "deepseek/deepseek-chat-v3-0324", "deepseek/deepseek-v3.2",
       "deepseek/deepseek-v4-pro", "deepseek/deepseek-r1",
     ])).toEqual(["deepseek/deepseek-v4-pro", "deepseek/deepseek-r1"]);
@@ -80,7 +80,8 @@ describe("curated OpenRouter catalogue", () => {
 
 describe("model selector access and selection", () => {
   const provider = {
-    id: "openrouter",
+    id: "router",
+    curated_model_filter: true,
     model_presets: ["openrouter/free", "openai/gpt-5.6-luna", "openai/gpt-6-luna", "anthropic/claude-opus-5.5"],
     public_models: ["openrouter/free", "unavailable/model"],
   };
@@ -109,8 +110,8 @@ describe("model selector access and selection", () => {
     expect(view.filterAvailable).toBe(false);
   });
 
-  it("does not filter other providers", () => {
-    const view = modelSelectorView({ ...provider, id: "einfra" }, { unlocked: true });
+  it("does not filter providers without the flag, whatever their id", () => {
+    const view = modelSelectorView({ ...provider, id: "openrouter", curated_model_filter: false }, { unlocked: true });
     expect(view.models).toEqual(provider.model_presets);
     expect(view.filterAvailable).toBe(false);
   });

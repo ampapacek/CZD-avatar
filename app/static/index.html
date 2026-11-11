@@ -208,11 +208,11 @@
               </label>
             </div>
             <div class="model-context-notes">
-              <label id="openRouterModelFilter" class="field inline-field" hidden>
-                <input id="showAllOpenRouterModels" type="checkbox" />
+              <label id="curatedModelFilter" class="field inline-field" hidden>
+                <input id="showAllCuratedModels" type="checkbox" />
                 <span>Zobrazit v seznamu všechny modely</span>
               </label>
-              <span id="openRouterModelFilterNote" class="field-note" hidden></span>
+              <span id="curatedModelFilterNote" class="field-note" hidden></span>
               <span id="modelContextWindowNote" class="field-note">Načítám výchozí hodnotu modelu...</span>
               <span class="field-note">Context window ovlivňuje, kolik nalezených zdrojů z databáze se připojí do promptu a zda se před odesláním zkrátí. Nejde o skutečný limit modelu.</span>
             </div>
@@ -553,7 +553,7 @@
             <summary>Model, context window a tokeny</summary>
             <p>V části <code>Model</code> vybereš poskytovatele, model a context window. Context window zde řídí balení promptu a zdrojů; nejde o skutečný limit modelu. Při nedostatku místa se nejméně relevantní zdroje vynechají nebo zkrátí.</p>
             <p>Tokenový rozpočet (v <code>Nastavení › Modely a tokeny</code>) se pamatuje v prohlížeči a mění klíč odpovědí v cache (mezipaměti). Tlačítko <code>Obnovit výchozí hodnoty</code> ho vrátí na výchozí, aby se otázky znovu trefovaly do předpřipravených odpovědí.</p>
-            <p>Odemčený seznam OpenRouter standardně ukazuje nejnovější verze GPT, Gemini, Claude Sonnet/Haiku a DeepSeek, odděleně podle varianty. GPT s příponou <code>-pro</code> jsou skryté. Volba <code>Zobrazit v seznamu všechny modely</code> zpřístupní i starší verze a ostatní rodiny. Aktuálně vybraný model zůstane viditelný i po vypnutí této volby.</p>
+            <p>U poskytovatelů, kteří mají v konfiguraci zapnutý výběr modelů, ukazuje odemčený seznam standardně nejnovější verze GPT, Gemini, Claude Sonnet/Haiku a DeepSeek, odděleně podle varianty. GPT s příponou <code>-pro</code> jsou skryté. Volba <code>Zobrazit v seznamu všechny modely</code> zpřístupní i starší verze a ostatní rodiny. Aktuálně vybraný model zůstane viditelný i po vypnutí této volby.</p>
           </details>
           <details class="help-details">
             <summary>Prompty, proměnné a sdílení</summary>

@@ -73,10 +73,13 @@ class PolicyErrorStatusTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         payload = response.json()
-        self.assertIsInstance(payload["model_context_windows"], dict)
-        self.assertTrue(
-            all(isinstance(provider.get("model_context_windows"), dict) for provider in payload["llm_providers"])
-        )
+        # Model metadata is per provider; there is no global map by model name.
+        self.assertNotIn("model_context_windows", payload)
+        self.assertNotIn("model_reasoning", payload)
+        for provider in payload["llm_providers"]:
+            self.assertIsInstance(provider.get("model_context_windows"), dict)
+            self.assertIsInstance(provider.get("model_reasoning"), dict)
+            self.assertIsInstance(provider.get("model_display_names"), dict)
 
     def test_settings_prefers_configured_collection_over_newest_live(self) -> None:
         deps.pipeline.retrievers.get("msearch").collections = [

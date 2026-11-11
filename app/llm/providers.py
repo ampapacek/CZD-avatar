@@ -1,5 +1,14 @@
+"""The LLM providers of the instance config, with their model lists filled
+in from discovery and their model metadata resolved.
+
+The `[[providers]]` tables are parsed by `app.llm.config`; this module adds what
+is only known at run time (the discovered model list and the context sizes and
+reasoning support the providers publish) and the API key from `.env`.
+"""
+
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import logging
@@ -10,38 +19,18 @@ from typing import Any
 import httpx
 
 from app.config import load_env_values
+from app.llm.config import ProviderEntry
 from app.llm.model_metadata import (
     MIN_CONTEXT_WINDOW_TOKENS,
     OFF_EFFORTS,
     ReasoningSupport,
-    filter_model_context_windows,
     sort_efforts,
 )
 
 
 logger = logging.getLogger(__name__)
 
-_PROVIDER_ENV_PATTERN = re.compile(
-    r"^LLM_PROVIDER_([A-Z0-9_]+)_(NAME|BASE_URL|API_KEY|DEFAULT_MODEL|PUBLIC_MODELS|MODELS|MODELS_URL|MODEL_INFO_URL|DISCOVER_MODELS|DISCOVER_CATALOG|SUPPORTS_STREAMING|API_KEY_LABEL|MODELS_CACHE_TTL_SECONDS|MAX_CONCURRENCY)$"
-)
-_EXCLUDED_MODEL_PATTERNS = (
-    "rag-*",
-    "openwebdocs",
-    "openwebuidocs",
-    "llm6-2xrtx5000.gemma3:12b-it-qat",
-    # Non-chat models (embedding / reranker / ASR) from e-infra's catalogue.
-    # Listed as exact ids on purpose: provider lists drift, and a substring or
-    # prefix rule would eventually swallow a real chat model with a similar name.
-    "multilingual-e5-large-instruct",
-    "mxbai-embed-large:latest",
-    "nomic-embed-text-v1.5",
-    "nomic-embed-text-v2-moe",
-    "qwen3-embedding-4b",
-    "qwen3-reranker-4b",
-    "whisper-large-v3",
-)
 _DEFAULT_MODELS_CACHE_TTL_SECONDS = 172800.0
-_PUBLIC_ALL_MODELS = "*"
 
 
 @dataclass(slots=True)
@@ -77,23 +66,6 @@ _model_context_discovery_cache: dict[str, ModelContextDiscoveryCacheEntry] = {}
 _model_catalog_discovery_cache: dict[str, ModelCatalogDiscoveryCacheEntry] = {}
 
 
-def _split_csv(value: str | None) -> list[str]:
-    if not value:
-        return []
-    return [item.strip() for item in value.split(",") if item.strip()]
-
-
-def _parse_bool(value: str | None, default: bool = False) -> bool:
-    if value is None:
-        return default
-    normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "y", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "n", "off"}:
-        return False
-    return default
-
-
 def _parse_float(value: str | None, default: float) -> float:
     if value is None:
         return default
@@ -106,14 +78,6 @@ def _parse_float(value: str | None, default: float) -> float:
 
 def _normalize_provider_id(value: str | None) -> str:
     return re.sub(r"[^a-z0-9_]+", "_", (value or "").strip().lower()).strip("_")
-
-
-def _env_key(provider_id: str, suffix: str) -> str:
-    return f"LLM_PROVIDER_{provider_id.upper()}_{suffix}"
-
-
-def _env_value(env: dict[str, str], provider_id: str, suffix: str, default: str = "") -> str:
-    return env.get(_env_key(provider_id, suffix), default).strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +96,10 @@ class LLMProviderConfig:
     model_context_windows: dict[str, int] | None = None
     model_reasoning: dict[str, ReasoningSupport] | None = None
     default_context_window_tokens: int | None = None
+    # For a model without its own declaration.
+    reasoning_default: ReasoningSupport | None = None
+    curated_model_filter: bool = False
+    model_display_names: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -150,28 +118,10 @@ class LLMProviderConfig:
                 name: support.as_dict() for name, support in (self.model_reasoning or {}).items()
             },
             "default_context_window_tokens": self.default_context_window_tokens,
+            "reasoning_default": self.reasoning_default.as_dict() if self.reasoning_default else None,
+            "curated_model_filter": self.curated_model_filter,
+            "model_display_names": dict(self.model_display_names or {}),
         }
-
-
-def _discover_provider_ids(env: dict[str, str]) -> list[str]:
-    explicit_ids = _split_csv(env.get("LLM_PROVIDERS"))
-    if explicit_ids:
-        return [_normalize_provider_id(provider_id) for provider_id in explicit_ids if _normalize_provider_id(provider_id)]
-
-    discovered: set[str] = set()
-    for key in env:
-        match = _PROVIDER_ENV_PATTERN.match(key)
-        if match:
-            provider_id = _normalize_provider_id(match.group(1))
-            if provider_id:
-                discovered.add(provider_id)
-    return sorted(discovered)
-
-
-def configured_provider_ids(env: dict[str, str] | None = None) -> list[str]:
-    """The configured provider ids, without fetching any model list."""
-
-    return _discover_provider_ids(env or load_env_values())
 
 
 def _extract_model_names(payload: Any) -> list[str]:
@@ -252,7 +202,7 @@ def _reasoning_from_catalog_record(record: dict[str, Any]) -> ReasoningSupport |
     """One catalogue entry's reasoning support, or None when it declares none.
 
     Written against OpenRouter's `/api/v1/models`, which publishes exactly the
-    fields `data/models.json` states by hand: `reasoning.mandatory`,
+    fields the instance config states by hand: `reasoning.mandatory`,
     `reasoning.supported_efforts`, and the request parameters it accepts.
 
     Two shapes deliberately return None. A record with no `reasoning` object at
@@ -278,7 +228,7 @@ def _reasoning_from_catalog_record(record: dict[str, Any]) -> ReasoningSupport |
     )
     mandatory = bool(reasoning.get("mandatory"))
     if mandatory:
-        # Same rule the loader applies to the hand-written file: a model that
+        # Same rule the config loader applies to a hand-written declaration: a model that
         # cannot stop reasoning must not be offered a switch that says it can.
         efforts = tuple(effort for effort in efforts if effort not in OFF_EFFORTS)
     if not efforts and not mandatory:
@@ -288,7 +238,7 @@ def _reasoning_from_catalog_record(record: dict[str, Any]) -> ReasoningSupport |
         param=param,
         efforts=sort_efforts(efforts),
         # No default: discovery adds a control, it does not change how the model
-        # answers for anyone who never touches it. `data/models.json` is where a
+        # answers for anyone who never touches it. The instance config is where a
         # deliberate default goes.
         default=None,
         mandatory=mandatory,
@@ -339,13 +289,13 @@ def _extract_model_catalog(
     return reasoning, context_windows
 
 
-def _is_excluded_model_name(model_name: str) -> bool:
+def _is_excluded_model_name(model_name: str, patterns: Sequence[str]) -> bool:
     normalized = model_name.strip().lower()
-    return any(fnmatchcase(normalized, pattern) for pattern in _EXCLUDED_MODEL_PATTERNS)
+    return any(fnmatchcase(normalized, pattern) for pattern in patterns)
 
 
-def _filter_model_names(model_names: list[str] | tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(name for name in model_names if name and not _is_excluded_model_name(name)))
+def _filter_model_names(model_names: Sequence[str], patterns: Sequence[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(name for name in model_names if name and not _is_excluded_model_name(name, patterns)))
 
 
 def _discover_models(base_url: str, api_key: str, timeout: float = 20.0, models_url: str | None = None) -> tuple[str, ...]:
@@ -360,8 +310,7 @@ def _discover_models(base_url: str, api_key: str, timeout: float = 20.0, models_
     try:
         response = httpx.get(resolved_url, headers=headers, timeout=timeout)
         response.raise_for_status()
-        names = _extract_model_names(response.json())
-        return _filter_model_names(names)
+        return tuple(dict.fromkeys(name for name in _extract_model_names(response.json()) if name))
     except Exception as exc:
         raise RuntimeError(f"Could not discover models from {resolved_url}: {exc}") from exc
 
@@ -416,11 +365,10 @@ def _discovery_cache_key(provider_id: str, base_url: str, endpoint_url: str | No
     return "|".join([provider_id, base_url.strip().rstrip("/"), (endpoint_url or "").strip().rstrip("/")])
 
 
-def _models_cache_ttl_seconds(env: dict[str, str], provider_id: str) -> float:
-    return _parse_float(
-        env.get(_env_key(provider_id, "MODELS_CACHE_TTL_SECONDS")),
-        _parse_float(env.get("LLM_MODELS_CACHE_TTL_SECONDS"), _DEFAULT_MODELS_CACHE_TTL_SECONDS),
-    )
+def _models_cache_ttl_seconds(env: dict[str, str], entry: ProviderEntry) -> float:
+    if entry.models_cache_ttl_seconds is not None:
+        return entry.models_cache_ttl_seconds
+    return _parse_float(env.get("LLM_MODELS_CACHE_TTL_SECONDS"), _DEFAULT_MODELS_CACHE_TTL_SECONDS)
 
 
 def _discover_models_cached(
@@ -537,57 +485,6 @@ def clear_model_discovery_cache() -> None:
     _model_catalog_discovery_cache.clear()
 
 
-def _supports_model_info_context_discovery(provider_id: str, label: str, base_url: str, model_info_url: str | None) -> bool:
-    if model_info_url:
-        return True
-    provider_keys = {_normalize_provider_id(provider_id), _normalize_provider_id(label)}
-    base_url_lower = base_url.lower()
-    return (
-        "einfra" in provider_keys
-        or "e_infra" in provider_keys
-        or "chat.ai.e-infra.cz" in base_url_lower
-        or "llm.ai.e-infra.cz" in base_url_lower
-    )
-
-
-def _supports_model_catalog_discovery(
-    provider_id: str,
-    label: str,
-    base_url: str,
-    configured: str | None,
-) -> bool:
-    """Whether this provider's `/models` is worth reading for model metadata.
-
-    OpenRouter is the only catalogue we know that answers. The ai.ufal Open WebUI
-    gateway publishes no metadata at all, and e-infra's LiteLLM `/model/info`
-    reports `reasoning_effort` under `supported_openai_params` for every model
-    its vLLM adapter serves — embedding models included — while omitting it for
-    `thinker`, which actually reasons. Asking either would produce noise, so
-    those stay hand-declared in `data/models.json`. (e-infra's context sizes are
-    read separately: those it does publish accurately.)
-    """
-
-    if configured is not None:
-        return _parse_bool(configured, default=False)
-    provider_keys = {_normalize_provider_id(provider_id), _normalize_provider_id(label)}
-    return "openrouter" in provider_keys or "openrouter.ai" in base_url.lower()
-
-
-def _provider_token_setting(
-    settings: dict[str, int] | None,
-    provider_id: str,
-    label: str,
-) -> int | None:
-    """Look up a per-provider token count by id or UI label, either spelling."""
-    defaults = settings or {}
-    for key in (provider_id, label, _normalize_provider_id(provider_id), _normalize_provider_id(label)):
-        tokens = defaults.get(key)
-        if tokens:
-            return tokens
-    normalized_defaults = {_normalize_provider_id(key): value for key, value in defaults.items()}
-    return normalized_defaults.get(_normalize_provider_id(provider_id)) or normalized_defaults.get(_normalize_provider_id(label))
-
-
 def _clamped_context_windows(discovered: dict[str, int], ceiling: int | None) -> dict[str, int]:
     """Discovered windows, held under a ceiling.
 
@@ -599,7 +496,7 @@ def _clamped_context_windows(discovered: dict[str, int], ceiling: int | None) ->
     full the prompt is. So the provider default doubles as a ceiling: discovery
     can only ever tell us a model is *smaller* than we assumed, which is the
     case that was silently over-packing. Raise `max_context_window` on the
-    provider in `data/models.json` to actually use the bigger windows.
+    provider in the instance config to actually use the bigger windows.
     """
 
     if not ceiling:
@@ -607,194 +504,154 @@ def _clamped_context_windows(discovered: dict[str, int], ceiling: int | None) ->
     return {model: min(tokens, ceiling) for model, tokens in discovered.items()}
 
 
+def configured_provider_entries() -> tuple[ProviderEntry, ...]:
+    """The active instance config's `[[providers]]`."""
+
+    from app.instance import instance_config
+
+    return instance_config().providers
+
+
 def load_provider_configs(
+    entries: Sequence[ProviderEntry] | None = None,
     env: dict[str, str] | None = None,
     force_model_refresh: bool = False,
-    model_context_windows: dict[str, int] | None = None,
-    provider_context_window_defaults: dict[str, int] | None = None,
-    provider_context_window_ceilings: dict[str, int] | None = None,
-    model_reasoning: dict[str, ReasoningSupport] | None = None,
 ) -> list[LLMProviderConfig]:
-    resolved_env = env or load_env_values()
-    provider_ids = _discover_provider_ids(resolved_env)
-    providers: list[LLMProviderConfig] = []
+    resolved_env = load_env_values() if env is None else env
+    resolved_entries = configured_provider_entries() if entries is None else entries
+    return [_load_provider(entry, resolved_env, force_model_refresh) for entry in resolved_entries]
 
-    for provider_id in provider_ids:
-        label = _env_value(resolved_env, provider_id, "NAME", provider_id)
-        base_url = _env_value(resolved_env, provider_id, "BASE_URL")
-        api_key = _env_value(resolved_env, provider_id, "API_KEY")
-        default_model = _env_value(resolved_env, provider_id, "DEFAULT_MODEL")
-        public_models_raw = _env_value(resolved_env, provider_id, "PUBLIC_MODELS")
-        public_all_models = public_models_raw == _PUBLIC_ALL_MODELS
-        public_models = _filter_model_names(_split_csv(public_models_raw)) if not public_all_models else ()
-        static_models = _filter_model_names(_split_csv(_env_value(resolved_env, provider_id, "MODELS")))
-        models_url = _env_value(resolved_env, provider_id, "MODELS_URL") or None
-        model_info_url = _env_value(resolved_env, provider_id, "MODEL_INFO_URL") or None
-        discover_models = _parse_bool(resolved_env.get(_env_key(provider_id, "DISCOVER_MODELS")), default=False)
-        discover_catalog = resolved_env.get(_env_key(provider_id, "DISCOVER_CATALOG"))
-        cache_ttl_seconds = _models_cache_ttl_seconds(resolved_env, provider_id)
-        supports_streaming = _parse_bool(
-            resolved_env.get(_env_key(provider_id, "SUPPORTS_STREAMING")),
-            default=True,
-        )
-        api_key_label = _env_value(resolved_env, provider_id, "API_KEY_LABEL") or "API key"
 
-        if discover_models and base_url:
-            discovery_entry = _discover_models_cached(
-                provider_id,
-                base_url,
-                api_key,
-                models_url,
-                cache_ttl_seconds,
-                force_model_refresh,
-            )
-            discovered_models = discovery_entry.models
-        else:
-            discovered_models = ()
+def _load_provider(entry: ProviderEntry, env: dict[str, str], force_model_refresh: bool) -> LLMProviderConfig:
+    provider_id = entry.id
+    base_url = entry.base_url
+    api_key = env.get(entry.api_key_env, "").strip() if entry.api_key_env else ""
+    default_model = entry.default_model
+    excluded = entry.exclude_models
+    static_models = _filter_model_names([model.id for model in entry.models], excluded)
+    declared_public = _filter_model_names([model.id for model in entry.models if model.public], excluded)
+    models_url = entry.models_url or None
+    model_info_url = entry.model_info_url or None
+    cache_ttl_seconds = _models_cache_ttl_seconds(env, entry)
 
-        model_presets = discovered_models or static_models
-        if (
-            not discovered_models
-            and default_model
-            and not _is_excluded_model_name(default_model)
-            and default_model not in model_presets
-        ):
-            model_presets = (default_model, *model_presets)
-        if public_all_models:
-            public_models = model_presets
-        elif not public_models and default_model and not _is_excluded_model_name(default_model):
-            public_models = (default_model,)
-        else:
-            public_models = tuple(model for model in public_models if model in model_presets)
-        resolved_default_model = default_model if default_model in model_presets else (model_presets[0] if model_presets else "")
-        resolved_model_presets = tuple(dict.fromkeys(model_presets))
-        default_context_window_tokens = _provider_token_setting(
-            provider_context_window_defaults,
+    if entry.discover_models and base_url:
+        discovery_entry = _discover_models_cached(
             provider_id,
-            label,
-        )
-        context_window_ceiling = (
-            _provider_token_setting(provider_context_window_ceilings, provider_id, label)
-            or default_context_window_tokens
-        )
-        resolved_model_context_windows = filter_model_context_windows(model_context_windows, resolved_model_presets)
-        if base_url and resolved_model_presets and _supports_model_info_context_discovery(
-            provider_id,
-            label,
             base_url,
+            api_key,
+            models_url,
+            cache_ttl_seconds,
+            force_model_refresh,
+        )
+        discovered_models = _filter_model_names(discovery_entry.models, excluded)
+    else:
+        discovered_models = ()
+
+    model_presets = discovered_models or static_models
+    default_excluded = _is_excluded_model_name(default_model, excluded)
+    if not discovered_models and default_model and not default_excluded and default_model not in model_presets:
+        model_presets = (default_model, *model_presets)
+    if entry.all_models_public:
+        public_models = model_presets
+    elif not declared_public and default_model and not default_excluded:
+        public_models = (default_model,)
+    else:
+        public_models = tuple(model for model in declared_public if model in model_presets)
+    resolved_default_model = default_model if default_model in model_presets else (model_presets[0] if model_presets else "")
+    resolved_model_presets = tuple(dict.fromkeys(model_presets))
+    default_context_window_tokens = entry.context_window
+    context_window_ceiling = entry.max_context_window or default_context_window_tokens
+    declared_windows = {model.id: model.context_window for model in entry.models if model.context_window}
+    resolved_model_context_windows = {
+        model: declared_windows[model] for model in resolved_model_presets if model in declared_windows
+    }
+    if base_url and resolved_model_presets and model_info_url:
+        context_discovery_entry = _discover_model_context_windows_cached(
+            provider_id,
+            base_url,
+            api_key,
+            resolved_model_presets,
             model_info_url,
-        ):
-            context_discovery_entry = _discover_model_context_windows_cached(
-                provider_id,
-                base_url,
-                api_key,
-                resolved_model_presets,
-                model_info_url,
-                cache_ttl_seconds,
-                force_model_refresh,
-            )
-            resolved_model_context_windows.update(
-                _clamped_context_windows(context_discovery_entry.context_windows, context_window_ceiling)
-            )
-
-        declared_reasoning = model_reasoning or {}
-        resolved_model_reasoning = {
-            model: declared_reasoning[model] for model in resolved_model_presets if model in declared_reasoning
-        }
-        if base_url and resolved_model_presets and _supports_model_catalog_discovery(
-            provider_id,
-            label,
-            base_url,
-            discover_catalog,
-        ):
-            catalog_entry = _discover_model_catalog_cached(
-                provider_id,
-                base_url,
-                api_key,
-                resolved_model_presets,
-                models_url,
-                cache_ttl_seconds,
-                force_model_refresh,
-            )
-            # Unlike context windows, a hand-written declaration wins here.
-            # Discovery is a convenience; `data/models.json` is where a probe of
-            # what the model *actually did* gets recorded, and that has to be
-            # able to correct a catalogue that is wrong or behind.
-            for model, support in catalog_entry.reasoning.items():
-                resolved_model_reasoning.setdefault(model, support)
-            resolved_model_context_windows.update(
-                _clamped_context_windows(catalog_entry.context_windows, context_window_ceiling)
-            )
-
-        if default_context_window_tokens:
-            resolved_model_context_windows = {
-                model: resolved_model_context_windows.get(model, default_context_window_tokens)
-                for model in resolved_model_presets
-            }
-
-        providers.append(
-            LLMProviderConfig(
-                id=provider_id,
-                label=label,
-                base_url=base_url,
-                api_key=api_key,
-                default_model=resolved_default_model,
-                public_models=public_models,
-                model_presets=resolved_model_presets,
-                supports_streaming=supports_streaming,
-                api_key_label=api_key_label,
-                discover_models=discover_models,
-                models_url=models_url,
-                model_context_windows=resolved_model_context_windows,
-                model_reasoning=resolved_model_reasoning,
-                default_context_window_tokens=default_context_window_tokens,
-            )
+            cache_ttl_seconds,
+            force_model_refresh,
+        )
+        resolved_model_context_windows.update(
+            _clamped_context_windows(context_discovery_entry.context_windows, context_window_ceiling)
         )
 
-    return providers
+    # Every declared model, listed or not: an admin may type one in by hand.
+    resolved_model_reasoning = {model.id: model.reasoning for model in entry.models if model.reasoning}
+    if base_url and resolved_model_presets and entry.discover_catalog:
+        catalog_entry = _discover_model_catalog_cached(
+            provider_id,
+            base_url,
+            api_key,
+            resolved_model_presets,
+            models_url,
+            cache_ttl_seconds,
+            force_model_refresh,
+        )
+        # Unlike context windows, a hand-written declaration wins here.
+        # Discovery is a convenience; the instance config is where a probe of
+        # what the model *actually did* gets recorded, and that has to be able
+        # to correct a catalogue that is wrong or behind.
+        for model, support in catalog_entry.reasoning.items():
+            resolved_model_reasoning.setdefault(model, support)
+        resolved_model_context_windows.update(
+            _clamped_context_windows(catalog_entry.context_windows, context_window_ceiling)
+        )
+
+    if default_context_window_tokens:
+        resolved_model_context_windows = {
+            model: resolved_model_context_windows.get(model, default_context_window_tokens)
+            for model in resolved_model_presets
+        }
+    # Declared windows of models outside the list, for a model typed in by hand.
+    for model, tokens in declared_windows.items():
+        resolved_model_context_windows.setdefault(model, tokens)
+
+    return LLMProviderConfig(
+        id=provider_id,
+        label=entry.name,
+        base_url=base_url,
+        api_key=api_key,
+        default_model=resolved_default_model,
+        public_models=public_models,
+        model_presets=resolved_model_presets,
+        supports_streaming=entry.streaming,
+        api_key_label=entry.api_key_label,
+        discover_models=entry.discover_models,
+        models_url=models_url,
+        model_context_windows=resolved_model_context_windows,
+        model_reasoning=resolved_model_reasoning,
+        default_context_window_tokens=default_context_window_tokens,
+        reasoning_default=entry.reasoning,
+        curated_model_filter=entry.curated_model_filter,
+        model_display_names={model.id: model.display_name for model in entry.models if model.display_name},
+    )
 
 
-def provider_concurrency_limits(env: dict[str, str] | None = None) -> dict[str, int]:
-    """``MAX_CONCURRENCY`` per provider base URL, for providers that set one.
+def provider_concurrency_limits(entries: Sequence[ProviderEntry] | None = None) -> dict[str, int]:
+    """``max_concurrency`` per provider base URL, for providers that set one.
 
-    Read straight from the environment, without model discovery: the limit is
-    about the endpoint, not its models. Unset, zero or invalid means no cap.
+    Read from the instance config, without model discovery: the limit is about
+    the endpoint, not its models. Left out or zero means no cap.
     """
 
-    resolved_env = env or load_env_values()
-    limits: dict[str, int] = {}
-    for provider_id in _discover_provider_ids(resolved_env):
-        base_url = _env_value(resolved_env, provider_id, "BASE_URL").rstrip("/")
-        raw = _env_value(resolved_env, provider_id, "MAX_CONCURRENCY")
-        try:
-            limit = int(raw) if raw else 0
-        except ValueError:
-            logger.warning("Ignoring invalid %s=%r", _env_key(provider_id, "MAX_CONCURRENCY"), raw)
-            continue
-        if base_url and limit > 0:
-            limits[base_url] = limit
-    return limits
+    resolved_entries = configured_provider_entries() if entries is None else entries
+    return {
+        entry.base_url.rstrip("/"): entry.max_concurrency
+        for entry in resolved_entries
+        if entry.max_concurrency > 0
+    }
 
 
 def available_llm_providers(
+    entries: Sequence[ProviderEntry] | None = None,
     env: dict[str, str] | None = None,
     force_model_refresh: bool = False,
-    model_context_windows: dict[str, int] | None = None,
-    provider_context_window_defaults: dict[str, int] | None = None,
-    provider_context_window_ceilings: dict[str, int] | None = None,
-    model_reasoning: dict[str, ReasoningSupport] | None = None,
 ) -> list[dict[str, Any]]:
-    return [
-        provider.to_dict()
-        for provider in load_provider_configs(
-            env,
-            force_model_refresh=force_model_refresh,
-            model_context_windows=model_context_windows,
-            provider_context_window_defaults=provider_context_window_defaults,
-            provider_context_window_ceilings=provider_context_window_ceilings,
-            model_reasoning=model_reasoning,
-        )
-    ]
+    return [provider.to_dict() for provider in load_provider_configs(entries, env, force_model_refresh)]
 
 
 def resolve_llm_provider(

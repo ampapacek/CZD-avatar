@@ -195,13 +195,12 @@ class LoaderTests(unittest.TestCase):
         self.assertIsNone(instance.reranker)
 
     def test_values_are_normalized(self) -> None:
-        wp = parse_instance_config(
-            _minimal(
-                collection_prefix=" Kurz ",
-                allowed_providers=[" AIUfal "],
-                questions=["  Jedna?  ", "", "   "],
-            )
-        ).wps[0]
+        data = _minimal(
+            collection_prefix=" Kurz ",
+            allowed_providers=[" AIUfal "],
+            questions=["  Jedna?  ", "", "   "],
+        )
+        wp = parse_instance_config({**data, "providers": [{"id": "aiufal", "base_url": "https://llm.test"}]}).wps[0]
         self.assertEqual(wp.collection_prefix, "kurz")
         self.assertEqual(wp.allowed_providers, ["aiufal"])
         self.assertEqual(wp.questions, ["Jedna?"])
@@ -270,11 +269,37 @@ class LoaderTests(unittest.TestCase):
                 ),
                 "kind must be",
             ),
+            "unknown allowed provider": (
+                _minimal(allowed_providers=["nope"]),
+                "WP A allowed_providers names provider(s) nope that no [[providers]] table defines",
+            ),
+            "unknown default provider": (
+                {**_minimal(), "default_provider": "nope"},
+                "default_provider 'nope'",
+            ),
+            "invalid provider": ({**_minimal(), "providers": [{"id": "p"}]}, "provider p needs a non-empty 'base_url'"),
+            "app_title not a string": ({**_minimal(), "app_title": 1}, "app_title"),
         }
         for name, (data, message) in cases.items():
             with self.subTest(name), self.assertRaises(InstanceConfigError) as raised:
                 parse_instance_config(data)
             self.assertIn(message, str(raised.exception))
+
+    def test_providers_default_provider_and_title(self) -> None:
+        providers = [{"id": "a", "base_url": "https://a.test"}, {"id": "b", "base_url": "https://b.test"}]
+        instance = parse_instance_config(
+            {**_minimal(), "app_title": " Demo ", "default_provider": "b", "providers": providers}
+        )
+        self.assertEqual(instance.app_title, "Demo")
+        self.assertEqual(instance.default_provider, "b")
+        self.assertEqual([provider.id for provider in instance.providers], ["a", "b"])
+        self.assertEqual(instance.provider("b").base_url, "https://b.test")
+        self.assertIsNone(instance.provider("c"))
+
+        bare = parse_instance_config(_minimal())
+        self.assertEqual(bare.app_title, "CZD-Avatar")
+        self.assertEqual(bare.default_provider, "")
+        self.assertEqual(bare.providers, ())
 
     def test_two_restricted_wps_keep_their_own_providers(self) -> None:
         second = copy.deepcopy(MINIMAL["wps"][0])
@@ -282,7 +307,11 @@ class LoaderTests(unittest.TestCase):
         second["prompts"][0]["id"] = "b-p"
         second["collections"][0]["remote_id"] = "id-b"
         instance = parse_instance_config(
-            {"retrievers": RETRIEVERS, "wps": [{**MINIMAL["wps"][0], "collection_prefix": "a", "allowed_providers": ["one"]}, second]}
+            {
+                "providers": [{"id": "one", "base_url": "https://one.test"}, {"id": "other", "base_url": "https://other.test"}],
+                "retrievers": RETRIEVERS,
+                "wps": [{**MINIMAL["wps"][0], "collection_prefix": "a", "allowed_providers": ["one"]}, second],
+            }
         )
         with patch("app.instance._instance", instance):
             self.assertEqual(restricted_collection_prefixes(), {"a": ["one"], "b": ["other"]})

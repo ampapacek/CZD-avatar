@@ -172,7 +172,7 @@ class OpenAICompatibleLLM(LLMClient):
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        # Base URL -> max requests in flight per API key (`MAX_CONCURRENCY`).
+        # Base URL -> max requests in flight per API key (a provider's `max_concurrency`).
         self.concurrency_limits = {url.rstrip("/"): n for url, n in (concurrency_limits or {}).items()}
 
     def _timeout(self) -> float:

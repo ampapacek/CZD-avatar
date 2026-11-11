@@ -1,14 +1,15 @@
 """The instance config: what this server offers, loaded from one TOML file.
 
-The code knows no specific WP and no specific retriever. Each server points
-``INSTANCE_CONFIG_PATH`` at a TOML file that lists its retrievers, the optional
-reranker, and its WPs: their built-in (read-only) prompts, the collections they
+The code knows no specific WP, retriever or LLM provider. Each server points
+``INSTANCE_CONFIG_PATH`` at a TOML file that lists its LLM providers and their
+models, its retrievers, the optional reranker, and its WPs: their built-in (read-only) prompts, the collections they
 search, their prepared questions and an optional provider restriction. What the
 file defines is what the server offers. ``instance.example.toml`` in the repo
 root documents every field.
 
 A retriever's own settings are read by its type (``app.retrieval.registry``);
-this module knows only ``id`` and ``type``.
+this module knows only ``id`` and ``type``. The ``[[providers]]`` tables are
+read by ``app.llm.config``.
 
 Shared and local prompt presets reference a WP through ``wp_id``.
 """
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from app.chat.prompts import OptionDef, PlaceholderDef
+from app.llm.config import ProviderConfigError, ProviderEntry, parse_providers
 from app.retrieval import reranker as reranker_config
 from app.retrieval.config import RetrieverConfigError
 from app.retrieval.registry import RETRIEVER_TYPES, RetrieverEntry, RetrieverType
@@ -110,9 +112,17 @@ class RetrievalDefaults:
     top_k: int = 10
 
 
+DEFAULT_APP_TITLE = "CZD-Avatar"
+
+
 @dataclass(frozen=True)
 class InstanceConfig:
     wps: list[WPConfig]
+    # Shown in the page title and the header.
+    app_title: str = DEFAULT_APP_TITLE
+    providers: tuple[ProviderEntry, ...] = ()
+    # The provider a request gets when it names none; "" means the first one.
+    default_provider: str = ""
     retrievers: list[RetrieverEntry] = field(default_factory=list)
     retrieval: RetrievalDefaults = field(default_factory=RetrievalDefaults)
     # None: no reranker on this server.
@@ -125,10 +135,23 @@ class InstanceConfig:
     def retriever(self, retriever_id: str) -> RetrieverEntry | None:
         return next((entry for entry in self.retrievers if entry.id == retriever_id), None)
 
+    def provider(self, provider_id: str) -> ProviderEntry | None:
+        return next((entry for entry in self.providers if entry.id == provider_id), None)
+
 
 # --- loading and validation -------------------------------------------------
 
-_TOP_KEYS = {"shared_presets", "link_rewrites", "retrieval", "retrievers", "reranker", "wps"}
+_TOP_KEYS = {
+    "app_title",
+    "default_provider",
+    "providers",
+    "shared_presets",
+    "link_rewrites",
+    "retrieval",
+    "retrievers",
+    "reranker",
+    "wps",
+}
 _RETRIEVAL_KEYS = {"top_k"}
 _LINK_REWRITE_KEYS = {"from", "to"}
 _WP_KEYS = {
@@ -177,6 +200,15 @@ def parse_instance_config(
     shared_presets = data.get("shared_presets", True)
     if not isinstance(shared_presets, bool):
         raise InstanceConfigError("shared_presets must be true or false.")
+    app_title = _optional_str(data, "app_title", "top level") or DEFAULT_APP_TITLE
+    try:
+        providers = parse_providers(data.get("providers"))
+    except ProviderConfigError as exc:
+        raise InstanceConfigError(str(exc)) from None
+    provider_ids = [provider.id for provider in providers]
+    default_provider = _optional_str(data, "default_provider", "top level")
+    if default_provider and default_provider not in provider_ids:
+        raise InstanceConfigError(f"default_provider '{default_provider}' is not a [[providers]] id.")
     retrievers = [
         _parse_retriever(raw, index, types) for index, raw in enumerate(_table_list(data, "retrievers", "top level"))
     ]
@@ -191,6 +223,13 @@ def parse_instance_config(
     _check_unique([wp.id for wp in wps], "WP id")
     _check_unique([wp.collection_prefix for wp in wps if wp.collection_prefix], "collection_prefix")
     _check_unique([prompt.id for wp in wps for prompt in wp.builtin_prompts], "prompt id")
+    for wp in wps:
+        unknown = sorted(set(wp.allowed_providers or []) - set(provider_ids))
+        if unknown:
+            raise InstanceConfigError(
+                f"WP {wp.id} allowed_providers names provider(s) {', '.join(unknown)} "
+                "that no [[providers]] table defines."
+            )
     link_rewrites = [
         _parse_link_rewrite(item, f"link_rewrites[{i}]")
         for i, item in enumerate(_table_list(data, "link_rewrites", "top level"))
@@ -198,6 +237,9 @@ def parse_instance_config(
     _check_unique([rewrite.from_prefix for rewrite in link_rewrites], "link_rewrites from")
     return InstanceConfig(
         wps=wps,
+        app_title=app_title,
+        providers=providers,
+        default_provider=default_provider,
         retrievers=retrievers,
         retrieval=_parse_retrieval(data.get("retrieval", {})),
         reranker=_parse_reranker(data.get("reranker")),

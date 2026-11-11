@@ -112,7 +112,7 @@ def wp_collection(wp: dict[str, Any], collection: str) -> dict[str, Any] | None:
 def model_context_window(app_settings: dict[str, Any], provider: dict[str, Any], model: str) -> int:
     """As selectedModelContextWindow in app.js, falling back to the server default."""
 
-    windows = {**(app_settings.get("model_context_windows") or {}), **(provider.get("model_context_windows") or {})}
+    windows = provider.get("model_context_windows") or {}
     for value in (windows.get(model), provider.get("default_context_window_tokens")):
         if isinstance(value, (int, float)) and value >= 1024:
             return int(value)

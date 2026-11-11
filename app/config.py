@@ -1,3 +1,5 @@
+import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,7 +13,6 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    llm_provider: str = Field(default="", alias="LLM_PROVIDER")
     admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
     llm_models_cache_ttl_seconds: int = Field(default=172800, alias="LLM_MODELS_CACHE_TTL_SECONDS")
     # How often a background task re-fetches the provider model lists and the
@@ -59,14 +60,6 @@ class Settings(BaseSettings):
         alias="CONVERSATION_QUERY_REWRITE_MAX_TOKENS",
     )
 
-    # One file describing every known model: context window, reasoning support,
-    # and whatever else we learn later. Declared as data because providers
-    # disagree and none of it is discoverable; a missing file simply means no
-    # known context windows and no reasoning controls.
-    model_metadata_path: Path = Field(
-        default=Path("data/models.json"),
-        alias="MODEL_METADATA_PATH",
-    )
     # The TOML file listing this server's WPs, built-in prompts, collections and
     # questions (see instance.example.toml). Required: the app will not start
     # without it.
@@ -106,10 +99,6 @@ class Settings(BaseSettings):
     answer_cache_ttl_days: float = Field(default=14, gt=0, alias="ANSWER_CACHE_TTL_DAYS")
     answer_cache_max_entries: int = Field(default=10_000, ge=1, alias="ANSWER_CACHE_MAX_ENTRIES")
 
-    # Shown as the page title and heading, so a second instance (e.g. a demo) can
-    # carry its own name without a code change.
-    app_title: str = Field(default="CZD-Avatar", min_length=1, alias="APP_TITLE")
-
     analytics_enabled: bool = Field(default=True, alias="ANALYTICS_ENABLED")
     analytics_dir: Path = Field(default=Path("logs/events"), alias="ANALYTICS_DIR")
     analytics_instance_id: str = Field(default="czd-avatar", alias="ANALYTICS_INSTANCE_ID")
@@ -127,3 +116,33 @@ def load_env_values() -> dict[str, str]:
 @lru_cache
 def get_settings() -> Settings:
     return Settings(**load_env_values())
+
+
+# Settings that moved to the instance config. Left in `.env` they would be
+# ignored silently, so the app refuses to start instead.
+_RETIRED_PROVIDER_VARIABLE = re.compile(
+    r"^LLM_PROVIDER_[A-Z0-9_]+_(NAME|BASE_URL|DEFAULT_MODEL|PUBLIC_MODELS|MODELS|MODELS_URL|MODEL_INFO_URL"
+    r"|DISCOVER_MODELS|DISCOVER_CATALOG|SUPPORTS_STREAMING|API_KEY_LABEL|MODELS_CACHE_TTL_SECONDS|MAX_CONCURRENCY)$"
+)
+_RETIRED_VARIABLES = {"LLM_PROVIDER", "LLM_PROVIDERS", "MODEL_METADATA_PATH", "APP_TITLE"}
+RETIRED_MODEL_METADATA_FILE = Path("data/models.json")
+
+
+def retired_configuration(env: dict[str, str] | None = None) -> list[str]:
+    """What `.env` (or the environment) or the data directory still holds of
+    the configuration that moved to the instance config."""
+
+    values = {**os.environ, **load_env_values()} if env is None else env
+    names = sorted(name for name in values if name in _RETIRED_VARIABLES or _RETIRED_PROVIDER_VARIABLE.match(name))
+    problems = []
+    if names:
+        problems.append(
+            f"{', '.join(names)} moved to the instance config (app_title, default_provider, [[providers]]); "
+            "remove them from .env. Only the API keys stay there, named by each provider's api_key_env."
+        )
+    if RETIRED_MODEL_METADATA_FILE.exists():
+        problems.append(
+            f"{RETIRED_MODEL_METADATA_FILE} is no longer read: move its models into [[providers.models]] "
+            "of the instance config, then delete the file."
+        )
+    return problems

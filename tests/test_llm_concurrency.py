@@ -1,4 +1,4 @@
-"""The per-provider cap on requests in flight (`LLM_PROVIDER_<ID>_MAX_CONCURRENCY`).
+"""The per-provider cap on requests in flight (a provider's `max_concurrency`).
 
 A gateway with a parallel-request limit refuses the request over it with an
 immediate 429. With the cap set, that request waits for a free slot instead.
@@ -13,6 +13,7 @@ import httpx
 
 from app.analytics import error_code
 from app.llm.client import LLMBusyError, OpenAICompatibleLLM
+from app.llm.config import ProviderConfigError, parse_providers
 from app.llm.providers import provider_concurrency_limits
 
 BASE_URL = "https://provider.example/v1"
@@ -135,16 +136,17 @@ class StreamCapTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_limits_are_read_per_base_url(self) -> None:
-        env = {
-            "LLM_PROVIDER_A_BASE_URL": "https://a.example/v1/",
-            "LLM_PROVIDER_A_MAX_CONCURRENCY": "4",
-            "LLM_PROVIDER_B_BASE_URL": "https://b.example/v1",
-            "LLM_PROVIDER_C_BASE_URL": "https://c.example/v1",
-            "LLM_PROVIDER_C_MAX_CONCURRENCY": "lots",
-            "LLM_PROVIDER_D_BASE_URL": "https://d.example/v1",
-            "LLM_PROVIDER_D_MAX_CONCURRENCY": "0",
-        }
-        self.assertEqual(provider_concurrency_limits(env), {"https://a.example/v1": 4})
+        entries = parse_providers([
+            {"id": "a", "base_url": "https://a.example/v1/", "max_concurrency": 4},
+            {"id": "b", "base_url": "https://b.example/v1"},
+            {"id": "d", "base_url": "https://d.example/v1", "max_concurrency": 0},
+        ])
+        self.assertEqual(provider_concurrency_limits(entries), {"https://a.example/v1": 4})
+
+    def test_a_limit_must_be_a_whole_number_of_zero_or_more(self) -> None:
+        for value in ("lots", -1, 1.5, True):
+            with self.subTest(value=value), self.assertRaises(ProviderConfigError):
+                parse_providers([{"id": "a", "base_url": "https://a.example/v1", "max_concurrency": value}])
 
 
 if __name__ == "__main__":

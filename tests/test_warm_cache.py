@@ -43,7 +43,6 @@ def browser_body(app_settings, wp, profile, provider, question):
         "conversation_history": [],
         "context_window_tokens": (
             provider["model_context_windows"].get(model)
-            or app_settings["model_context_windows"].get(model)
             or provider.get("default_context_window_tokens")
             or budgets["context_window_tokens"]
         ),
@@ -198,7 +197,6 @@ class SelectionTests(unittest.TestCase):
             "wps": [WP, {**WP, "id": "WP2"}],
             "llm_provider": "test",
             "llm_providers": [{"id": "test", "default_model": "m", "model_context_windows": {"m2": 4096}}],
-            "model_context_windows": {},
             "token_budget_defaults": {"context_window_tokens": 2048},
             "retrieval": {"top_k": 7},
         }

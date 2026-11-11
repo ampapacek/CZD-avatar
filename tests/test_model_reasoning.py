@@ -4,7 +4,7 @@ Reasoning support is declared in data, not code: providers disagree on both the
 request field and the effort vocabulary, and none of it is discoverable. These
 tests pin the two rules that follow from that — nothing is sent for a model that
 declares nothing, and nothing outside a model's declared vocabulary is ever
-forwarded upstream. Parsing `data/models.json` is covered by
+forwarded upstream. Parsing the declarations in the instance config is covered by
 `tests/test_model_metadata.py`.
 """
 
@@ -24,9 +24,8 @@ class ReasoningResolutionTests(unittest.TestCase):
         provider_support = ReasoningSupport(param="reasoning_effort", efforts=("high",))
         resolved = resolve_reasoning_support(
             "m",
-            provider_label="P",
             model_reasoning={"m": model_support},
-            provider_reasoning_defaults={"P": provider_support},
+            provider_default=provider_support,
         )
         self.assertIs(resolved, model_support)
 
@@ -34,14 +33,13 @@ class ReasoningResolutionTests(unittest.TestCase):
         provider_support = ReasoningSupport(param="reasoning_effort", efforts=("high",))
         resolved = resolve_reasoning_support(
             "unlisted",
-            provider_label="P",
             model_reasoning={},
-            provider_reasoning_defaults={"P": provider_support},
+            provider_default=provider_support,
         )
         self.assertIs(resolved, provider_support)
 
     def test_nothing_declared_means_nothing_resolved(self) -> None:
-        self.assertIsNone(resolve_reasoning_support("m", provider_label="P"))
+        self.assertIsNone(resolve_reasoning_support("m"))
 
 
 class ReasoningPayloadTests(unittest.TestCase):
@@ -104,6 +102,51 @@ class ReasoningPayloadTests(unittest.TestCase):
             reasoning={"reasoning": {"effort": "low"}},
         )
         self.assertEqual(payload["reasoning"], {"effort": "low"})
+
+
+class ProviderScopedReasoningTests(unittest.TestCase):
+    """The same model id can mean different things at two providers."""
+
+    def setUp(self) -> None:
+        from dataclasses import replace
+
+        from app.api import deps
+        from app.instance import instance_config, set_instance_config
+        from app.llm.config import parse_providers
+
+        providers = parse_providers(
+            [
+                {
+                    "id": "flat",
+                    "base_url": "https://flat.test",
+                    "models": [{"id": "m", "reasoning": {"efforts": ["low", "high"], "default": "low"}}],
+                },
+                {
+                    "id": "nested",
+                    "base_url": "https://nested.test",
+                    "reasoning": {"param": "reasoning", "efforts": ["high"], "default": "high"},
+                    "models": [{"id": "m"}],
+                },
+                {"id": "silent", "base_url": "https://silent.test", "models": [{"id": "m"}]},
+            ]
+        )
+        self.deps = deps
+        self.previous = set_instance_config(replace(instance_config(), providers=providers, default_provider="flat"))
+        self.addCleanup(self._restore, set_instance_config)
+        deps.refresh_provider_state()
+
+    def _restore(self, set_instance_config) -> None:
+        set_instance_config(self.previous)
+        self.deps.refresh_provider_state()
+
+    def test_each_provider_sends_its_own_declaration(self) -> None:
+        self.assertEqual(self.deps.reasoning_payload("m", "flat", None), {"reasoning_effort": "low"})
+        # No declaration of its own: the provider's default applies.
+        self.assertEqual(self.deps.reasoning_payload("m", "nested", None), {"reasoning": {"effort": "high"}})
+        self.assertEqual(self.deps.reasoning_payload("m", "silent", "high"), {})
+
+    def test_an_effort_another_provider_declares_is_not_forwarded(self) -> None:
+        self.assertEqual(self.deps.reasoning_payload("m", "nested", "low"), {})
 
 
 class ReasoningTraceTests(unittest.TestCase):

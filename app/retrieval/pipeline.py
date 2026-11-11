@@ -63,7 +63,7 @@ class RAGPipeline:
     def llm(self) -> OpenAICompatibleLLM:
         if self._llm is None:
             provider_presets = available_llm_providers()
-            provider_id = resolve_llm_provider(self.settings.llm_provider, provider_presets)
+            provider_id = resolve_llm_provider(instance_config().default_provider, provider_presets)
             provider_config = provider_preset(provider_id, provider_presets)
             self._llm = OpenAICompatibleLLM(
                 api_key=provider_api_key(provider_id, provider_presets),

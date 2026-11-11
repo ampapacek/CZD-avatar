@@ -5,9 +5,9 @@ const questionStatus = document.querySelector("#questionStatus");
 const placeholderControls = document.querySelector("#placeholderControls");
 const llmProvider = document.querySelector("#llmProvider");
 const model = document.querySelector("#model");
-const openRouterModelFilter = document.querySelector("#openRouterModelFilter");
-const showAllOpenRouterModels = document.querySelector("#showAllOpenRouterModels");
-const openRouterModelFilterNote = document.querySelector("#openRouterModelFilterNote");
+const curatedModelFilter = document.querySelector("#curatedModelFilter");
+const showAllCuratedModels = document.querySelector("#showAllCuratedModels");
+const curatedModelFilterNote = document.querySelector("#curatedModelFilterNote");
 const customModelField = document.querySelector("#customModelField");
 const customModel = document.querySelector("#customModel");
 const llmBaseUrl = document.querySelector("#llmBaseUrl");
@@ -1170,6 +1170,7 @@ async function loadSettings() {
   const settings = await response.json();
   logLlmModelRefresh("page-load", settings);
   appSettings = settings;
+  Avatar.setModelDisplayNames(settings.llm_providers);
   applyAccount(settings.account);
   const historyReady = activateHistoryMode(accountHistoryMode(settings.account), { initial: true });
   localPlaceholderDefs = loadLocalPlaceholderDefs();
@@ -2239,7 +2240,7 @@ providerApiKeyList.addEventListener("click", (event) => {
   refreshModelOptions(appSettings);
 });
 refreshModelsButton.addEventListener("click", refreshProviderModels);
-showAllOpenRouterModels.addEventListener("change", () => refreshModelOptions(appSettings));
+showAllCuratedModels.addEventListener("change", () => refreshModelOptions(appSettings));
 customModel.addEventListener("input", () => {
   persistLlmSettings();
   updateContextWindowForSelectedModel();
@@ -2826,24 +2827,9 @@ function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
     llm_providers: Array.isArray(data.llm_providers) ? data.llm_providers : appSettings.llm_providers,
     model_presets: Array.isArray(data.model_presets) ? data.model_presets : appSettings.model_presets,
     all_model_presets: Array.isArray(data.all_model_presets) ? data.all_model_presets : appSettings.all_model_presets,
-    model_context_windows:
-      data.model_context_windows && typeof data.model_context_windows === "object"
-        ? data.model_context_windows
-        : appSettings.model_context_windows,
-    provider_context_window_defaults:
-      data.provider_context_window_defaults && typeof data.provider_context_window_defaults === "object"
-        ? data.provider_context_window_defaults
-        : appSettings.provider_context_window_defaults,
-    model_reasoning:
-      data.model_reasoning && typeof data.model_reasoning === "object"
-        ? data.model_reasoning
-        : appSettings.model_reasoning,
-    provider_reasoning_defaults:
-      data.provider_reasoning_defaults && typeof data.provider_reasoning_defaults === "object"
-        ? data.provider_reasoning_defaults
-        : appSettings.provider_reasoning_defaults,
     llm_policy: data.llm_policy && typeof data.llm_policy === "object" ? data.llm_policy : appSettings.llm_policy,
   };
+  Avatar.setModelDisplayNames(appSettings.llm_providers);
   const providers = getLlmProviders(appSettings);
   const selectedProvider = providers.some((provider) => provider.id === normalizeProviderId(preferredProvider))
     ? normalizeProviderId(preferredProvider)
@@ -2940,11 +2926,7 @@ function selectedModelContextWindow(modelName = selectedModelValue(), provider =
     provider?.model_context_windows && typeof provider.model_context_windows === "object"
       ? provider.model_context_windows
       : {};
-  const globalWindows =
-    appSettings.model_context_windows && typeof appSettings.model_context_windows === "object"
-      ? appSettings.model_context_windows
-      : {};
-  const tokens = providerWindows[modelKey] ?? globalWindows[modelKey];
+  const tokens = providerWindows[modelKey];
   const parsed = Number(tokens);
   if (Number.isFinite(parsed) && parsed >= 1024) {
     return parsed;
@@ -2998,22 +2980,18 @@ function updateContextWindowForSelectedModel({ force = false, persist = false } 
   refreshReasoningEffortOptions();
 }
 
-// Reasoning support is server-declared data — `data/models.json` plus whatever
-// the provider's own catalogue publishes — not something the client knows how
-// to guess. A model that declares nothing gets no control at all and no
-// reasoning parameter is sent, which is the old behaviour.
+// Reasoning support is server-declared data, per provider — the instance config
+// plus whatever the provider's own catalogue publishes — not something the
+// client knows how to guess. A model that declares nothing gets no control at
+// all and no reasoning parameter is sent, which is the old behaviour.
 const REASONING_DEFAULT_VALUE = "";
 
 function selectedModelReasoning(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
-  const byModel = appSettings.model_reasoning && typeof appSettings.model_reasoning === "object"
-    ? appSettings.model_reasoning
+  const byModel = provider?.model_reasoning && typeof provider.model_reasoning === "object"
+    ? provider.model_reasoning
     : {};
-  const byProvider =
-    appSettings.provider_reasoning_defaults && typeof appSettings.provider_reasoning_defaults === "object"
-      ? appSettings.provider_reasoning_defaults
-      : {};
   const modelKey = String(modelName || "").trim();
-  const support = byModel[modelKey] || byProvider[String(provider?.label || "").trim()] || null;
+  const support = byModel[modelKey] || provider?.reasoning_default || null;
   return support && Array.isArray(support.efforts) && support.efforts.length ? support : null;
 }
 
@@ -3406,10 +3384,10 @@ function refreshModelOptions(settings = appSettings) {
   const browserApiKeyProvided = Boolean(selectedProviderApiKey(provider?.id));
   const unlocked = customModelAllowed(provider);
   const currentModel = model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || provider?.default_model || "";
-  const view = Avatar.modelSelectorView(provider, { unlocked, showAll: showAllOpenRouterModels.checked, currentModel });
-  openRouterModelFilter.hidden = !view.filterAvailable;
-  openRouterModelFilterNote.hidden = !view.filterAvailable || showAllOpenRouterModels.checked;
-  openRouterModelFilterNote.textContent = "V seznamu zobrazeno: Nejnovější GPT, Gemini, Claude Sonnet/Haiku a DeepSeek"
+  const view = Avatar.modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
+  curatedModelFilter.hidden = !view.filterAvailable;
+  curatedModelFilterNote.hidden = !view.filterAvailable || showAllCuratedModels.checked;
+  curatedModelFilterNote.textContent = "V seznamu zobrazeno: Nejnovější GPT, Gemini, Claude Sonnet/Haiku a DeepSeek"
     + (view.selectedOutsideFilter ? " Aktuálně vybraný model je ponechán mimo filtr." : "");
   populateModels(view.models, currentModel, unlocked);
   const providerBaseUrl = provider?.base_url || "";

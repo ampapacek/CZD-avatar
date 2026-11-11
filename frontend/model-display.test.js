@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { modelDisplayLabels, shortenModelName } from "./model-display.js";
+import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "./model-display.js";
 
 describe("shortenModelName", () => {
   it("removes host, vendor, quantisation and tag noise", () => {
@@ -24,8 +24,19 @@ describe("shortenModelName", () => {
     expect(shortenModelName("unsloth/gpt-oss-120b-Instruct-GGUF")).toBe("gpt-oss-120b-Instruct");
   });
 
-  it("uses an explicit label for the OpenRouter free router", () => {
-    expect(shortenModelName("openrouter/free")).toBe("OpenRouter Free");
+  it("uses the display names the providers declare", () => {
+    setModelDisplayNames([
+      { id: "a", model_display_names: { "openrouter/free": "Free router" } },
+      { id: "b" },
+    ]);
+    try {
+      expect(shortenModelName("openrouter/free")).toBe("Free router");
+      expect(modelDisplayLabels(["openrouter/free", "LLM3.unsloth/gpt-oss-120b-GGUF"]))
+        .toEqual(["Free router", "gpt-oss-120b"]);
+    } finally {
+      setModelDisplayNames([]);
+    }
+    expect(shortenModelName("openrouter/free")).toBe("openrouter/free");
   });
 
   it("is total for empty and unfamiliar discovered names", () => {

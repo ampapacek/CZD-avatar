@@ -46,7 +46,7 @@ function isNewer(candidate, existing) {
   return candidate.snapshot > existing.snapshot;
 }
 
-export function curatedOpenRouterModels(models = []) {
+export function curatedModels(models = []) {
   const newest = new Map();
   for (const id of models) {
     const info = modelGroup(id);
@@ -62,9 +62,9 @@ export function modelSelectorView(provider, { unlocked = false, showAll = false,
   const catalogue = [...new Set(provider?.model_presets || [])];
   const publicModels = (provider?.public_models || []).filter((id) => catalogue.includes(id));
   const allowed = unlocked ? catalogue : publicModels;
-  const filterAvailable = provider?.id === "openrouter" && unlocked;
+  const filterAvailable = Boolean(provider?.curated_model_filter) && unlocked;
   if (!filterAvailable || showAll) return { models: allowed, filterAvailable, selectedOutsideFilter: false };
-  const curated = curatedOpenRouterModels(allowed);
+  const curated = curatedModels(allowed);
   // Keep public router(s) and the current choice, without granting extra access.
   const retained = new Set([...curated, ...publicModels]);
   const selectedOutsideFilter = allowed.includes(currentModel) && !retained.has(currentModel);
