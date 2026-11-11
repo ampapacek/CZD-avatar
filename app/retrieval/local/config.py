@@ -6,12 +6,16 @@ without the ``local`` extra.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from app.retrieval.config import RetrieverConfigError, read_config
+
+# What building a local retriever imports: comes with the ``local`` extra.
+REQUIRES = ("qdrant_client", "sentence_transformers", "rank_bm25", "pypdf", "numpy")
+EXTRA = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,3 +46,17 @@ def parse_config(raw: Mapping[str, Any]) -> LocalConfig:
     if config.chunk_size <= 0 or not 0 <= config.chunk_overlap < config.chunk_size:
         raise RetrieverConfigError("needs chunk_size above 0 and chunk_overlap between 0 and chunk_size.")
     return config
+
+
+def local_retriever_config(retrievers: Sequence[Any], retriever_id: str) -> LocalConfig:
+    """The config of the local retriever ``retriever_id`` among the instance
+    config's ``[[retrievers]]``; ValueError when there is none."""
+
+    entry = next((item for item in retrievers if item.id == retriever_id), None)
+    local_ids = [item.id for item in retrievers if isinstance(item.config, LocalConfig)]
+    known = f" Local retrievers: {', '.join(local_ids)}." if local_ids else " The instance config has no local retriever."
+    if entry is None:
+        raise ValueError(f"No retriever '{retriever_id}' in the instance config.{known}")
+    if not isinstance(entry.config, LocalConfig):
+        raise ValueError(f"Retriever '{retriever_id}' is of type {entry.type}, not a local index.{known}")
+    return entry.config

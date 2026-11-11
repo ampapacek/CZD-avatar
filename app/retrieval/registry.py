@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -33,6 +34,12 @@ class RetrieverType:
     extra: str = ""
 
 
+def missing_modules(modules: Sequence[str]) -> list[str]:
+    """The ones of ``modules`` that are not installed, without importing them."""
+
+    return [name for name in modules if importlib.util.find_spec(name) is None]
+
+
 def _build_local(config: local_config.LocalConfig) -> Retriever:
     from app.retrieval.local.build import build_retriever
 
@@ -51,8 +58,8 @@ RETRIEVER_TYPES: Mapping[str, RetrieverType] = {
         _build_local,
         parse_config=local_config.parse_config,
         label="Local",
-        requires=("qdrant_client", "sentence_transformers", "rank_bm25", "pypdf", "numpy"),
-        extra="local",
+        requires=local_config.REQUIRES,
+        extra=local_config.EXTRA,
     ),
 }
 
