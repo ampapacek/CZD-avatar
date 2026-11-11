@@ -186,7 +186,7 @@ class EndpointTestCase(unittest.TestCase):
                 "test", "test-model", "test-key", "https://llm.test.invalid/v1"
             )),
             patch.object(main, "_enforce_msearch_collection_policy"),
-            patch.object(main, "_enforce_retrieval_backend_policy"),
+            patch.object(main, "enforce_retrieval_backend_policy"),
             patch.object(main.pipeline, "retrieve_candidates", side_effect=self.retrieve),
             patch.object(main.pipeline, "apply_rerank_iter", side_effect=lambda *_: iter([("result", [], 0.0)])),
             patch.object(main.pipeline.llm, "stream_generate", side_effect=self.generate),

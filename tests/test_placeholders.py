@@ -343,7 +343,7 @@ class ResolveChatPlaceholdersTests(unittest.TestCase):
                 }
             }
         )
-        defs, selections = main._resolve_chat_placeholders(request)
+        defs, selections = main.resolve_chat_placeholders(request, main.settings.placeholders_path)
         self.assertEqual(defs["length"].options[0].text, "LOCAL short")
         self.assertEqual(selections["length"], "short")
 
@@ -359,7 +359,7 @@ class ResolveChatPlaceholdersTests(unittest.TestCase):
         # Request omits length: overlay supplies it; custom_instructions falls to floor.
         request = self._request(None)
         request.user_prompt_template = "Otázka: {question} {custom_instructions}"
-        defs, _ = main._resolve_chat_placeholders(request)
+        defs, _ = main.resolve_chat_placeholders(request, main.settings.placeholders_path)
         self.assertEqual(defs["length"].options[0].text, "OVERLAY short")
         self.assertEqual(defs["custom_instructions"].default, "")
 

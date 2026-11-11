@@ -36,6 +36,17 @@ from app.chat.answer_cache import (
     replay_pieces,
 )
 from app.chat import cache_warming
+from app.chat.policy import (
+    enforce_msearch_collection_policy,
+    enforce_retrieval_backend_policy,
+    require_known_wp,
+)
+from app.chat.request import (
+    output_budget_length,
+    resolve_chat_placeholders,
+    resolve_llm_request,
+    retrieval_params,
+)
 from app.auth import (
     AuthMiddleware,
     account_payload,
@@ -87,7 +98,6 @@ from app.models import (
     UnlockResponse,
 )
 from app.rag.answer_cleanup import strip_model_source_list
-from app.retrieval.base import RetrievalParams
 from app.rag.model_metadata import (
     ReasoningSupport,
     load_model_metadata,
@@ -115,8 +125,6 @@ from app.rag.placeholders import (
     delete_placeholder,
     effective_global_placeholders,
     load_placeholders,
-    placeholder_def_from_record,
-    placeholder_defs_from_records,
     placeholder_name,
     save_placeholder,
 )
@@ -124,18 +132,14 @@ from app.rag.llm_providers import (
     configured_provider_ids,
     load_provider_configs,
     provider_default_model,
-    provider_api_key,
     provider_preset,
-    provider_public_models,
     resolve_llm_provider,
 )
-from app.rag.llm import REASONING, check_public_base_url, llm_timeout, validate_api_key
+from app.rag.llm import REASONING, llm_timeout
 from app.rag.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
-    resolve_placeholder_defs,
     substitute_value,
-    template_placeholder_names,
 )
 from app.rag.token_budget import PromptBudgetConfig, PromptBudgetError
 from app.rag.wp_config import (
@@ -146,13 +150,11 @@ from app.rag.wp_config import (
     group_collections_by_prefix,
     is_valid_wp_id,
     load_instance_config,
-    load_wp_configs,
     resolve_wp_id,
     restricted_collection_prefixes,
     restricted_msearch_collection_ids,
     set_instance_config,
     shared_presets_enabled,
-    wp_allowed_providers,
     wp_collection_prefixes,
     wp_public_payload,
 )
@@ -493,136 +495,29 @@ def _live_collections_by_prefix(force_refresh: bool = False) -> dict[str, list[d
     return group_collections_by_prefix(pipeline.retrievers.list_collections(force_refresh), wp_collection_prefixes())
 
 
-def _provider_is(provider_id: str, llm_provider: str | None, llm_base_url: str | None) -> bool:
-    """Whether the request goes to the configured provider ``provider_id``: its
-    id and also its configured base URL, so a custom URL never passes as it."""
-
-    provider = next((item for item in provider_presets if item.get("id") == provider_id), None)
-    if provider is None or (llm_provider or "").strip().lower() != provider_id:
-        return False
-    configured = str(provider.get("base_url") or "").strip().rstrip("/")
-    return bool(configured) and (llm_base_url or "").strip().rstrip("/") == configured
-
-
 def _enforce_msearch_collection_policy(
     wp_id: str | None,
     msearch_collection: str | None,
     llm_provider: str | None,
     llm_base_url: str | None,
 ) -> None:
-    # Restricted per WP, but also by collection id so a forged ``wp_id`` cannot
-    # smuggle a restricted collection in through an unrestricted WP.
-    restrictions = [
-        allowed
-        for allowed in (
-            wp_allowed_providers(wp_id),
-            _restricted_msearch_collection_ids().get((msearch_collection or "").strip()),
-        )
-        if allowed is not None
-    ]
-    if all(
-        any(_provider_is(provider_id, llm_provider, llm_base_url) for provider_id in allowed)
-        for allowed in restrictions
-    ):
-        return
-    names = {str(item.get("id")): str(item.get("label") or item.get("id")) for item in provider_presets}
-    allowed_names = sorted({names.get(provider_id, provider_id) for allowed in restrictions for provider_id in allowed})
-    raise HTTPException(
-        status_code=400,
-        detail=f"This mSearch collection is available only with the provider(s): {', '.join(allowed_names)}.",
+    enforce_msearch_collection_policy(
+        wp_id,
+        msearch_collection,
+        llm_provider,
+        llm_base_url,
+        providers=provider_presets,
+        restricted_collections=_restricted_msearch_collection_ids(),
     )
 
 
-def _require_known_wp(wp_id: str | None) -> None:
-    candidate = (wp_id or "").strip()
-    if candidate and not is_valid_wp_id(candidate):
-        raise HTTPException(status_code=400, detail=f"Unknown WP '{candidate}'.")
-
-
-def _enforce_retrieval_backend_policy(wp_id: str | None, retrieval_backend: str | None) -> None:
-    if retrieval_backend != "local":
-        return
-    resolved_wp_id = resolve_wp_id(wp_id)
-    wp = get_wp_config(resolved_wp_id)
-    if not wp or not wp.local_retrieval_enabled:
-        enabled = [item.id for item in load_wp_configs() if item.local_retrieval_enabled]
-        available = f"available only for {', '.join(enabled)}" if enabled else "not enabled for any WP"
-        raise HTTPException(
-            status_code=400,
-            detail=f"Local retrieval is {available}. Use mSearch for {resolved_wp_id}.",
-        )
-
-
-def _retrieval_params(request: ChatRequest | RetrieveRequest) -> RetrievalParams:
-    return RetrievalParams(
-        retriever=request.retrieval_backend,
-        collection=request.msearch_collection,
-        top_k=request.top_k,
-        options={
-            "mode": request.msearch_mode,
-            "min_confidence": request.msearch_min_confidence,
-            "rescore": request.msearch_rescore,
-            "min_score": request.min_score,
-            "min_relative_score": request.min_relative_score,
-            "dense_weight": request.dense_weight,
-            "bm25_weight": request.bm25_weight,
-        },
-        rerank_enabled=request.rerank_enabled,
-        rerank_weight=request.rerank_weight,
-        rerank_candidates=request.rerank_candidates,
-    )
+def _resolve_llm_request(request: ChatRequest) -> tuple[str, str, str | None, str | None]:
+    _ensure_provider_state()
+    return resolve_llm_request(request, providers=provider_presets, admin_authorized=_admin_authorized)
 
 
 def _retrieval_enabled(request: ChatRequest) -> bool:
     return pipeline.retrieval_enabled(use_sources=request.use_sources, top_k=request.top_k)
-
-
-def _resolve_llm_request(request: ChatRequest) -> tuple[str, str, str | None, str | None]:
-    _require_known_wp(request.wp_id)
-    _ensure_provider_state()
-    resolved_provider = resolve_llm_provider(request.llm_provider, provider_presets, request.llm_base_url)
-    provider_config = provider_preset(resolved_provider, provider_presets, request.llm_base_url)
-    resolved_model = request.model or provider_config["default_model"] or (
-        provider_config["model_presets"][0] if provider_config["model_presets"] else ""
-    )
-    browser_api_key = request.llm_api_key.strip() if request.llm_api_key else None
-    requested_base_url = request.llm_base_url.strip().rstrip("/") if request.llm_base_url else ""
-    provider_base_url = str(provider_config.get("base_url") or "").strip().rstrip("/")
-    use_server_api_key = not requested_base_url or requested_base_url == provider_base_url
-    # The configured providers are trusted (one may well run on localhost); any
-    # other URL comes from the request and must not reach the internal network.
-    if not use_server_api_key:
-        try:
-            check_public_base_url(requested_base_url)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    server_api_key = provider_api_key(resolved_provider, provider_presets, request.llm_base_url) if use_server_api_key else ""
-    resolved_api_key = browser_api_key or server_api_key or None
-    public_models = provider_public_models(resolved_provider, provider_presets, request.llm_base_url)
-    # Only the browser's own key unlocks a model; the server key pays for public
-    # models only. The admin password is checked only when it is needed, so a
-    # stale one saved in a browser neither counts as a guess nor, while the
-    # shared password is blocked, breaks chats with public models.
-    if (
-        not browser_api_key
-        and resolved_model not in public_models
-        and not _admin_authorized(request.admin_password)
-    ):
-        allowed_models = ", ".join(sorted(public_models)) if public_models else provider_config["default_model"]
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Model '{resolved_model}' requires your own API key. "
-                f"Use Settings in the browser to enter one, unlock all models with the shared password, or choose one of the public models: {allowed_models}."
-            ),
-        )
-    resolved_base_url = request.llm_base_url or provider_config["base_url"]
-    if browser_api_key:
-        try:
-            validate_api_key(browser_api_key, resolved_base_url)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return resolved_provider, resolved_model, resolved_api_key, resolved_base_url
 
 
 _VERSIONED_ASSET_RE = re.compile(r"(static/([\w./-]+))\?v=[^\"']*")
@@ -1092,7 +987,7 @@ def post_prompt_preset(request: PromptPresetSaveRequest) -> PromptPreset:
     name = request.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Prompt preset name is required.")
-    _require_known_wp(request.wp_id)
+    require_known_wp(request.wp_id)
     existing = _find_prompt_preset(request.id) if request.id else None
     if existing is not None and not _can_modify_prompt_preset(existing, request.owner_id, request.admin_password):
         raise HTTPException(status_code=403, detail=PROMPT_PRESET_FORBIDDEN_DETAIL)
@@ -1494,44 +1389,6 @@ def remove_placeholder(
     return Response(status_code=204)
 
 
-def _resolve_chat_placeholders(request: ChatRequest) -> tuple[dict, dict[str, str]]:
-    """Resolve placeholder defs and selections for a chat request.
-
-    As of 14d, ``placeholder_defs`` carries the FULLY RESOLVED effective def for
-    each placeholder the prompt uses, already collapsed by the frontend in the
-    order inline -> browser-local global -> shared overlay. The server is stateless
-    about ``localStorage``, so it treats ``placeholder_defs`` as the highest
-    precedence source: this lets browser-local globals (which the server cannot
-    see) take effect. The shared overlay (``placeholders.json``) and the
-    ``DEFAULT_PLACEHOLDERS`` code floor below it are a harmless fallback for any
-    name the request omits. Selections come from the dedicated request fields.
-    """
-
-    system_template = (request.system_prompt or "").strip() or default_system_prompt_template()
-    user_template = (request.user_prompt_template or "").strip() or default_user_prompt_template()
-    names = template_placeholder_names(system_template) | template_placeholder_names(user_template)
-    inline_defs = {
-        name: placeholder_def_from_record(definition)
-        for name, definition in (request.placeholder_defs or {}).items()
-        if isinstance(definition, dict)
-    }
-    shared_global = placeholder_defs_from_records(load_placeholders(settings.placeholders_path))
-    defs = resolve_placeholder_defs(
-        names,
-        inline_defs=inline_defs,
-        shared_global_defs=shared_global,
-        code_default_defs=DEFAULT_PLACEHOLDERS,
-    )
-    # The frontend sends a generic ``{placeholderName: value}`` map; the server is
-    # agnostic about which names exist (select option name or typed text string).
-    selections = {
-        str(name): str(value)
-        for name, value in (request.selections or {}).items()
-        if value is not None
-    }
-    return defs, selections
-
-
 @app.post("/retrieve", response_model=RetrieveResponse)
 def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveResponse:
     started = time.perf_counter()
@@ -1543,7 +1400,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         # gated (e.g. WP2) content from reaching a provider outside AI Ufal, so
         # the selected provider is irrelevant for retrieval and must not cause a
         # spurious accept/reject based on the server's default provider.
-        _enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+        enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
         retrieval_query = (
             request.retrieval_query.strip()
             if request.retrieval_query is not None
@@ -1554,7 +1411,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         retrieval_timings: dict[str, float | None] = {}
         chunks, baseline_chunks = pipeline.retrieve_with_baseline(
             retrieval_query,
-            _retrieval_params(request),
+            retrieval_params(request),
             timings=retrieval_timings,
         )
         retrieval_ms = ms(retrieval_timings.get("retrieval_seconds") or 0.0)
@@ -1590,7 +1447,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
         try:
             # No mSearch provider gate here for the same reason as /retrieve:
             # retrieve-only never sends chunks to an LLM provider.
-            _enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
             retrieval_query = (
                 request.retrieval_query.strip()
                 if request.retrieval_query is not None
@@ -1599,7 +1456,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             if not retrieval_query:
                 raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
             retrieval_started = time.perf_counter()
-            candidates = pipeline.retrieve_candidates(retrieval_query, _retrieval_params(request))
+            candidates = pipeline.retrieve_candidates(retrieval_query, retrieval_params(request))
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
             baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
             if candidates.rerank_active and candidates.baseline:
@@ -1669,24 +1526,10 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
     )
 
 
-def _output_budget_length(placeholder_defs: dict, selections: dict[str, str]) -> str:
-    """Pick the short/medium/long key used only for output-token budget sizing.
-
-    Output budget is the one place ``length`` stays slightly special: it keys on
-    short/medium/long regardless of what text the ``length`` placeholder renders.
-    Derive it from the ``length`` selection, falling back to the resolved
-    ``length`` def's default (then ``medium``).
-    """
-
-    length_def = placeholder_defs.get("length")
-    default = length_def.default if length_def is not None else "medium"
-    return selections.get("length") or default or "medium"
-
-
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
-    placeholder_defs, selections = _resolve_chat_placeholders(request)
-    length = _output_budget_length(placeholder_defs, selections)
+    placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
+    length = output_budget_length(placeholder_defs, selections)
     started = time.perf_counter()
     context = request_context(http_request, settings.analytics_instance_id)
     resolved_provider = request.llm_provider
@@ -1717,7 +1560,7 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 resolved_provider,
                 resolved_base_url,
             )
-            _enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
         with bind_context(context, provider=resolved_provider, key_source=key_source, purpose="answer"):
             response = pipeline.chat(
                 question=request.question,
@@ -1728,7 +1571,7 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             user_prompt_template=request.user_prompt_template,
             conversation_history=request.conversation_history,
             conversation_summary=request.conversation_summary,
-            retrieval=_retrieval_params(request),
+            retrieval=retrieval_params(request),
             model=resolved_model,
             llm_api_key=resolved_api_key,
             llm_base_url=resolved_base_url,
@@ -1939,8 +1782,8 @@ def _chat_cache_key(request: ChatRequest) -> str | None:
         provider, model, _, base_url = _resolve_llm_request(request)
     except HTTPException:
         return None
-    placeholder_defs, selections = _resolve_chat_placeholders(request)
-    length = _output_budget_length(placeholder_defs, selections)
+    placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
+    length = output_budget_length(placeholder_defs, selections)
     return answer_cache_key(
         _chat_cache_key_input(request, placeholder_defs, selections, length, provider, model, base_url)
     )
@@ -2010,8 +1853,8 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
     """The SSE events of /chat/stream and its quota headers; warming the
     cache consumes them in-process. A request over the daily limit raises."""
 
-    placeholder_defs, selections = _resolve_chat_placeholders(request)
-    length = _output_budget_length(placeholder_defs, selections)
+    placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
+    length = output_budget_length(placeholder_defs, selections)
     context = request_context(http_request, settings.analytics_instance_id)
     initial_fields = _turn_fields(
         request,
@@ -2068,7 +1911,7 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                 resolved_provider,
                 resolved_base_url,
             )
-            _enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
             sources = {name: cached.get(name) for name in _CACHED_SOURCES_FIELDS}
             yield _sse_event(
                 "sources",
@@ -2150,7 +1993,7 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                     resolved_provider,
                     resolved_base_url,
                 )
-                _enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+                enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
             budget_config = PromptBudgetConfig.from_settings(
                 settings,
                 context_window_tokens=request.context_window_tokens,
@@ -2223,7 +2066,7 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
                 else request.question
             )
             retrieval_started = time.perf_counter()
-            retrieval = _retrieval_params(request)
+            retrieval = retrieval_params(request)
             candidates = pipeline.retrieve_candidates(
                 retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
             )

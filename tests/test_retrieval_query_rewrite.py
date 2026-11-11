@@ -291,7 +291,7 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch("app.main._enforce_msearch_collection_policy"),
-            patch("app.main._enforce_retrieval_backend_policy"),
+            patch("app.main.enforce_retrieval_backend_policy"),
             patch.object(main.pipeline, "should_rewrite_query_for_retrieval", return_value=True),
             patch.object(main.pipeline, "rewrite_query_for_retrieval", return_value="rewritten query"),
             patch.object(

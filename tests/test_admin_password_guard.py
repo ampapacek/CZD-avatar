@@ -112,7 +112,7 @@ class LockedModelTests(unittest.TestCase):
 
     def test_password_or_own_key_unlocks(self) -> None:
         self.assertEqual(self.resolve(model="expensive-model", admin_password="s3cret")[1], "expensive-model")
-        with patch.object(main, "validate_api_key"):
+        with patch("app.chat.request.validate_api_key"):
             resolved = self.resolve(model="expensive-model", llm_api_key="own-key")
         self.assertEqual(resolved[2], "own-key")
 

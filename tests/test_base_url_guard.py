@@ -57,7 +57,7 @@ class CheckPublicBaseUrlTests(unittest.TestCase):
 
 class ResolveRequestTests(unittest.TestCase):
     def test_custom_internal_url_is_refused_before_any_request(self) -> None:
-        with patch.object(main, "validate_api_key") as validate, self.assertRaises(main.HTTPException) as caught:
+        with patch("app.chat.request.validate_api_key") as validate, self.assertRaises(main.HTTPException) as caught:
             main._resolve_llm_request(
                 main.ChatRequest(question="x", llm_base_url="https://127.0.0.1:6333", llm_api_key="k")
             )
