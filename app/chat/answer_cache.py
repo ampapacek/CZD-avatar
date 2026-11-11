@@ -30,6 +30,17 @@ from app.models import ChatRequest
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template, substitute_value
 from app.chat.token_budget import PromptBudgetConfig
 from app.instance import resolve_wp_id
+from app.retrieval.legacy import (
+    KEY_PARTS_BY_TYPE,
+    Resolution,
+    RetrievalRefused,
+    request_key_values,
+    resolve_for_key,
+    server_key_values,
+)
+from app.retrieval.legacy import resolve as resolve_retrieval
+from app.retrieval.registry import Retrievers
+from app.retrieval.reranker import RerankerConfig, rerank_choice
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +129,12 @@ def replay_pieces(answer: str) -> tuple[list[str], float]:
 
 # The parts of the pipeline, each with its request fields and the settings a
 # field falls back to when unset or that shape the step without a field. The
-# settings are part of the cache key, so changing one in .env does not serve
-# answers made under the old value. A part's fields and settings are in the
-# key only when it runs for the request: the reranker model does not matter
-# for an answer made without reranking, nor mSearch for one without sources.
+# settings are part of the cache key, so changing one in .env or the instance
+# config does not serve answers made under the old value. A part's fields and
+# settings are in the key only when it runs for the request: the reranker
+# model does not matter for an answer made without reranking, nor a
+# retriever's settings for one without sources. The retriever types' own parts
+# are in app/retrieval/legacy.py.
 KEY_PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "budget": ((), (
         "context_window_tokens",
@@ -135,18 +148,7 @@ KEY_PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("retrieval_backend", "top_k", "min_score", "min_relative_score"),
         ("retrieval_backend", "top_k", "min_score", "min_relative_score"),
     ),
-    "msearch": (
-        ("msearch_collection", "msearch_mode", "msearch_min_confidence", "msearch_rescore"),
-        (
-            "msearch_base_url",
-            "msearch_collection",
-            "msearch_max_results",
-            "msearch_mode",
-            "msearch_min_confidence",
-            "msearch_rescore",
-        ),
-    ),
-    "local": (("dense_weight", "bm25_weight"), ("qdrant_collection", "embedding_model")),
+    **KEY_PARTS_BY_TYPE,
     "rerank": (
         ("rerank_enabled", "rerank_weight", "rerank_candidates"),
         ("reranker_enabled", "reranker_model", "reranker_weight", "reranker_candidates", "reranker_max_length"),
@@ -182,6 +184,8 @@ def chat_key_input(
     *,
     settings: Settings,
     retrieval_enabled: bool,
+    retrievers: Retrievers,
+    reranker: RerankerConfig | None,
 ) -> dict[str, Any]:
     """The key input with every value as the pipeline will use it.
 
@@ -201,10 +205,9 @@ def chat_key_input(
         conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
     )
 
-    def resolved(value: object, default: object) -> object:
-        return default if value is None else value
-
-    parts = key_parts(request, settings, retrieval_enabled)
+    resolution = resolve_for_key(request.wp_id, request.retrieval_backend, request.msearch_collection, retrievers)
+    retrieval = request_key_values(request, resolution, reranker)
+    parts = key_parts(request, retrieval_enabled, resolution, reranker)
     resolved_input = key_input(
         request,
         llm_provider=provider,
@@ -222,17 +225,7 @@ def chat_key_input(
         },
         output_length=length,
         reasoning_effort=(request.reasoning_effort or "").strip() or None,
-        top_k=resolved(request.top_k, settings.top_k),
-        retrieval_backend=request.retrieval_backend or settings.retrieval_backend,
-        msearch_collection=request.msearch_collection or settings.msearch_collection,
-        msearch_mode=request.msearch_mode or settings.msearch_mode,
-        msearch_min_confidence=resolved(request.msearch_min_confidence, settings.msearch_min_confidence),
-        msearch_rescore=resolved(request.msearch_rescore, settings.msearch_rescore),
-        min_score=resolved(request.min_score, settings.min_score),
-        min_relative_score=resolved(request.min_relative_score, settings.min_relative_score),
-        rerank_enabled=resolved(request.rerank_enabled, settings.reranker_enabled),
-        rerank_weight=resolved(request.rerank_weight, settings.reranker_weight),
-        rerank_candidates=resolved(request.rerank_candidates, settings.reranker_candidates),
+        **retrieval,
         context_window_tokens=budget.context_window_tokens,
         output_token_budget_short=budget.output_token_budget_short,
         output_token_budget_medium=budget.output_token_budget_medium,
@@ -242,7 +235,7 @@ def chat_key_input(
         conversation_summary_trigger_tokens=budget.conversation_summary_trigger_tokens,
         # "Bez zdrojů" and top_k=0 are the same request.
         use_sources="retrieval" in parts,
-        server=server_settings(parts, settings),
+        server=server_settings(parts, settings, server_key_values(resolution, reranker)),
     )
     for part, (fields, _) in KEY_PARTS.items():
         if part not in parts:
@@ -251,27 +244,51 @@ def chat_key_input(
     return resolved_input
 
 
-def key_parts(request: ChatRequest, settings: Settings, retrieval_enabled: bool) -> set[str]:
+def key_parts(
+    request: ChatRequest, retrieval_enabled: bool, resolution: Resolution, reranker: RerankerConfig | None
+) -> set[str]:
     """The parts of the pipeline that run for this request (see KEY_PARTS)."""
 
     parts = {"budget"}
     if not retrieval_enabled:
         return parts
-    parts |= {"retrieval", request.retrieval_backend or settings.retrieval_backend}
-    rerank_weight = settings.reranker_weight if request.rerank_weight is None else request.rerank_weight
-    rerank_enabled = settings.reranker_enabled if request.rerank_enabled is None else request.rerank_enabled
-    if rerank_enabled and rerank_weight > 0:
+    parts |= {"retrieval", request.retrieval_backend or resolution.type}
+    if rerank_choice(reranker, request.rerank_enabled, request.rerank_weight, request.rerank_candidates).active:
         parts.add("rerank")
     return parts
 
 
-def server_settings(parts: set[str], settings: Settings) -> dict[str, object]:
+def server_settings(parts: set[str], settings: Settings, retrieval: dict[str, object]) -> dict[str, object]:
+    """The settings of the parts that ran: the budget from ``settings``, the
+    rest from ``retrieval`` (see ``server_key_values``)."""
+
     return {
-        name: getattr(settings, name)
+        name: retrieval[name] if name in retrieval else getattr(settings, name)
         for part, (_, names) in KEY_PARTS.items()
         if part in parts
         for name in names
     }
+
+
+def current_server_settings(
+    names: list[str],
+    settings: Settings,
+    *,
+    wp_id: str | None,
+    retrieval_backend: str | None,
+    collection: str | None,
+    retrievers: Retrievers,
+    reranker: RerankerConfig | None,
+) -> dict[str, object] | None:
+    """The values ``names`` have now for a request with these retrieval fields,
+    or None when such a request would now be refused."""
+
+    try:
+        resolution = resolve_retrieval(wp_id, retrieval_backend, collection, retrievers)
+    except RetrievalRefused:
+        return None
+    retrieval = server_key_values(resolution, reranker)
+    return {name: retrieval[name] if name in retrieval else getattr(settings, name, None) for name in names}
 
 
 def cached_answer(cache: AnswerCache, key: str) -> dict[str, object] | None:
@@ -437,6 +454,7 @@ class AnswerCache:
                        json_extract(key_input, '$.cache_version') AS cache_version,
                        json_extract(key_input, '$.use_sources') AS use_sources,
                        json_extract(key_input, '$.msearch_collection') AS msearch_collection,
+                       json_extract(key_input, '$.retrieval_backend') AS retrieval_backend,
                        json_extract(key_input, '$.server') AS server
                 FROM answers ORDER BY created_at DESC
                 """
@@ -459,6 +477,7 @@ class AnswerCache:
                 "size": row["size"],
                 "cache_version": row["cache_version"],
                 "server": json.loads(row["server"]) if row["server"] else None,
+                "retrieval_backend": row["retrieval_backend"],
             }
             for row in rows
             if not self._expired(row, now)

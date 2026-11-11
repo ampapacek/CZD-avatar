@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 
 from app import instance as app_instance
 from app import main
+from app.chat.answer_cache import chat_key_input
+from app.models import ChatRequest
 from app.retrieval.base import Snippet
 from app.retrieval.legacy import Resolution, RetrievalRefused, resolve
 from tests.fake_retriever import FakeRetriever, fake_retrievers
@@ -124,6 +126,33 @@ class EndpointResolutionTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("Local retrieval is available only for A", response.json()["detail"])
+
+
+class RefusedRequestKeyTests(unittest.TestCase):
+    """The answer-cache key is made before the policy refuses a request, so a
+    refused one must still get a key, not an error."""
+
+    def key_input(self, **body: object) -> dict:
+        request = ChatRequest(question="q", **body)
+        return chat_key_input(
+            request, {}, {}, "medium", "test", "test-model", None,
+            settings=main.settings, retrieval_enabled=True,
+            retrievers=main.pipeline.retrievers, reranker=None,
+        )
+
+    def test_a_type_another_wp_offers(self) -> None:
+        app_instance.set_instance_config(app_instance.parse_instance_config(CONFIG))
+
+        self.assertEqual(self.key_input(wp_id="B", retrieval_backend="local")["retrieval_backend"], "local")
+
+    def test_a_type_no_retriever_has(self) -> None:
+        msearch_only = {**CONFIG, "retrievers": CONFIG["retrievers"][:2], "wps": [CONFIG["wps"][1]]}
+        app_instance.set_instance_config(app_instance.parse_instance_config(msearch_only))
+
+        self.assertEqual(self.key_input(retrieval_backend="local")["retrieval_backend"], "local")
+        response = TestClient(main.app).post("/retrieve", json={"question": "q", "retrieval_backend": "local"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Local retrieval is not enabled for any WP", response.json()["detail"])
 
 
 if __name__ == "__main__":

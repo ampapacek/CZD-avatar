@@ -19,6 +19,8 @@ from app.chat.answer_cache import (
 )
 from app.models import ChatRequest
 from app.rag.llm import ANSWER, REASONING
+from app import instance as app_instance
+from tests.config_helpers import configure, retriever_config, use_reranker
 from tests.fake_llm import FakeLLM, fake_llm
 
 # Every ChatRequest field that is part of the cache key. A new field must be
@@ -238,12 +240,12 @@ class EndpointTests(EndpointTestCase):
 
     def test_omitted_defaults_share_the_entry(self) -> None:
         self.ask()
-        settings = main.settings
+        msearch = retriever_config("msearch")
         self.ask(
-            top_k=settings.top_k,
-            msearch_mode=settings.msearch_mode,
-            min_relative_score=settings.min_relative_score,
-            context_window_tokens=settings.context_window_tokens,
+            top_k=app_instance.retrieval_top_k(),
+            msearch_mode=msearch.mode,
+            min_relative_score=msearch.min_relative_score,
+            context_window_tokens=main.settings.context_window_tokens,
             selections={"length": "medium"},
             reasoning_effort="",
         )
@@ -256,23 +258,30 @@ class EndpointTests(EndpointTestCase):
         self.assertEqual(len(self.llm.calls), 3)
 
     def test_only_the_parts_that_run_are_in_the_key(self) -> None:
-        with patch.object(main.settings, "retrieval_backend", "msearch"), patch.object(main.settings, "reranker_enabled", False):
-            self.ask()
-            # Neither the reranker nor the local backend runs.
-            with patch.object(main.settings, "reranker_model", "other-reranker"), \
-                    patch.object(main.settings, "qdrant_collection", "other-collection"):
-                self.ask(rerank_weight=0.5, rerank_candidates=80, dense_weight=0.1)
-            self.assertEqual(len(self.llm.calls), 1)
-            with patch.object(main.settings, "msearch_max_results", 3):
-                self.ask()
-            self.ask(rerank_enabled=True, rerank_weight=0.5)
-            self.assertEqual(len(self.llm.calls), 3)
+        use_reranker(self, weight=0.0)
+        self.ask()
+        # Neither the reranker nor the local retriever runs.
+        use_reranker(self, model="other-reranker", weight=0.0)
+        configure(local={"qdrant_collection": "other-collection"})
+        self.ask(rerank_enabled=False, rerank_weight=0.5, rerank_candidates=80, dense_weight=0.1)
+        self.assertEqual(len(self.llm.calls), 1)
+        # The mSearch retriever runs.
+        configure(msearch={"base_url": "https://elsewhere.test.invalid"})
+        self.ask()
+        self.ask(rerank_enabled=True, rerank_weight=0.5)
+        self.assertEqual(len(self.llm.calls), 3)
+
+    def test_a_request_for_reranking_without_a_reranker_shares_the_entry(self) -> None:
+        self.ask()
+        # Nothing reranks on a server without [reranker].
+        self.ask(rerank_enabled=True, rerank_weight=0.5)
+        self.assertEqual(len(self.llm.calls), 1)
 
     def test_without_sources_the_retrieval_settings_do_not_matter(self) -> None:
         self.ask(use_sources=False)
         self.ask(top_k=0, msearch_mode="keyword", rerank_enabled=True, rerank_weight=0.5)
-        with patch.object(main.settings, "msearch_collection", "other-collection"):
-            self.ask(use_sources=False)
+        configure(msearch={"base_url": "https://elsewhere.test.invalid"})
+        self.ask(use_sources=False)
         self.assertEqual(len(self.llm.calls), 1)
 
     def test_follow_up_turns_are_not_cached(self) -> None:

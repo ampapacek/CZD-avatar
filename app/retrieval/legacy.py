@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.instance import default_collection, get_wp_config, instance_config, load_wp_configs, resolve_wp_id
+from app.retrieval.msearch import MODES as MSEARCH_MODES
 from app.retrieval.registry import RETRIEVER_TYPES, Retrievers
+from app.retrieval.reranker import RerankerConfig
 
 
 # The provider policy's refusal, worded as the browser has always shown it.
@@ -160,3 +162,149 @@ def wp_collections_payload(collections: list[dict[str, Any]]) -> list[dict[str, 
         for item in collections
         if item.get("remote_id")
     ]
+
+
+# --- the answer-cache key ------------------------------------------------------
+#
+# The key holds the request fields and the server settings each part of the
+# turn uses, under the names of the old ``Settings`` fields, so that a server
+# whose instance config says what its .env said keeps its cached answers. The
+# type parts are here; the others are in app/chat/answer_cache.py.
+
+KEY_PARTS_BY_TYPE: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "msearch": (
+        ("msearch_collection", "msearch_mode", "msearch_min_confidence", "msearch_rescore"),
+        (
+            "msearch_base_url",
+            "msearch_collection",
+            "msearch_max_results",
+            "msearch_mode",
+            "msearch_min_confidence",
+            "msearch_rescore",
+        ),
+    ),
+    "local": (("dense_weight", "bm25_weight"), ("qdrant_collection", "embedding_model")),
+}
+
+
+def resolve_for_key(
+    wp_id: str | None, retrieval_backend: str | None, collection: str | None, retrievers: Retrievers
+) -> Resolution:
+    """``resolve``, but a request its WP refuses gets the first retriever of the
+    type it names: the key is made before the policy refuses the request."""
+
+    try:
+        return resolve(wp_id, retrieval_backend, collection, retrievers)
+    except RetrievalRefused:
+        backend = (retrieval_backend or "").strip()
+        entry = next((item for item in instance_config().retrievers if item.type == backend), None)
+        return Resolution(entry.id if entry else backend, backend, (collection or "").strip() or None)
+
+
+def _config_of_type(resolution: Resolution, type_name: str) -> Any:
+    """The resolved retriever's config when it has the type, else the first
+    configured retriever's of that type (its values are left out of the key
+    unless that type ran), else None."""
+
+    instance = instance_config()
+    entry = instance.retriever(resolution.retriever)
+    if entry is None or entry.type != type_name:
+        entry = next((item for item in instance.retrievers if item.type == type_name), None)
+    return entry.config if entry is not None else None
+
+
+def server_key_values(resolution: Resolution, reranker: RerankerConfig | None) -> dict[str, object]:
+    """Every retrieval and reranking setting the key can hold, by its old name."""
+
+    instance = instance_config()
+    entry = instance.retriever(resolution.retriever)
+    resolved = entry.config if entry is not None else None
+    msearch = _config_of_type(resolution, "msearch")
+    local = _config_of_type(resolution, "local")
+    top_k = instance.retrieval.top_k
+    return {
+        "retrieval_backend": default_type(None),
+        "top_k": top_k,
+        "min_score": getattr(resolved, "min_score", None),
+        "min_relative_score": getattr(resolved, "min_relative_score", None),
+        "msearch_base_url": getattr(msearch, "base_url", None),
+        # The old global fallback collection: the default WP's default.
+        "msearch_collection": default_collection(None).remote_id,
+        "msearch_max_results": top_k,
+        "msearch_mode": getattr(msearch, "mode", None),
+        "msearch_min_confidence": getattr(msearch, "min_confidence", None),
+        "msearch_rescore": getattr(msearch, "rescore", None),
+        "qdrant_collection": getattr(local, "qdrant_collection", None),
+        "embedding_model": getattr(local, "embedding_model", None),
+        # Whether a request that leaves reranking out gets it.
+        "reranker_enabled": reranker is not None and reranker.weight > 0,
+        "reranker_model": getattr(reranker, "model", None),
+        "reranker_weight": getattr(reranker, "weight", None),
+        "reranker_candidates": getattr(reranker, "candidates", None),
+        "reranker_max_length": getattr(reranker, "max_length", None),
+    }
+
+
+def request_key_values(request: Any, resolution: Resolution, reranker: RerankerConfig | None) -> dict[str, object]:
+    """The request's retrieval fields with every omitted one resolved to its default."""
+
+    def resolved(value: object, default: object) -> object:
+        return default if value is None else value
+
+    entry = instance_config().retriever(resolution.retriever)
+    config = entry.config if entry is not None else None
+    msearch = _config_of_type(resolution, "msearch")
+    return {
+        "top_k": resolved(request.top_k, instance_config().retrieval.top_k),
+        "retrieval_backend": request.retrieval_backend or resolution.type,
+        "msearch_collection": policy_collection(request.wp_id, request.msearch_collection),
+        "msearch_mode": request.msearch_mode or getattr(msearch, "mode", None),
+        "msearch_min_confidence": resolved(request.msearch_min_confidence, getattr(msearch, "min_confidence", None)),
+        "msearch_rescore": resolved(request.msearch_rescore, getattr(msearch, "rescore", None)),
+        "min_score": resolved(request.min_score, getattr(config, "min_score", None)),
+        "min_relative_score": resolved(request.min_relative_score, getattr(config, "min_relative_score", None)),
+        "rerank_enabled": resolved(request.rerank_enabled, reranker is not None),
+        "rerank_weight": resolved(request.rerank_weight, reranker.weight if reranker is not None else 0.0),
+        "rerank_candidates": resolved(request.rerank_candidates, getattr(reranker, "candidates", None)),
+    }
+
+
+# --- /settings -------------------------------------------------------------------
+
+
+def settings_retrieval_payload(type_names: list[str], rerank_defaults: dict[str, object]) -> dict[str, object]:
+    """The retrieval keys of ``/settings`` as the browser reads them today.
+
+    The defaults are those of the default WP's default retriever, and of the
+    first mSearch retriever for the mSearch ones.
+    """
+
+    instance = instance_config()
+    default = default_collection(None)
+    resolution = Resolution(default.retriever, collection_type(default), default.remote_id or None)
+    values = server_key_values(resolution, None)
+    return {
+        "top_k": instance.retrieval.top_k,
+        "retrieval_backend": values["retrieval_backend"],
+        "retrieval_backends": type_names,
+        "retrieval_defaults": {
+            "dense_weight": 0.7,
+            "bm25_weight": 0.3,
+            "min_score": values["min_score"],
+            "min_relative_score": values["min_relative_score"],
+            "msearch_min_confidence": values["msearch_min_confidence"],
+            "top_k_min": 0,
+            "top_k_max": 50,
+            **rerank_defaults,
+            # Server-side mSearch cross-encoder rescoring is always available (no
+            # local model needed); only meaningful for mSearch.
+            "msearch_rescore": bool(values["msearch_rescore"]),
+        },
+        "msearch_defaults": {
+            "collection": values["msearch_collection"],
+            "mode": values["msearch_mode"],
+            "modes": list(MSEARCH_MODES),
+            "max_results": values["msearch_max_results"],
+            "min_confidence": values["msearch_min_confidence"],
+        },
+    }

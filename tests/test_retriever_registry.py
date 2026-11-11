@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.config import get_settings
+from app.instance import retrieval_top_k
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
@@ -182,7 +183,7 @@ class RequestToRetrieverTests(unittest.TestCase):
         call, _ = self.retrieve({})
 
         # The WP's default collection (the default WP here).
-        self.assertEqual((call["collection"], call["limit"]), ("00000000-0000-4000-8000-000000000001", get_settings().top_k))
+        self.assertEqual((call["collection"], call["limit"]), ("00000000-0000-4000-8000-000000000001", retrieval_top_k()))
         self.assertEqual(
             call["options"],
             {

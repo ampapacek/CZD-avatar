@@ -9,6 +9,8 @@ from app import auth, main
 from app.accounts import AccountStore, LoginThrottle
 from app.admin_password_guard import AdminPasswordGuard
 from app.chat.answer_cache import AnswerCache
+from app import instance as app_instance
+from tests.config_helpers import configure, use_reranker
 from tests.test_answer_cache import EndpointTestCase
 
 ADMIN = {"X-Admin-Password": "secret"}
@@ -163,21 +165,25 @@ class AdminEndpointTests(AdminTestCase):
 
     def test_entries_for_another_configuration_are_stale(self) -> None:
         old = self.done(self.ask())["cache_key"]
-        with patch.object(main.settings, "top_k", main.settings.top_k + 1):
-            new = self.done(self.ask())["cache_key"]
-            self.assertNotEqual(old, new)
-            entries = {entry["key"]: entry["stale"] for entry in self.listing()["entries"]}
-            self.assertEqual(entries, {old: True, new: False})
-            self.assertEqual(self.listing()["stats"]["stale"], 1)
-            self.assertEqual([entry["key"] for entry in self.listing(stale=True)["entries"]], [old])
-            self.client.post("/answer-cache/delete", json={"stale": True}, headers=ADMIN)
+        configure(top_k=app_instance.retrieval_top_k() + 1)
+        new = self.done(self.ask())["cache_key"]
+        self.assertNotEqual(old, new)
+        entries = {entry["key"]: entry["stale"] for entry in self.listing()["entries"]}
+        self.assertEqual(entries, {old: True, new: False})
+        self.assertEqual(self.listing()["stats"]["stale"], 1)
+        self.assertEqual([entry["key"] for entry in self.listing(stale=True)["entries"]], [old])
+        self.client.post("/answer-cache/delete", json={"stale": True}, headers=ADMIN)
         self.assertEqual(self.cache.count(), 1)
 
     def test_a_setting_of_a_part_that_did_not_run_does_not_make_it_stale(self) -> None:
-        with patch.object(main.settings, "reranker_enabled", False):
-            self.ask()
-            with patch.object(main.settings, "reranker_model", "other-reranker"):
-                self.assertEqual(self.listing()["stats"]["stale"], 0)
+        use_reranker(self, weight=0.0)
+        self.ask()
+        use_reranker(self, model="other-reranker", weight=0.0)
+        configure(local={"qdrant_collection": "other-collection"})
+        self.assertEqual(self.listing()["stats"]["stale"], 0)
+        # A setting of the retriever that ran does.
+        configure(msearch={"mode": "keyword"})
+        self.assertEqual(self.listing()["stats"]["stale"], 1)
 
     def test_disabled_cache(self) -> None:
         with patch.object(main, "_get_answer_cache", lambda: None):

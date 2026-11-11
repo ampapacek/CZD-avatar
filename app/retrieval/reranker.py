@@ -83,6 +83,34 @@ class RerankEtaEstimator:
             self._seconds_per_char = (1.0 - self.alpha) * self._seconds_per_char + self.alpha * rate
 
 
+@dataclass(frozen=True, slots=True)
+class RerankChoice:
+    """Whether a request is reranked, and with what."""
+
+    # The request asks for reranking (or leaves it to a server that has a
+    # reranker) at a weight above 0.
+    wanted: bool
+    # ... and this server has a reranker.
+    active: bool
+    weight: float
+    candidates: int
+
+
+def rerank_choice(
+    config: RerankerConfig | None,
+    enabled: bool | None,
+    weight: float | None,
+    candidates: int | None,
+) -> RerankChoice:
+    """With a reranker it runs unless the request switches it off; at weight 0
+    it would change nothing. ``None`` is the configured default."""
+
+    resolved_weight = (config.weight if config is not None else 0.0) if weight is None else weight
+    wanted = (config is not None if enabled is None else enabled) and resolved_weight > 0
+    resolved_candidates = (config.candidates if config is not None else 0) if candidates is None else candidates
+    return RerankChoice(wanted, wanted and config is not None, resolved_weight, resolved_candidates)
+
+
 def build_reranker(config: RerankerConfig | None) -> CrossEncoderReranker | None:
     """The reranker of the ``[reranker]`` table; None without one. Cheap: the
     model loads on first use."""

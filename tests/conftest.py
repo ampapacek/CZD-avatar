@@ -31,8 +31,8 @@ TEST_ENV = {
     "LLM_PROVIDER_TEST_DEFAULT_MODEL": "test-model",
     "LLM_PROVIDER_TEST_PUBLIC_MODELS": "test-model",
     "LLM_PROVIDER_TEST_DISCOVER_MODELS": "false",
-    "RETRIEVAL_BACKEND": "msearch",
-    "MSEARCH_BASE_URL": "https://msearch.test.invalid",
+    # The credentials the fixture's mSearch retriever names (username_env,
+    # password_env); the retrievers themselves are in the instance config.
     "MSEARCH_USERNAME": "test",
     "MSEARCH_PASSWORD": "test",
     # Endpoint tests must not read or fill a cache file in the checkout; the

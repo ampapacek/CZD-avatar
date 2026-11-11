@@ -21,9 +21,9 @@ def main() -> None:
 
     configure_logging("ingest")
     settings = get_settings()
-    path = Path(args.path) if args.path else settings.raw_data_dir
     instance = load_instance_config(settings.instance_config_path)
     entry = next(entry for entry in instance.retrievers if entry.type == "local")
+    path = Path(args.path) if args.path else entry.config.source_dir
     result = ingest(entry.config, path, reset=not args.no_reset)
     print(f"Loaded documents: {result['documents_loaded']}")
     print(f"Indexed chunks: {result['chunks_indexed']}")

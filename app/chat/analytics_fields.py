@@ -6,6 +6,7 @@ from app.analytics import endpoint_host, question_metadata
 from app.config import Settings
 from app.models import ChatRequest, RetrieveRequest
 from app.instance import builtin_prompt_names, resolve_wp_id
+from app.retrieval.legacy import default_type
 
 
 def prompt_kind(prompt_id: str | None) -> str:
@@ -35,7 +36,7 @@ def turn_fields(
     base_url: str | None = None,
     key_source: str = "none",
 ) -> dict[str, object]:
-    backend = body.retrieval_backend or settings.retrieval_backend
+    backend = body.retrieval_backend or default_type(body.wp_id)
     use_sources = getattr(body, "use_sources", True)
     return {
         **question_metadata(body.question, known_questions),

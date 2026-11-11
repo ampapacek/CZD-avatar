@@ -99,7 +99,7 @@ from app.rag.model_metadata import (
     resolve_reasoning_support,
 )
 from app.rag.pipeline import RAGPipeline
-from app.retrieval.legacy import wp_collections_payload
+from app.retrieval.legacy import settings_retrieval_payload, wp_collections_payload
 from app.retrieval.reranker import RerankerConfig, build_reranker, reranker_model_available
 from app.rag.prompt_presets import (
     delete_builtin_prompt_override,
@@ -508,7 +508,7 @@ def _resolve_llm_request(request: ChatRequest) -> tuple[str, str, str | None, st
 
 
 def _retrieval_enabled(request: ChatRequest) -> bool:
-    return retrieval_enabled(request, settings)
+    return retrieval_enabled(request)
 
 
 _VERSIONED_ASSET_RE = re.compile(r"(static/([\w./-]+))\?v=[^\"']*")
@@ -577,7 +577,7 @@ def site_icon() -> FileResponse:
 
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    return HealthResponse(status="ok", collection=settings.qdrant_collection)
+    return HealthResponse(status="ok")
 
 
 @app.get("/settings")
@@ -596,25 +596,8 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
             _for_requester(record, owners)
             for record in effective_global_placeholders(settings.placeholders_path)
         ],
-        "top_k": settings.top_k,
-        "embedding_model": settings.embedding_model,
         **_llm_settings_payload(),
-        "collection": settings.qdrant_collection,
-        "retrieval_backend": settings.retrieval_backend,
-        "retrieval_backends": pipeline.retrievers.type_names(),
-        "retrieval_defaults": {
-            "dense_weight": 0.7,
-            "bm25_weight": 0.3,
-            "min_score": settings.min_score,
-            "min_relative_score": settings.min_relative_score,
-            "msearch_min_confidence": settings.msearch_min_confidence,
-            "top_k_min": 0,
-            "top_k_max": 50,
-            **_rerank_defaults(),
-            # Server-side mSearch cross-encoder rescoring is always available (no
-            # local model needed); only meaningful for the mSearch backend.
-            "msearch_rescore": settings.msearch_rescore,
-        },
+        **settings_retrieval_payload(pipeline.retrievers.type_names(), _rerank_defaults()),
         "token_budget_defaults": {
             "context_window_tokens": settings.context_window_tokens,
             "output_token_budget_short": settings.output_token_budget_short,
@@ -625,13 +608,6 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
             "conversation_summary_trigger_tokens": settings.conversation_summary_trigger_tokens,
             "conversation_summary_trigger_messages": settings.conversation_summary_trigger_messages,
             "conversation_recent_messages": settings.conversation_recent_messages,
-        },
-        "msearch_defaults": {
-            "collection": settings.msearch_collection,
-            "mode": settings.msearch_mode,
-            "modes": ["hybrid", "semantic", "keyword"],
-            "max_results": settings.msearch_max_results,
-            "min_confidence": settings.msearch_min_confidence,
         },
         "prompt_defaults": {
             "system_prompt": default_system_prompt_template(),
@@ -652,7 +628,7 @@ def _rerank_defaults() -> dict[str, object]:
     it: with a reranker whose weight is above 0.
     """
 
-    config = pipeline.reranker.config if pipeline.reranker is not None else None
+    config = pipeline.reranker_config
     shown = config or RerankerConfig(model="")
     return {
         "rerank_enabled": config is not None and config.weight > 0,
@@ -1520,6 +1496,8 @@ def _chat_cache_key(request: ChatRequest) -> str | None:
             base_url,
             settings=settings,
             retrieval_enabled=_retrieval_enabled(request),
+            retrievers=pipeline.retrievers,
+            reranker=pipeline.reranker_config,
         )
     )
 
@@ -1630,9 +1608,20 @@ def _answer_cache_entries(cache: AnswerCache) -> list[dict[str, object]]:
     for entry in entries:
         # The entry's settings are those of the parts that ran for it.
         server = entry.pop("server") or {}
-        entry["stale"] = entry.pop("cache_version") != ANSWER_CACHE_VERSION or server != {
-            name: as_stored(getattr(settings, name, None)) for name in server
-        }
+        current = answer_cache.current_server_settings(
+            list(server),
+            settings,
+            wp_id=entry["wp_id"],
+            retrieval_backend=entry.pop("retrieval_backend"),
+            collection=None if entry["collection"] == answer_cache.NO_SOURCES_COLLECTION else entry["collection"],
+            retrievers=pipeline.retrievers,
+            reranker=pipeline.reranker_config,
+        )
+        entry["stale"] = (
+            entry.pop("cache_version") != ANSWER_CACHE_VERSION
+            or current is None
+            or server != {name: as_stored(value) for name, value in current.items()}
+        )
         entry["prompt_preset_name"] = names.get(entry["prompt_preset_id"])
     return entries
 

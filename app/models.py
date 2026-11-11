@@ -398,7 +398,6 @@ class ChatResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    collection: str
 
 
 class AnswerCacheFilter(BaseModel):

@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.chat.policy import require_known_wp
-from app.config import Settings
+from app.instance import retrieval_top_k
 from app.models import ChatRequest, RetrieveRequest
 from app.rag.llm import check_public_base_url, validate_api_key
 from app.rag.llm_providers import provider_api_key, provider_preset, provider_public_models, resolve_llm_provider
@@ -56,10 +56,10 @@ def retrieval_params(request: ChatRequest | RetrieveRequest, retrievers: Retriev
     )
 
 
-def retrieval_enabled(request: ChatRequest, settings: Settings) -> bool:
+def retrieval_enabled(request: ChatRequest) -> bool:
     """Whether a request retrieves at all: "Bez zdrojů" and top_k=0 are the same."""
 
-    top_k = settings.top_k if request.top_k is None else request.top_k
+    top_k = retrieval_top_k() if request.top_k is None else request.top_k
     return request.use_sources and top_k > 0
 
 

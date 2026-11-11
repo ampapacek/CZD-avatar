@@ -411,7 +411,7 @@ def run_turn(
     settings = deps.settings
     placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
     length = output_budget_length(placeholder_defs, selections)
-    use_sources = retrieval_enabled(request, settings)
+    use_sources = retrieval_enabled(request)
     initial_fields = {**fields, "cache_hit": False}
     # Resolved before the stream starts, because the cache key needs the
     # resolved model; an error is reported from inside the stream.
@@ -436,6 +436,8 @@ def run_turn(
             llm.base_url,
             settings=settings,
             retrieval_enabled=use_sources,
+            retrievers=deps.pipeline.retrievers,
+            reranker=deps.pipeline.reranker_config,
         )
         cache_key = answer_cache.cache_key(cache_input)
         if not request.bypass_cache:
