@@ -194,7 +194,6 @@ class ReasoningStreamEndpointTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from app import main
-        from app.rag.pipeline import RetrievalCandidates
 
         def stream_handler(request):
             return httpx.Response(
@@ -215,11 +214,6 @@ class ReasoningStreamEndpointTests(unittest.TestCase):
             )),
             patch("app.main._enforce_msearch_collection_policy"),
             patch("app.main.enforce_retrieval_backend_policy"),
-            patch.object(
-                main.pipeline, "retrieve_candidates",
-                return_value=RetrievalCandidates([], [], False, 0.0, 0),
-            ),
-            patch.object(main.pipeline, "apply_rerank_iter", return_value=iter([("result", [], 0.0)])),
             patch(
                 "app.rag.llm.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),

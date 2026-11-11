@@ -19,18 +19,13 @@ class PolicyErrorStatusTests(unittest.TestCase):
     def test_retrieve_allows_gated_collection_regardless_of_provider(self) -> None:
         # Retrieve-only returns chunks to the browser and never sends them to an
         # LLM, so the provider restriction must not fire here.
-        orig_retrieve = main.pipeline.retrieve_with_baseline
-        main.pipeline.retrieve_with_baseline = lambda *args, **kwargs: ([], [])
-        try:
-            response = self.client.post(
-                "/retrieve",
-                json={
-                    "question": "Cokoliv?",
-                    "msearch_collection": self.gated_collection,
-                },
-            )
-        finally:
-            main.pipeline.retrieve_with_baseline = orig_retrieve
+        response = self.client.post(
+            "/retrieve",
+            json={
+                "question": "Cokoliv?",
+                "msearch_collection": self.gated_collection,
+            },
+        )
         self.assertEqual(response.status_code, 200, response.text)
 
     def test_retrieve_rejects_local_backend_for_non_wp1(self) -> None:

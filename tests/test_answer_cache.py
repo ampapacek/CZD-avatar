@@ -19,7 +19,7 @@ from app.chat.answer_cache import (
 )
 from app.models import ChatRequest
 from app.rag.llm import ANSWER, REASONING
-from app.rag.pipeline import RetrievalCandidates
+from tests.fake_llm import FakeLLM, fake_llm
 
 # Every ChatRequest field that is part of the cache key. A new field must be
 # added here or to KEY_EXCLUDED_FIELDS: forgetting it in the key would serve
@@ -158,28 +158,16 @@ class StoreTests(unittest.TestCase):
         self.assertIsNotNone(self.cache.get("k", now=99999))
 
 
-class FakeStream:
-    """Like the LLM stream: yields the parts, then carries the whole trace."""
-
-    def __init__(self, parts, finish_reason="stop") -> None:
-        self.parts = list(parts)
-        self.finish_reason = finish_reason
-        self.reasoning_text = "".join(text for kind, text in self.parts if kind == REASONING)
-
-    def __iter__(self):
-        return iter(self.parts)
-
-
 class EndpointTestCase(unittest.TestCase):
-    """/chat/stream against a temporary cache, with retrieval and the LLM faked."""
+    """/chat/stream against a temporary cache, with the fake retriever and a fake LLM."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.cache = AnswerCache(Path(self.tmp.name) / "cache.sqlite3", ttl_seconds=3600, max_entries=100)
-        self.generated: list[list] = []
-        self.answer = [(REASONING, "Přemýšlím."), (ANSWER, "Jan Hus byl "), (ANSWER, "kazatel [1].")]
-        self.finish_reason = "stop"
+        self.llm = FakeLLM([(REASONING, "Přemýšlím."), (ANSWER, "Jan Hus byl "), (ANSWER, "kazatel [1].")])
+        self.retriever = main.pipeline.retrievers.get("msearch")
         self.patches = [
+            fake_llm(self.llm),
             patch.object(main, "_get_answer_cache", lambda: self.cache),
             patch.object(main, "_replay_sleep", lambda _seconds: None),
             patch.object(main, "_resolve_llm_request", return_value=(
@@ -187,27 +175,15 @@ class EndpointTestCase(unittest.TestCase):
             )),
             patch.object(main, "_enforce_msearch_collection_policy"),
             patch.object(main, "enforce_retrieval_backend_policy"),
-            patch.object(main.pipeline, "retrieve_candidates", side_effect=self.retrieve),
-            patch.object(main.pipeline, "apply_rerank_iter", side_effect=lambda *_: iter([("result", [], 0.0)])),
-            patch.object(main.pipeline.llm, "stream_generate", side_effect=self.generate),
         ]
         for item in self.patches:
-            item.start()
-        self.retrievals = 0
+            item.__enter__()
         self.client = TestClient(main.app)
 
     def tearDown(self) -> None:
         for item in reversed(self.patches):
-            item.stop()
+            item.__exit__(None, None, None)
         self.tmp.cleanup()
-
-    def retrieve(self, *_args, **_kwargs):
-        self.retrievals += 1
-        return RetrievalCandidates([], [], False, 0.0, 0)
-
-    def generate(self, messages, **_kwargs):
-        self.generated.append(messages)
-        return FakeStream(self.answer, self.finish_reason)
 
     def ask(self, **body):
         response = self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?", **body})
@@ -229,7 +205,7 @@ class EndpointTests(EndpointTestCase):
         first = self.ask()
         self.assertFalse(self.done(first)["cache_hit"])
         second = self.ask(llm_api_key="sk-other", prompt_preset_id="whatever")
-        self.assertEqual((len(self.generated), self.retrievals), (1, 1))
+        self.assertEqual((len(self.llm.calls), len(self.retriever.calls)), (1, 1))
         done = self.done(second)
         self.assertTrue(done["cache_hit"])
         self.assertEqual(done["answer"], "Jan Hus byl kazatel [1].")
@@ -244,10 +220,10 @@ class EndpointTests(EndpointTestCase):
 
     def test_bypass_generates_again_and_overwrites(self) -> None:
         self.ask()
-        self.answer = [(ANSWER, "Nová odpověď.")]
+        self.llm.answer = [(ANSWER, "Nová odpověď.")]
         regenerated = self.ask(bypass_cache=True)
         self.assertFalse(self.done(regenerated)["cache_hit"])
-        self.assertEqual(len(self.generated), 2)
+        self.assertEqual(len(self.llm.calls), 2)
         self.assertEqual(self.done(self.ask())["answer"], "Nová odpověď.")
         self.assertEqual(self.cache.count(), 1)
 
@@ -271,13 +247,13 @@ class EndpointTests(EndpointTestCase):
             selections={"length": "medium"},
             reasoning_effort="",
         )
-        self.assertEqual(len(self.generated), 1)
+        self.assertEqual(len(self.llm.calls), 1)
 
     def test_different_settings_miss(self) -> None:
         self.ask()
         self.ask(top_k=3)
         self.ask(selections={"length": "long"})
-        self.assertEqual(len(self.generated), 3)
+        self.assertEqual(len(self.llm.calls), 3)
 
     def test_only_the_parts_that_run_are_in_the_key(self) -> None:
         with patch.object(main.settings, "retrieval_backend", "msearch"), patch.object(main.settings, "reranker_enabled", False):
@@ -286,28 +262,28 @@ class EndpointTests(EndpointTestCase):
             with patch.object(main.settings, "reranker_model", "other-reranker"), \
                     patch.object(main.settings, "qdrant_collection", "other-collection"):
                 self.ask(rerank_weight=0.5, rerank_candidates=80, dense_weight=0.1)
-            self.assertEqual(len(self.generated), 1)
+            self.assertEqual(len(self.llm.calls), 1)
             with patch.object(main.settings, "msearch_max_results", 3):
                 self.ask()
             self.ask(rerank_enabled=True, rerank_weight=0.5)
-            self.assertEqual(len(self.generated), 3)
+            self.assertEqual(len(self.llm.calls), 3)
 
     def test_without_sources_the_retrieval_settings_do_not_matter(self) -> None:
         self.ask(use_sources=False)
         self.ask(top_k=0, msearch_mode="keyword", rerank_enabled=True, rerank_weight=0.5)
         with patch.object(main.settings, "msearch_collection", "other-collection"):
             self.ask(use_sources=False)
-        self.assertEqual(len(self.generated), 1)
+        self.assertEqual(len(self.llm.calls), 1)
 
     def test_follow_up_turns_are_not_cached(self) -> None:
         history = [{"role": "user", "content": "Ahoj"}, {"role": "assistant", "content": "Dobrý den"}]
         self.ask(conversation_history=history)
         self.ask(conversation_history=history)
-        self.assertEqual(len(self.generated), 2)
+        self.assertEqual(len(self.llm.calls), 2)
         self.assertEqual(self.cache.count(), 0)
 
     def test_empty_or_failed_answer_is_not_cached(self) -> None:
-        self.answer = [(ANSWER, "   ")]
+        self.llm.answer = [(ANSWER, "   ")]
         self.ask()
         self.assertEqual(self.cache.count(), 0)
 
@@ -315,20 +291,20 @@ class EndpointTests(EndpointTestCase):
             yield ANSWER, "Začátek"
             raise RuntimeError("upstream died")
 
-        with patch.object(main.pipeline.llm, "stream_generate", side_effect=failing):
+        with patch.object(self.llm, "stream_generate", side_effect=failing):
             events = self.ask()
         self.assertIn("error", [name for name, _ in events])
         self.assertEqual(self.cache.count(), 0)
 
     def test_a_cut_answer_is_shown_with_a_warning_but_not_cached(self) -> None:
         for reason in ("length", None):
-            self.finish_reason = reason
+            self.llm.finish_reason = reason
             done = self.done(self.ask())
             self.assertEqual(done["answer"], "Jan Hus byl kazatel [1].")
             self.assertEqual(done["finish_reason"], reason)
             self.assertIn("nebyla dokončena", done["chunk_budget_warnings"][-1])
             self.assertEqual(self.cache.count(), 0)
-        self.finish_reason = "stop"
+        self.llm.finish_reason = "stop"
         done = self.done(self.ask())
         self.assertEqual((done["finish_reason"], done["chunk_budget_warnings"]), ("stop", []))
         self.assertEqual(self.cache.count(), 1)
@@ -410,7 +386,7 @@ class QuotaTests(EndpointTestCase):
             self.store.set_history_mode(self.user.id, "none")
             self.assertNotIn('"cache_hit": true', self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?"}).text)
             self.assertNotIn('"cache_hit": true', self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?"}).text)
-            self.assertEqual(len(self.generated), 2)
+            self.assertEqual(len(self.llm.calls), 2)
             # An answer someone else stored is still replayed.
             self.store.set_history_mode(self.user.id, "server")
             self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?"})

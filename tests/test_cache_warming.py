@@ -115,7 +115,7 @@ class WarmEndpointTests(AdminTestCase):
         self.assertEqual(self.finish()["cached"], 1)
         self.warm(questions=["Kdo byl Jan Hus?"], force=True)
         self.assertEqual(self.finish()["generated"], 1)
-        self.assertEqual(len(self.generated), 3)
+        self.assertEqual(len(self.llm.calls), 3)
 
     def test_cached_answers_are_pinned_and_counted_up_front(self) -> None:
         self.warm(questions=["Kdo byl Jan Hus?"])
@@ -130,13 +130,13 @@ class WarmEndpointTests(AdminTestCase):
         self.assertEqual({name: status[name] for name in ("done", "generated", "cached", "running")},
                          {"done": 2, "generated": 1, "cached": 1, "running": 0})
         self.assertTrue(all(entry["pinned"] for entry in self.client.get("/answer-cache", headers=ADMIN).json()["entries"]))
-        self.assertEqual(len(self.generated), 2)
+        self.assertEqual(len(self.llm.calls), 2)
 
         # Everything cached: the run is over at once.
         self.assertEqual(self.warm(questions=["Kdo byl Žižka?"])["state"], "finished")
 
     def test_failures_are_listed(self) -> None:
-        self.answer = []
+        self.llm.answer = []
         self.warm(questions=["Kdo byl Jan Hus?"])
         status = self.finish()
         self.assertEqual(status["failed"], 1)
@@ -144,7 +144,7 @@ class WarmEndpointTests(AdminTestCase):
         self.assertIn("Kdo byl Jan Hus?", status["errors"][0]["job"])
 
     def test_a_cut_answer_is_an_error(self) -> None:
-        self.finish_reason = "length"
+        self.llm.finish_reason = "length"
         self.warm(questions=["Kdo byl Jan Hus?"])
         status = self.finish()
         self.assertEqual((status["failed"], status["generated"]), (1, 0))
@@ -165,13 +165,13 @@ class WarmEndpointTests(AdminTestCase):
 
     def test_one_run_at_a_time_and_cancel(self) -> None:
         release = threading.Event()
-        original = self.generate
+        original = self.llm.stream_generate
 
         def slow_generate(messages, **kwargs):
             release.wait(5)
             return original(messages, **kwargs)
 
-        with patch.object(main.pipeline.llm, "stream_generate", side_effect=slow_generate):
+        with patch.object(self.llm, "stream_generate", side_effect=slow_generate):
             self.warm(questions=[f"Otázka {index}?" for index in range(5)], concurrency=1)
             response = self.client.post("/answer-cache/warm", json={"questions": ["x"]}, headers=ADMIN)
             self.assertEqual(response.status_code, 409)

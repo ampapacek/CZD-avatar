@@ -136,12 +136,12 @@ class WarmTests(WarmTestCase):
         key = self.done(self.ask(**self.warm_job.body))["cache_key"]
         self.assertEqual(self.pinned(key), 1)
         self.assertEqual(warm(self.stream, self.cache, self.warm_job, force=False), "v mezipaměti")
-        self.assertEqual(len(self.generated), 1)
+        self.assertEqual(len(self.llm.calls), 1)
 
     def test_force_regenerates(self) -> None:
         warm(self.stream, self.cache, self.warm_job, force=False)
         self.assertEqual(warm(self.stream, self.cache, self.warm_job, force=True), "vygenerováno")
-        self.assertEqual(len(self.generated), 2)
+        self.assertEqual(len(self.llm.calls), 2)
 
     def test_hit_disconnects_after_the_first_event(self) -> None:
         warm(self.stream, self.cache, self.warm_job, force=False)
@@ -156,10 +156,10 @@ class WarmTests(WarmTestCase):
         self.assertFalse(any(line.startswith("event: token") for line in read))
 
     def test_failures_are_reported(self) -> None:
-        self.answer = []
+        self.llm.answer = []
         self.assertEqual(warm(self.stream, self.cache, self.warm_job, force=False), "chyba: prázdná odpověď")
         with patch.object(main, "_get_answer_cache", lambda: None):
-            self.answer = [("answer", "Odpověď.")]
+            self.llm.answer = [("answer", "Odpověď.")]
             status = warm(self.stream, self.cache, self.warm_job, force=False)
         self.assertTrue(status.startswith("chyba: záznam v mezipaměti nenalezen"), status)
 

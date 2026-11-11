@@ -24,7 +24,6 @@ class AuthTestCase(unittest.TestCase):
             patch.object(auth, "login_throttle", LoginThrottle()),
             patch.object(auth, "registration_rate", RateWindow(100, 600)),
             patch.object(auth, "failed_login_rate", RateWindow(100, 60)),
-            patch.object(main.pipeline, "retrieve_with_baseline", lambda *args, **kwargs: ([], [])),
         ]
         for item in self.patches:
             item.start()

@@ -5,8 +5,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app import main
-from app.rag.llm import LLMGeneration
 from app.chat.query_transforms import render_query_transform_prompt
+from tests.fake_llm import FakeLLM, fake_llm
 
 
 class RenderQueryTransformPromptTests(unittest.TestCase):
@@ -86,11 +86,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
         self.assertTrue(post.call_args.args[0].endswith("/cs-en"))
 
     def test_inline_llm_action_uses_editable_instruction(self) -> None:
-        fake_llm = Mock()
-        fake_llm.generate.return_value = LLMGeneration(answer='"translated query"', model="selected-model")
-        original_llm = main.pipeline._llm
-        main.pipeline._llm = fake_llm
-        try:
+        with fake_llm(FakeLLM(utility_answer='"translated query"')) as llm:
             with patch(
                 "app.main._resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
@@ -110,29 +106,23 @@ class QueryTransformEndpointTests(unittest.TestCase):
                         },
                     },
                 )
-        finally:
-            main.pipeline._llm = original_llm
 
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["transformed_query"], "translated query")
-        call = fake_llm.generate.call_args
-        self.assertEqual(len(call.args[0]), 1)
-        self.assertEqual(call.args[0][0]["role"], "user")
+        (call,) = llm.calls
+        self.assertEqual(len(call["messages"]), 1)
+        self.assertEqual(call["messages"][0]["role"], "user")
         self.assertEqual(
-            call.args[0][0]["content"],
+            call["messages"][0]["content"],
             "Instrukce: Custom instruction\nDotaz: Původní dotaz\nVrať pouze upravený dotaz.",
         )
-        self.assertEqual(call.kwargs["model"], "selected-model")
+        self.assertEqual(call["model"], "selected-model")
 
     def test_question_containing_literal_instruction_token_is_not_corrupted(self) -> None:
         # Regression test: chained str.replace("{question}", ...).replace("{instruction}", ...)
         # would rescan the already-substituted question text for a literal
         # "{instruction}" and clobber it with the instruction value.
-        fake_llm = Mock()
-        fake_llm.generate.return_value = LLMGeneration(answer="translated query", model="selected-model")
-        original_llm = main.pipeline._llm
-        main.pipeline._llm = fake_llm
-        try:
+        with fake_llm(FakeLLM(utility_answer="translated query")) as llm:
             with patch(
                 "app.main._resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
@@ -152,21 +142,16 @@ class QueryTransformEndpointTests(unittest.TestCase):
                         },
                     },
                 )
-        finally:
-            main.pipeline._llm = original_llm
 
         self.assertEqual(response.status_code, 200, response.text)
-        call = fake_llm.generate.call_args
+        (call,) = llm.calls
         self.assertEqual(
-            call.args[0][0]["content"],
+            call["messages"][0]["content"],
             "Instrukce: Custom instruction\nDotaz: Co mám napsat do pole {instruction} ve formuláři?",
         )
 
     def test_llm_action_without_question_placeholder_is_rejected(self) -> None:
-        fake_llm = Mock()
-        original_llm = main.pipeline._llm
-        main.pipeline._llm = fake_llm
-        try:
+        with fake_llm() as llm:
             with patch(
                 "app.main._resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
@@ -186,12 +171,10 @@ class QueryTransformEndpointTests(unittest.TestCase):
                         },
                     },
                 )
-        finally:
-            main.pipeline._llm = original_llm
 
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("{question}", response.json()["detail"])
-        fake_llm.generate.assert_not_called()
+        self.assertEqual(llm.calls, [])
 
     def test_inline_action_cannot_bypass_disabled_server_profile(self) -> None:
         with patch("app.main._effective_query_transform", return_value=None):
@@ -255,27 +238,17 @@ class RetrievalQueryEndpointTests(unittest.TestCase):
         self.client = TestClient(main.app, raise_server_exceptions=False)
 
     def test_retrieve_uses_explicit_query_and_preserves_original_metadata(self) -> None:
-        calls: list[str] = []
-        original = main.pipeline.retrieve_with_baseline
-
-        def fake_retrieve(question, *args, **kwargs):
-            calls.append(question)
-            return [], []
-
-        main.pipeline.retrieve_with_baseline = fake_retrieve
-        try:
-            response = self.client.post(
-                "/retrieve",
-                json={
-                    "question": "Jak alkohol ovlivňuje spánek?",
-                    "retrieval_query": "How does alcohol affect sleep?",
-                },
-            )
-        finally:
-            main.pipeline.retrieve_with_baseline = original
+        response = self.client.post(
+            "/retrieve",
+            json={
+                "question": "Jak alkohol ovlivňuje spánek?",
+                "retrieval_query": "How does alcohol affect sleep?",
+            },
+        )
 
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(calls, ["How does alcohol affect sleep?"])
+        calls = main.pipeline.retrievers.get("msearch").calls
+        self.assertEqual([call["query"] for call in calls], ["How does alcohol affect sleep?"])
         self.assertEqual(response.json()["original_question"], "Jak alkohol ovlivňuje spánek?")
         self.assertEqual(response.json()["retrieval_query"], "How does alcohol affect sleep?")
 

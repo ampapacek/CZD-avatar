@@ -93,20 +93,11 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertIsNone(event["client_id"])
 
     def test_retrieve_stream_logs_one_correlated_turn_without_text(self):
-        candidates = main.pipeline.retrieve_candidates
-        apply_iter = main.pipeline.apply_rerank_iter
-        try:
-            from app.rag.pipeline import RetrievalCandidates
-            main.pipeline.retrieve_candidates = lambda *_args, **_kwargs: RetrievalCandidates([], [], False, 0.0, 0)
-            main.pipeline.apply_rerank_iter = lambda *_args, **_kwargs: iter([("result", [], 0.0)])
-            response = self.client.post(
-                "/retrieve/stream",
-                headers={"X-Client-Id": "browser-1", "X-Session-Id": "session-1", "X-Turn-Id": "turn-1"},
-                json={"question": "secret question", "wp_id": "WP1-historie", "top_k": 0},
-            )
-        finally:
-            main.pipeline.retrieve_candidates = candidates
-            main.pipeline.apply_rerank_iter = apply_iter
+        response = self.client.post(
+            "/retrieve/stream",
+            headers={"X-Client-Id": "browser-1", "X-Session-Id": "session-1", "X-Turn-Id": "turn-1"},
+            json={"question": "secret question", "wp_id": "WP1-historie", "top_k": 0},
+        )
         self.assertEqual(response.status_code, 200)
         turns = [event for event in self.events() if event["event"] == "turn"]
         self.assertEqual(len(turns), 1)
@@ -173,8 +164,6 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertEqual(turn["omitted_chunk_count"], 0)
 
     def test_chat_stream_context_survives_worker_context_changes(self):
-        from app.rag.pipeline import RetrievalCandidates
-
         def stream_handler(request):
             return httpx.Response(
                 200,
@@ -194,16 +183,6 @@ class AnalyticsEndpointTests(unittest.TestCase):
             )),
             patch("app.main._enforce_msearch_collection_policy"),
             patch("app.main.enforce_retrieval_backend_policy"),
-            patch.object(
-                main.pipeline,
-                "retrieve_candidates",
-                return_value=RetrievalCandidates([], [], False, 0.0, 0),
-            ),
-            patch.object(
-                main.pipeline,
-                "apply_rerank_iter",
-                return_value=iter([("result", [], 0.0)]),
-            ),
             patch("app.rag.llm.httpx.Client", return_value=real_client),
         ):
             response = self.client.post(
