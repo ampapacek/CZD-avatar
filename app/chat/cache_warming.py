@@ -90,13 +90,23 @@ def provider_config(app_settings: dict[str, Any], provider_id: str | None) -> di
     raise ValueError(f"Neznámý poskytovatel {wanted!r}; dostupní: {', '.join(p.get('id', '') for p in providers)}")
 
 
-def wp_default_collection(wp: dict[str, Any]) -> str:
-    """As wpDefaultCollectionMsearchId in app.js."""
+def wp_default_collection(wp: dict[str, Any]) -> dict[str, Any] | None:
+    """As wpDefaultCollection in app.js: the WP's default collection payload."""
 
     collections = wp.get("collections") or []
     preferred = next((c for c in collections if c.get("id") == wp.get("default_collection_id")), None)
-    chosen = preferred or (collections[0] if collections else None)
-    return (chosen or {}).get("msearch_collection_id") or ""
+    return preferred or (collections[0] if collections else None)
+
+
+def wp_collection(wp: dict[str, Any], collection: str) -> dict[str, Any] | None:
+    """The WP's collection payload with this id (as the cache dialog and
+    scripts/warm_cache.py name it: the retriever's own collection id, or the
+    configured id of a collection on a retriever that is one corpus)."""
+
+    return next(
+        (c for c in wp.get("collections") or [] if collection in (c.get("collection"), c.get("id"))),
+        None,
+    )
 
 
 def model_context_window(app_settings: dict[str, Any], provider: dict[str, Any], model: str) -> int:
@@ -122,13 +132,14 @@ def request_body(
     """The first-turn body the browser sends with its default settings.
 
     Fields the browser fills from server defaults are left out: the server
-    resolves them to the same values for the cache key. ``collection`` is an
-    msearch collection id, NO_SOURCES_COLLECTION, or empty for the WP's default.
+    resolves them to the same values for the cache key. ``collection`` is a
+    collection of the WP (see ``wp_collection``), NO_SOURCES_COLLECTION, or
+    empty for the WP's default.
     """
 
     model = model or provider.get("default_model") or ""
-    retrieval = app_settings["retrieval_defaults"]
-    msearch = app_settings["msearch_defaults"]
+    use_sources = collection != NO_SOURCES_COLLECTION
+    chosen = (wp_collection(wp, collection) if collection and use_sources else None) or wp_default_collection(wp) or {}
     return {
         "question": question,
         "wp_id": wp["id"],
@@ -142,14 +153,16 @@ def request_body(
         "llm_provider": provider["id"],
         # Models that are not public need the shared password, as in the browser.
         "admin_password": admin_password or None,
-        "top_k": msearch.get("max_results") if msearch.get("max_results") is not None else app_settings.get("top_k"),
-        "retrieval_backend": "msearch",
-        "msearch_collection": collection or wp_default_collection(wp),
-        "msearch_mode": "hybrid",
-        "msearch_rescore": bool(retrieval.get("msearch_rescore")),
-        "rerank_enabled": False,
+        # The options are left to the retriever's defaults, which the browser
+        # shows and sends; the browser never sends a reranker.
+        "retrieval": {
+            "retriever": chosen.get("retriever"),
+            "collection": chosen.get("collection"),
+            "top_k": app_settings["retrieval"]["top_k"],
+            "rerank": {"enabled": False},
+        },
         # As buildRequestPayload: the collection selector carries the mode.
-        "use_sources": (collection or wp_default_collection(wp)) != NO_SOURCES_COLLECTION,
+        "use_sources": use_sources,
     }
 
 
@@ -160,8 +173,7 @@ def check_collection(wps: list[dict[str, Any]], collection: str) -> None:
         return
     if len(wps) != 1:
         raise ValueError("Kolekci lze vybrat jen pro jedno WP.")
-    known = [c.get("msearch_collection_id") for c in wps[0].get("collections") or []]
-    if collection not in known:
+    if wp_collection(wps[0], collection) is None:
         raise ValueError(f"WP {wps[0]['id']} nemá kolekci {collection!r}.")
 
 

@@ -47,22 +47,10 @@ KEY_FIELDS = {
     "token_budget_safety_margin",
     "conversation_summary_trigger_tokens",
     "reasoning_effort",
-    "top_k",
-    "retrieval_backend",
+    "retrieval",
     "llm_provider",
-    "msearch_collection",
-    "msearch_mode",
-    "msearch_min_confidence",
-    "msearch_rescore",
     "model",
     "llm_base_url",
-    "dense_weight",
-    "bm25_weight",
-    "min_score",
-    "min_relative_score",
-    "rerank_enabled",
-    "rerank_weight",
-    "rerank_candidates",
 }
 
 
@@ -90,7 +78,7 @@ class KeyTests(unittest.TestCase):
     def test_key_fields_and_resolved_values_change_the_key(self) -> None:
         base = cache_key(key_input(ChatRequest(question="Kdo byl Hus?"), model="a"))
         self.assertNotEqual(base, cache_key(key_input(ChatRequest(question="Kdo byl Žižka?"), model="a")))
-        self.assertNotEqual(base, cache_key(key_input(ChatRequest(question="Kdo byl Hus?", top_k=3), model="a")))
+        self.assertNotEqual(base, cache_key(key_input(ChatRequest(question="Kdo byl Hus?", retrieval={"top_k": 3}), model="a")))
         self.assertNotEqual(base, cache_key(key_input(ChatRequest(question="Kdo byl Hus?"), model="b")))
 
     def test_key_does_not_depend_on_dict_order(self) -> None:
@@ -176,7 +164,6 @@ class EndpointTestCase(unittest.TestCase):
                 "test", "test-model", "test-key", "https://llm.test.invalid/v1"
             )),
             patch.object(main, "_enforce_collection_policy"),
-            patch.object(main, "enforce_retrieval_backend_policy"),
         ]
         for item in self.patches:
             item.__enter__()
@@ -242,9 +229,12 @@ class EndpointTests(EndpointTestCase):
         self.ask()
         msearch = retriever_config("msearch")
         self.ask(
-            top_k=app_instance.retrieval_top_k(),
-            msearch_mode=msearch.mode,
-            min_relative_score=msearch.min_relative_score,
+            retrieval={
+                "retriever": "msearch",
+                "collection": app_instance.default_collection("WP1-historie").remote_id,
+                "top_k": app_instance.retrieval_top_k(),
+                "options": {"mode": msearch.mode, "min_relative_score": msearch.min_relative_score},
+            },
             context_window_tokens=main.settings.context_window_tokens,
             selections={"length": "medium"},
             reasoning_effort="",
@@ -253,7 +243,7 @@ class EndpointTests(EndpointTestCase):
 
     def test_different_settings_miss(self) -> None:
         self.ask()
-        self.ask(top_k=3)
+        self.ask(retrieval={"top_k": 3})
         self.ask(selections={"length": "long"})
         self.assertEqual(len(self.llm.calls), 3)
 
@@ -263,23 +253,23 @@ class EndpointTests(EndpointTestCase):
         # Neither the reranker nor the local retriever runs.
         use_reranker(self, model="other-reranker", weight=0.0)
         configure(local={"qdrant_collection": "other-collection"})
-        self.ask(rerank_enabled=False, rerank_weight=0.5, rerank_candidates=80, dense_weight=0.1)
+        self.ask(retrieval={"rerank": {"enabled": False, "weight": 0.5, "candidates": 80}})
         self.assertEqual(len(self.llm.calls), 1)
         # The mSearch retriever runs.
         configure(msearch={"base_url": "https://elsewhere.test.invalid"})
         self.ask()
-        self.ask(rerank_enabled=True, rerank_weight=0.5)
+        self.ask(retrieval={"rerank": {"enabled": True, "weight": 0.5}})
         self.assertEqual(len(self.llm.calls), 3)
 
     def test_a_request_for_reranking_without_a_reranker_shares_the_entry(self) -> None:
         self.ask()
         # Nothing reranks on a server without [reranker].
-        self.ask(rerank_enabled=True, rerank_weight=0.5)
+        self.ask(retrieval={"rerank": {"enabled": True, "weight": 0.5}})
         self.assertEqual(len(self.llm.calls), 1)
 
     def test_without_sources_the_retrieval_settings_do_not_matter(self) -> None:
         self.ask(use_sources=False)
-        self.ask(top_k=0, msearch_mode="keyword", rerank_enabled=True, rerank_weight=0.5)
+        self.ask(retrieval={"top_k": 0, "options": {"mode": "keyword"}, "rerank": {"enabled": True, "weight": 0.5}})
         configure(msearch={"base_url": "https://elsewhere.test.invalid"})
         self.ask(use_sources=False)
         self.assertEqual(len(self.llm.calls), 1)

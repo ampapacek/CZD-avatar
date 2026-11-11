@@ -33,6 +33,8 @@ class _Analytics:
 
 
 class _Pipeline:
+    reranker_config = None
+
     def retrieval_enabled(self, *, use_sources: bool, top_k: int | None) -> bool:
         return use_sources
 
@@ -50,7 +52,6 @@ class RunTurnTest(unittest.TestCase):
             analytics=self.analytics,
             resolve_llm=lambda request: ("test", "test-model", "key", "https://llm.test.invalid/v1"),
             enforce_collection_policy=lambda *args: self.policy_checks.append(args),
-            enforce_backend_policy=lambda *args: None,
             reasoning_payload=lambda model, provider, effort: {},
             answer_cache=lambda: None,
             count_request=lambda: {"X-Quota": "7"},

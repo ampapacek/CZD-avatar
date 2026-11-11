@@ -25,24 +25,27 @@ from app.chat.prompts import (
     resolve_placeholder_defs,
     template_placeholder_names,
 )
-from app.retrieval import legacy
-from app.retrieval.base import RetrievalParams
-from app.retrieval.registry import Retrievers
+from app.retrieval.base import OptionError
+from app.retrieval.reranker import RerankerConfig
+from app.retrieval.resolve import ResolvedRetrieval, RetrievalRefused, resolve
 
 
-def retrieval_params(request: ChatRequest | RetrieveRequest, retrievers: Retrievers) -> RetrievalParams:
-    """The request's retrieval fields, sent to the retriever its collection is on."""
+def resolve_retrieval(request: ChatRequest | RetrieveRequest, reranker: RerankerConfig | None) -> ResolvedRetrieval:
+    """The request's ``retrieval`` with every default filled in; an unknown or
+    refused retriever is a 400, a bad option a 422."""
 
     try:
-        return legacy.retrieval_params(request, retrievers)
-    except legacy.RetrievalRefused as exc:
+        return resolve(request.wp_id, request.retrieval, reranker)
+    except RetrievalRefused as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    except OptionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 def retrieval_enabled(request: ChatRequest) -> bool:
     """Whether a request retrieves at all: "Bez zdrojů" and top_k=0 are the same."""
 
-    top_k = retrieval_top_k() if request.top_k is None else request.top_k
+    top_k = retrieval_top_k() if request.retrieval.top_k is None else request.retrieval.top_k
     return request.use_sources and top_k > 0
 
 

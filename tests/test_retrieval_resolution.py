@@ -1,4 +1,4 @@
-"""Which configured retriever the old request fields go to (decision D3 of step 1b-i)."""
+"""From a request's ``retrieval`` object to the retriever, collection and options it runs with."""
 
 import unittest
 
@@ -6,15 +6,22 @@ from fastapi.testclient import TestClient
 
 from app import instance as app_instance
 from app import main
-from app.chat.answer_cache import chat_key_input
-from app.models import ChatRequest
-from app.retrieval.base import Snippet
-from app.retrieval.legacy import Resolution, RetrievalRefused, resolve
+from app.models import RetrievalRequest
+from app.retrieval.base import OptionError, Snippet
+from app.retrieval.reranker import RerankerConfig
+from app.retrieval.resolve import RetrievalRefused, resolve, retrievers_payload
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 
-def _msearch(retriever_id: str) -> dict:
-    return {"id": retriever_id, "type": "msearch", "base_url": "https://m.test", "username_env": "U", "password_env": "P"}
+def _msearch(retriever_id: str, **more: object) -> dict:
+    return {
+        "id": retriever_id,
+        "type": "msearch",
+        "base_url": "https://m.test",
+        "username_env": "U",
+        "password_env": "P",
+        **more,
+    }
 
 
 def _prompts(wp_id: str) -> list[dict]:
@@ -22,8 +29,9 @@ def _prompts(wp_id: str) -> list[dict]:
 
 
 CONFIG = {
+    "retrieval": {"top_k": 7},
     "retrievers": [
-        _msearch("main"),
+        _msearch("main", min_relative_score=0.5),
         _msearch("archive"),
         {"id": "index", "type": "local", "qdrant_path": "q", "qdrant_collection": "c", "catalog_path": "c.jsonl", "embedding_model": "e"},
     ],
@@ -43,6 +51,12 @@ CONFIG = {
             "collections": [{"id": "b-docs", "retriever": "archive", "remote_id": "docs-b"}],
             "prompts": _prompts("b"),
         },
+        {
+            "id": "C",
+            "collection_prefix": "c",
+            "collections": [{"id": "c-docs", "retriever": "archive", "remote_id": "docs-c"}],
+            "prompts": _prompts("c"),
+        },
     ],
 }
 
@@ -50,50 +64,88 @@ CONFIG = {
 class ResolveTests(unittest.TestCase):
     def setUp(self) -> None:
         app_instance.set_instance_config(app_instance.parse_instance_config(CONFIG))
-        self.archive = FakeRetriever(collections=[{"collection_id": "live-old", "collection_name": "a-x", "last_modified": ""}])
-        self.retrievers = fake_retrievers(main=FakeRetriever(), archive=self.archive, index=FakeRetriever())
 
-    def resolve(self, wp_id: str | None, backend: str | None, collection: str | None) -> Resolution:
-        return resolve(wp_id, backend, collection, self.retrievers)
+    def resolve(self, wp_id: str | None, reranker: RerankerConfig | None = None, **retrieval: object):
+        return resolve(wp_id, RetrievalRequest(**retrieval), reranker)
 
-    def test_1_another_type_goes_to_the_wps_first_collection_of_that_type(self) -> None:
-        self.assertEqual(self.resolve("A", "local", "docs-a"), Resolution("index", "local", None))
-
-    def test_1_another_type_the_wp_does_not_offer_is_refused(self) -> None:
-        with self.assertRaisesRegex(RetrievalRefused, "Local retrieval is available only for A. Use mSearch for B."):
-            self.resolve("B", "local", None)
-
-    def test_1_the_default_type_is_not_a_choice_of_retriever(self) -> None:
-        self.assertEqual(self.resolve("A", "msearch", None), Resolution("main", "msearch", "docs-a"))
-
-    def test_2_a_configured_remote_id_picks_its_collections_retriever(self) -> None:
-        self.assertEqual(self.resolve("A", "msearch", "old-a"), Resolution("archive", "msearch", "old-a"))
-        # Another WP's collection too (the provider policy checks it separately).
-        self.assertEqual(self.resolve("A", None, "docs-b"), Resolution("archive", "msearch", "docs-b"))
-
-    def test_3_a_live_collection_goes_to_the_retriever_that_listed_it(self) -> None:
-        self.assertEqual(self.resolve("A", None, "live-old"), Resolution("archive", "msearch", "live-old"))
-
-    def test_4_an_unknown_id_goes_to_the_default_retriever_unchanged(self) -> None:
-        self.assertEqual(self.resolve("A", "msearch", "nobody-knows"), Resolution("main", "msearch", "nobody-knows"))
-
-    def test_5_no_collection_is_the_wps_default_collection(self) -> None:
-        self.assertEqual(self.resolve("A", None, None), Resolution("main", "msearch", "docs-a"))
-        self.assertEqual(self.resolve("B", "", "  "), Resolution("archive", "msearch", "docs-b"))
+    def test_nothing_named_is_the_wps_default_collection(self) -> None:
+        resolved = self.resolve("A")
+        self.assertEqual((resolved.retriever, resolved.type, resolved.collection), ("main", "msearch", "docs-a"))
+        self.assertEqual(self.resolve("B").collection, "docs-b")
         # An unknown WP is the default WP.
-        self.assertEqual(self.resolve("nope", None, None), Resolution("main", "msearch", "docs-a"))
+        self.assertEqual(self.resolve("nope").collection, "docs-a")
 
-    def test_an_unknown_type_is_passed_on_to_fail_at_retrieval(self) -> None:
-        self.assertEqual(self.resolve("A", "elastic", "x"), Resolution("elastic", "elastic", "x"))
+    def test_a_retriever_without_a_collection_takes_the_wps_first_one_on_it(self) -> None:
+        self.assertEqual(self.resolve("A", retriever="archive").collection, "old-a")
 
-    def test_without_a_second_lister_no_collections_are_listed(self) -> None:
-        app_instance.set_instance_config(
-            app_instance.parse_instance_config({**CONFIG, "wps": [{**CONFIG["wps"][1], "id": "B"}]})
+    def test_a_named_collection_is_passed_on(self) -> None:
+        resolved = self.resolve("A", retriever="archive", collection="live-1")
+        self.assertEqual((resolved.retriever, resolved.collection), ("archive", "live-1"))
+
+    def test_a_collection_without_a_retriever_goes_to_the_default_retriever(self) -> None:
+        resolved = self.resolve("A", collection="live-2")
+        self.assertEqual((resolved.retriever, resolved.collection), ("main", "live-2"))
+
+    def test_a_one_corpus_retriever_has_no_collection(self) -> None:
+        resolved = self.resolve("A", retriever="index", collection="ignored")
+        self.assertEqual((resolved.retriever, resolved.type, resolved.collection), ("index", "local", None))
+
+    def test_a_retriever_the_wp_does_not_offer_is_refused(self) -> None:
+        with self.assertRaisesRegex(RetrievalRefused, "Local retrieval is available only for A. Use mSearch for B."):
+            self.resolve("B", retriever="index")
+        with self.assertRaisesRegex(RetrievalRefused, "available only for A, C"):
+            self.resolve("B", retriever="main")
+
+    def test_a_wp_with_a_prefix_may_search_every_retriever_that_lists_collections(self) -> None:
+        self.assertEqual(self.resolve("C", retriever="main", collection="c-live").retriever, "main")
+
+    def test_an_unknown_retriever_is_refused(self) -> None:
+        with self.assertRaisesRegex(RetrievalRefused, "Unknown retriever 'elastic'"):
+            self.resolve("A", retriever="elastic")
+
+    def test_every_option_gets_the_retrievers_default(self) -> None:
+        self.assertEqual(
+            dict(self.resolve("A").options),
+            {"min_relative_score": 0.5, "min_confidence": None, "rescore": False, "mode": "hybrid", "min_score": 0.2},
         )
-        retrievers = fake_retrievers(archive=self.archive)
+        self.assertEqual(
+            dict(self.resolve("A", retriever="index").options),
+            {"min_relative_score": 0.3, "dense_weight": 0.7, "bm25_weight": 0.3, "min_score": 0.2},
+        )
 
-        self.assertEqual(resolve("B", None, "live-old", retrievers), Resolution("archive", "msearch", "live-old"))
-        self.assertEqual(self.archive.collection_refreshes, [])
+    def test_requested_options_are_checked(self) -> None:
+        options = self.resolve("A", options={"rescore": True, "min_confidence": 0.4, "mode": "keyword"}).options
+        self.assertEqual((options["rescore"], options["min_confidence"], options["mode"]), (True, 0.4, "keyword"))
+        for bad in ({"dense_weight": 0.5}, {"min_score": 2}, {"rescore": "yes"}, {"mode": "fuzzy"}, {"min_score": None}):
+            with self.subTest(bad), self.assertRaises(OptionError):
+                self.resolve("A", options=bad)
+
+    def test_top_k_defaults_to_the_instance_config(self) -> None:
+        self.assertEqual(self.resolve("A").top_k, 7)
+        self.assertEqual(self.resolve("A", top_k=0).top_k, 0)
+
+    def test_rerank_follows_the_server_reranker(self) -> None:
+        self.assertFalse(self.resolve("A", rerank={"enabled": True, "weight": 0.5}).rerank.active)
+        reranker = RerankerConfig(model="m", weight=0.4, candidates=30)
+        rerank = self.resolve("A", reranker).rerank
+        self.assertEqual((rerank.active, rerank.weight, rerank.candidates), (True, 0.4, 30))
+        self.assertFalse(self.resolve("A", reranker, rerank={"enabled": False}).rerank.active)
+
+    def test_settings_describe_each_retrievers_options_with_its_defaults(self) -> None:
+        described = {entry["id"]: entry for entry in retrievers_payload()}
+        self.assertEqual(list(described), ["main", "archive", "index"])
+        main_options = {option["name"]: option for option in described["main"]["options"]}
+        self.assertEqual(main_options["min_relative_score"]["default"], 0.5)
+        self.assertEqual(
+            [option["name"] for option in described["main"]["options"] if option["shown"]],
+            ["min_relative_score", "min_confidence", "rescore"],
+        )
+        self.assertIn("warning", main_options["rescore"])
+        self.assertEqual(
+            [option["name"] for option in described["index"]["options"] if option["shown"]], ["min_relative_score"]
+        )
+        self.assertTrue(described["main"]["discovers_collections"])
+        self.assertFalse(described["index"]["discovers_collections"])
 
 
 class EndpointResolutionTests(unittest.TestCase):
@@ -107,52 +159,31 @@ class EndpointResolutionTests(unittest.TestCase):
         main.pipeline.retrievers = fake_retrievers(main=self.main, archive=self.archive, index=self.index)
         self.addCleanup(setattr, main.pipeline, "retrievers", previous)
 
-    def post(self, **body: object) -> dict:
+    def post(self, status: int = 200, **body: object):
         response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
-        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.status_code, status, response.text)
         return response.json()
 
-    def test_retrieve_goes_to_the_resolved_retriever(self) -> None:
-        self.post(wp_id="A", msearch_collection="old-a")
-        self.post(wp_id="A", retrieval_backend="local")
+    def test_retrieve_goes_to_the_named_retriever(self) -> None:
+        self.post(wp_id="A", retrieval={"retriever": "archive", "collection": "old-a"})
+        self.post(wp_id="A", retrieval={"retriever": "index"})
         self.post(wp_id="B")
 
         self.assertEqual(self.main.calls, [])
         self.assertEqual([call["collection"] for call in self.archive.calls], ["old-a", "docs-b"])
         self.assertEqual([call["collection"] for call in self.index.calls], [None])
+        self.assertEqual(self.index.calls[0]["options"]["dense_weight"], 0.7)
 
-    def test_a_type_the_wp_does_not_offer_is_a_400(self) -> None:
-        response = TestClient(main.app).post("/retrieve", json={"question": "q", "wp_id": "B", "retrieval_backend": "local"})
+    def test_a_retriever_the_wp_does_not_offer_is_a_400(self) -> None:
+        detail = self.post(400, wp_id="B", retrieval={"retriever": "index"})["detail"]
+        self.assertIn("Local retrieval is available only for A", detail)
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Local retrieval is available only for A", response.json()["detail"])
+    def test_a_bad_option_is_a_422(self) -> None:
+        detail = self.post(422, wp_id="A", retrieval={"retriever": "index", "options": {"rescore": True}})["detail"]
+        self.assertIn("Unknown option(s) rescore", detail)
 
-
-class RefusedRequestKeyTests(unittest.TestCase):
-    """The answer-cache key is made before the policy refuses a request, so a
-    refused one must still get a key, not an error."""
-
-    def key_input(self, **body: object) -> dict:
-        request = ChatRequest(question="q", **body)
-        return chat_key_input(
-            request, {}, {}, "medium", "test", "test-model", None,
-            settings=main.settings, retrieval_enabled=True,
-            retrievers=main.pipeline.retrievers, reranker=None,
-        )
-
-    def test_a_type_another_wp_offers(self) -> None:
-        app_instance.set_instance_config(app_instance.parse_instance_config(CONFIG))
-
-        self.assertEqual(self.key_input(wp_id="B", retrieval_backend="local")["retrieval_backend"], "local")
-
-    def test_a_type_no_retriever_has(self) -> None:
-        msearch_only = {**CONFIG, "retrievers": CONFIG["retrievers"][:2], "wps": [CONFIG["wps"][1]]}
-        app_instance.set_instance_config(app_instance.parse_instance_config(msearch_only))
-
-        self.assertEqual(self.key_input(retrieval_backend="local")["retrieval_backend"], "local")
-        response = TestClient(main.app).post("/retrieve", json={"question": "q", "retrieval_backend": "local"})
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Local retrieval is not enabled for any WP", response.json()["detail"])
+    def test_unknown_fields_of_the_retrieval_object_are_refused(self) -> None:
+        self.post(422, retrieval={"msearch_collection": "x"})
 
 
 if __name__ == "__main__":

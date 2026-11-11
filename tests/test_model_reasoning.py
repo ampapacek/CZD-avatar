@@ -213,14 +213,13 @@ class ReasoningStreamEndpointTests(unittest.TestCase):
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch("app.main._enforce_collection_policy"),
-            patch("app.main.enforce_retrieval_backend_policy"),
             patch(
                 "app.rag.llm.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),
             ),
         ):
             response = TestClient(main.app).post(
-                "/chat/stream", json={"question": "q", "wp_id": "WP1-historie", "top_k": 0}
+                "/chat/stream", json={"question": "q", "wp_id": "WP1-historie", "retrieval": {"top_k": 0}}
             )
 
         self.assertEqual(response.status_code, 200)

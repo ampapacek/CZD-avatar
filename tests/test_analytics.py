@@ -96,7 +96,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
         response = self.client.post(
             "/retrieve/stream",
             headers={"X-Client-Id": "browser-1", "X-Session-Id": "session-1", "X-Turn-Id": "turn-1"},
-            json={"question": "secret question", "wp_id": "WP1-historie", "top_k": 0},
+            json={"question": "secret question", "wp_id": "WP1-historie", "retrieval": {"top_k": 0}},
         )
         self.assertEqual(response.status_code, 200)
         turns = [event for event in self.events() if event["event"] == "turn"]
@@ -106,6 +106,23 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertEqual(turns[0]["operation"], "retrieve_only")
         serialized = json.dumps(turns[0])
         self.assertNotIn("secret question", serialized)
+
+    def test_a_turn_records_the_retriever_collection_and_options_it_asked_for(self):
+        response = self.client.post(
+            "/retrieve",
+            json={
+                "question": "q",
+                "wp_id": "WP1-historie",
+                "retrieval": {"retriever": "msearch", "collection": "c-1", "top_k": 3, "options": {"rescore": True}},
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        (turn,) = [event for event in self.events() if event["event"] == "turn"]
+        self.assertEqual(
+            {name: turn[name] for name in ("retriever", "collection", "retrieval_options", "top_k")},
+            {"retriever": "msearch", "collection": "c-1", "retrieval_options": {"rescore": True}, "top_k": 3},
+        )
+        self.assertNotIn("msearch_collection", turn)
 
     def test_blocking_and_streaming_llm_calls_are_correlated_without_text(self):
         context = AnalyticsContext("request-1", "turn-1", "browser-1", "session-1", "ui", "test-instance", "provider-1", "server", "answer")
@@ -154,7 +171,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
             response = self.client.post(
                 "/chat",
                 headers={"X-Turn-Id": "turn-budget"},
-                json={"question": "otazka", "wp_id": "WP1-historie", "top_k": 0},
+                json={"question": "otazka", "wp_id": "WP1-historie", "retrieval": {"top_k": 0}},
             )
         self.assertEqual(response.status_code, 200, response.text)
         turn = next(event for event in self.events() if event.get("turn_id") == "turn-budget")
@@ -182,7 +199,6 @@ class AnalyticsEndpointTests(unittest.TestCase):
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch("app.main._enforce_collection_policy"),
-            patch("app.main.enforce_retrieval_backend_policy"),
             patch("app.rag.llm.httpx.Client", return_value=real_client),
         ):
             response = self.client.post(
@@ -192,7 +208,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
                     "X-Session-Id": "session-1",
                     "X-Turn-Id": "turn-stream-1",
                 },
-                json={"question": "secret question", "wp_id": "WP1-historie", "top_k": 0},
+                json={"question": "secret question", "wp_id": "WP1-historie", "retrieval": {"top_k": 0}},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -229,7 +245,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
                     "X-Session-Id": "session-1",
                     "X-Turn-Id": "turn-policy-1",
                 },
-                json={"question": "secret question", "wp_id": "WP2-média", "top_k": 10},
+                json={"question": "secret question", "wp_id": "WP2-média", "retrieval": {"top_k": 10}},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -282,6 +298,17 @@ class UsageReportTests(unittest.TestCase):
         self.assertEqual(len(filter_events(events, args)), 2)
         args = build_parser().parse_args(["--cache-hit", "yes"])
         self.assertEqual(filter_events(events, args), events[2:])
+
+    def test_the_collection_filter_reads_old_and_new_records(self):
+        events = [
+            {"event": "turn", "ts": "2026-08-01T00:00:01Z", "msearch_collection": "c-1"},
+            {"event": "turn", "ts": "2026-11-12T00:00:01Z", "collection": "c-1"},
+            {"event": "turn", "ts": "2026-11-12T00:00:02Z", "collection": "c-2"},
+        ]
+        args = build_parser().parse_args(["--collection", "c-1"])
+        self.assertEqual(filter_events(events, args), events[:2])
+        counts = {row["collection"]: row["count"] for row in build_report(events, 0)["rows"] if row.get("section") == "collection"}
+        self.assertEqual(counts, {"c-1": 2, "c-2": 1})
 
 
 if __name__ == "__main__":

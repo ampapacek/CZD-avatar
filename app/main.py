@@ -37,15 +37,14 @@ from app.chat.analytics_fields import key_source as turn_key_source, turn_fields
 from app.chat.turn import TurnDeps, TurnEvent, collect_turn, run_turn
 from app.chat.policy import (
     enforce_collection_policy,
-    enforce_retrieval_backend_policy,
     require_known_wp,
 )
 from app.chat.request import (
     output_budget_length,
     resolve_chat_placeholders,
     resolve_llm_request,
+    resolve_retrieval,
     retrieval_enabled,
-    retrieval_params,
 )
 from app.auth import (
     AuthMiddleware,
@@ -99,7 +98,7 @@ from app.rag.model_metadata import (
     resolve_reasoning_support,
 )
 from app.rag.pipeline import RAGPipeline
-from app.retrieval.legacy import settings_retrieval_payload, use_live_collections, wp_collections_payload
+from app.retrieval.resolve import retrievers_payload, use_live_collections, wp_collections_payload
 from app.retrieval.registry import missing_extras
 from app.retrieval.reranker import RerankerConfig, build_reranker, reranker_model_available
 from app.rag.prompt_presets import (
@@ -603,7 +602,12 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
             for record in effective_global_placeholders(settings.placeholders_path)
         ],
         **_llm_settings_payload(),
-        **settings_retrieval_payload(pipeline.retrievers.type_names(), _rerank_defaults()),
+        "retrieval": {
+            "top_k": instance_config().retrieval.top_k,
+            "top_k_max": 50,
+            "retrievers": retrievers_payload(),
+            "reranker": _reranker_payload(),
+        },
         "token_budget_defaults": {
             "context_window_tokens": settings.context_window_tokens,
             "output_token_budget_short": settings.output_token_budget_short,
@@ -627,21 +631,21 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
     }
 
 
-def _rerank_defaults() -> dict[str, object]:
+def _reranker_payload() -> dict[str, object]:
     """The reranker's defaults; without a [reranker] it is not available.
 
-    ``rerank_enabled`` says whether a request that leaves reranking out gets
-    it: with a reranker whose weight is above 0.
+    ``enabled`` says whether a request that leaves reranking out gets it: with
+    a reranker whose weight is above 0.
     """
 
     config = pipeline.reranker_config
     shown = config or RerankerConfig(model="")
     return {
-        "rerank_enabled": config is not None and config.weight > 0,
-        "rerank_weight": shown.weight,
-        "rerank_model": shown.model,
-        "rerank_candidates": shown.candidates,
-        "rerank_available": config is not None and reranker_model_available(config.model),
+        "available": config is not None and reranker_model_available(config.model),
+        "enabled": config is not None and config.weight > 0,
+        "model": shown.model,
+        "weight": shown.weight,
+        "candidates": shown.candidates,
     }
 
 
@@ -657,7 +661,7 @@ def _wps_payload_with_live_collections(force_refresh: bool = False) -> list[dict
     payload = wp_public_payload()
     builtin_overrides = load_builtin_prompt_overrides(settings.prompt_presets_path)
     for wp in payload:
-        wp["collections"] = wp_collections_payload(wp["collections"])
+        wp["collections"] = wp_collections_payload(get_wp_config(wp["id"]))
         for prompt in wp["builtin_prompts"]:
             override = builtin_overrides.get(prompt["id"])
             if override is not None:
@@ -1280,7 +1284,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         # gated (e.g. WP2) content from reaching a provider outside AI Ufal, so
         # the selected provider is irrelevant for retrieval and must not cause a
         # spurious accept/reject based on the server's default provider.
-        enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+        retrieval = resolve_retrieval(request, pipeline.reranker_config)
         retrieval_query = (
             request.retrieval_query.strip()
             if request.retrieval_query is not None
@@ -1291,7 +1295,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         retrieval_timings: dict[str, float | None] = {}
         chunks, baseline_chunks = pipeline.retrieve_with_baseline(
             retrieval_query,
-            retrieval_params(request, pipeline.retrievers),
+            retrieval.params(),
             timings=retrieval_timings,
         )
         retrieval_ms = ms(retrieval_timings.get("retrieval_seconds") or 0.0)
@@ -1327,7 +1331,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
         try:
             # No mSearch provider gate here for the same reason as /retrieve:
             # retrieve-only never sends chunks to an LLM provider.
-            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
+            retrieval = resolve_retrieval(request, pipeline.reranker_config)
             retrieval_query = (
                 request.retrieval_query.strip()
                 if request.retrieval_query is not None
@@ -1336,7 +1340,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             if not retrieval_query:
                 raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
             retrieval_started = time.perf_counter()
-            candidates = pipeline.retrieve_candidates(retrieval_query, retrieval_params(request, pipeline.retrievers))
+            candidates = pipeline.retrieve_candidates(retrieval_query, retrieval.params())
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
             baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
             if candidates.rerank_active and candidates.baseline:
@@ -1449,6 +1453,7 @@ def _chat_cache_key(request: ChatRequest) -> str | None:
         return None
     try:
         provider, model, _, base_url = _resolve_llm_request(request)
+        retrieval = resolve_retrieval(request, pipeline.reranker_config) if _retrieval_enabled(request) else None
     except HTTPException:
         return None
     placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
@@ -1463,9 +1468,7 @@ def _chat_cache_key(request: ChatRequest) -> str | None:
             model,
             base_url,
             settings=settings,
-            retrieval_enabled=_retrieval_enabled(request),
-            retrievers=pipeline.retrievers,
-            reranker=pipeline.reranker_config,
+            retrieval=retrieval,
         )
     )
 
@@ -1493,7 +1496,6 @@ def _turn_deps() -> TurnDeps:
         analytics=analytics,
         resolve_llm=_resolve_llm_request,
         enforce_collection_policy=_enforce_collection_policy,
-        enforce_backend_policy=enforce_retrieval_backend_policy,
         reasoning_payload=_reasoning_payload,
         answer_cache=_get_answer_cache,
         count_request=count_request,
@@ -1565,9 +1567,6 @@ def _answer_cache_entries(cache: AnswerCache) -> list[dict[str, object]]:
     configuration or cache version: an identical request now has another key,
     so such an entry is never hit again."""
 
-    def as_stored(value: object) -> object:
-        # Path and similar values compared in their JSON form.
-        return json.loads(json.dumps(value, ensure_ascii=False, default=str))
     names = {
         **builtin_prompt_names(),
         **{preset["id"]: preset.get("name") for preset in _shared_presets()},
@@ -1576,19 +1575,12 @@ def _answer_cache_entries(cache: AnswerCache) -> list[dict[str, object]]:
     for entry in entries:
         # The entry's settings are those of the parts that ran for it.
         server = entry.pop("server") or {}
-        current = answer_cache.current_server_settings(
-            list(server),
-            settings,
-            wp_id=entry["wp_id"],
-            retrieval_backend=entry.pop("retrieval_backend"),
-            collection=None if entry["collection"] == answer_cache.NO_SOURCES_COLLECTION else entry["collection"],
-            retrievers=pipeline.retrievers,
-            reranker=pipeline.reranker_config,
-        )
+        retriever = entry["retriever"] if entry["collection"] != answer_cache.NO_SOURCES_COLLECTION else None
+        current = answer_cache.server_settings(settings, retriever, bool(server.get("reranker")))
         entry["stale"] = (
             entry.pop("cache_version") != ANSWER_CACHE_VERSION
             or current is None
-            or server != {name: as_stored(value) for name, value in current.items()}
+            or server != current
         )
         entry["prompt_preset_name"] = names.get(entry["prompt_preset_id"])
     return entries

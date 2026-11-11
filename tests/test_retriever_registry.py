@@ -38,7 +38,6 @@ class RetrieversTests(unittest.TestCase):
         )
 
         self.assertEqual(retrievers.ids(), ["one", "two"])
-        self.assertEqual(retrievers.type_names(), ["kind"])
         self.assertEqual(built, [])
         self.assertIs(retrievers.get("one"), retrievers.get("one"))
         # Built from its own entry's config.
@@ -178,7 +177,7 @@ class PipelineRetrieverChoiceTests(unittest.TestCase):
 
 
 class RequestToRetrieverTests(unittest.TestCase):
-    """The flat request fields reach the retriever as collection, limit and options."""
+    """The request's ``retrieval`` object reaches the retriever as collection, limit and options."""
 
     def retrieve(self, body: dict) -> tuple[dict, dict]:
         retriever = main.pipeline.retrievers.get("msearch")
@@ -188,24 +187,27 @@ class RequestToRetrieverTests(unittest.TestCase):
         (call,) = retriever.calls
         return call, response.json()
 
-    def test_settings_offer_the_registered_retrievers(self) -> None:
+    def test_settings_describe_the_configured_retrievers(self) -> None:
         payload = TestClient(main.app).get("/settings").json()
 
-        self.assertEqual(payload["retrieval_backends"], ["msearch", "local"])
+        self.assertEqual([entry["id"] for entry in payload["retrieval"]["retrievers"]], ["msearch", "local"])
+        self.assertEqual(payload["retrieval"]["top_k"], retrieval_top_k())
 
     def test_every_retrieval_field_is_passed_on(self) -> None:
         call, payload = self.retrieve(
             {
-                "top_k": 4,
-                "retrieval_backend": "msearch",
-                "msearch_collection": "chosen",
-                "msearch_mode": "semantic",
-                "msearch_min_confidence": 0.4,
-                "msearch_rescore": True,
-                "min_score": 0.1,
-                "min_relative_score": 0.2,
-                "dense_weight": 0.6,
-                "bm25_weight": 0.4,
+                "retrieval": {
+                    "retriever": "msearch",
+                    "collection": "chosen",
+                    "top_k": 4,
+                    "options": {
+                        "mode": "semantic",
+                        "min_confidence": 0.4,
+                        "rescore": True,
+                        "min_score": 0.1,
+                        "min_relative_score": 0.2,
+                    },
+                }
             }
         )
 
@@ -221,30 +223,20 @@ class RequestToRetrieverTests(unittest.TestCase):
                     "rescore": True,
                     "min_score": 0.1,
                     "min_relative_score": 0.2,
-                    "dense_weight": 0.6,
-                    "bm25_weight": 0.4,
                 },
             },
         )
         self.assertEqual([chunk["chunk_id"] for chunk in payload["retrieved_chunks"]], ["c1"])
         self.assertEqual(payload["retrieved_chunks"][0]["citation_id"], "Z1")
 
-    def test_omitted_fields_leave_the_defaults_to_the_retriever(self) -> None:
+    def test_omitted_fields_are_the_configured_defaults(self) -> None:
         call, _ = self.retrieve({})
 
         # The WP's default collection (the default WP here).
         self.assertEqual((call["collection"], call["limit"]), ("00000000-0000-4000-8000-000000000001", retrieval_top_k()))
         self.assertEqual(
             call["options"],
-            {
-                "mode": None,
-                "min_confidence": None,
-                "rescore": None,
-                "min_score": None,
-                "min_relative_score": None,
-                "dense_weight": 0.7,
-                "bm25_weight": 0.3,
-            },
+            {"mode": "hybrid", "min_confidence": None, "rescore": False, "min_score": 0.2, "min_relative_score": 0.3},
         )
 
 

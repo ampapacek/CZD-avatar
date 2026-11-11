@@ -19,7 +19,7 @@ import logging
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
@@ -38,7 +38,7 @@ from app.chat import answer_cache
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.answer_cache import AnswerCache, replay_pieces
 from app.chat.conversation import conversation_compaction_needed, resolve_conversation_context
-from app.chat.request import output_budget_length, resolve_chat_placeholders, retrieval_enabled, retrieval_params
+from app.chat.request import output_budget_length, resolve_chat_placeholders, resolve_retrieval, retrieval_enabled
 from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
 from app.models import ChatRequest
@@ -47,7 +47,8 @@ from app.rag.llm import REASONING as LLM_REASONING
 from app.rag.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
-from app.retrieval.legacy import policy_collection
+from app.retrieval.base import RetrievalParams
+from app.retrieval.resolve import ResolvedRetrieval
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +90,6 @@ class TurnDeps:
     resolve_llm: Callable[[ChatRequest], tuple[str, str, str | None, str | None]]
     # (wp_id, collection, provider, base_url); raises when not allowed.
     enforce_collection_policy: Callable[[str | None, str, str, str | None], None]
-    # (wp_id, retrieval_backend); raises when not allowed.
-    enforce_backend_policy: Callable[[str | None, str | None], None]
     # (model, provider, effort) -> request fragment for the answering call.
     reasoning_payload: Callable[[str | None, str | None, str | None], dict[str, object]]
     # The answer cache, or None when it is switched off.
@@ -109,6 +108,8 @@ class AnswerContext:
     llm: ResolvedLLM
     key_source: str
     use_sources: bool
+    # None when the request does not retrieve.
+    retrieval: ResolvedRetrieval | None
     placeholder_defs: dict[str, Any]
     selections: dict[str, str]
     length: str
@@ -221,10 +222,8 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         "retrieval_query_rewrite_skip_reason": rewrite_skip,
     }
     retrieval_started = time.perf_counter()
-    retrieval = retrieval_params(request, pipeline.retrievers)
-    candidates = pipeline.retrieve_candidates(
-        retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
-    )
+    retrieval = ctx.retrieval.params() if use_sources and ctx.retrieval is not None else RetrievalParams(top_k=0)
+    candidates = pipeline.retrieve_candidates(retrieval_query, retrieval)
     progress.retrieval_ms = ms(time.perf_counter() - retrieval_started)
     baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
     # When reranking is active, show the first-stage hits immediately so the
@@ -413,6 +412,16 @@ def run_turn(
     length = output_budget_length(placeholder_defs, selections)
     use_sources = retrieval_enabled(request)
     initial_fields = {**fields, "cache_hit": False}
+    # Resolved before the stream starts, for the cache key; a refused retriever
+    # or a bad option is reported from inside the stream. Without sources the
+    # retrieval settings do not matter.
+    retrieval: ResolvedRetrieval | None = None
+    retrieval_error: HTTPException | None = None
+    if use_sources:
+        try:
+            retrieval = resolve_retrieval(request, deps.pipeline.reranker_config)
+        except HTTPException as exc:
+            retrieval_error = exc
     # Resolved before the stream starts, because the cache key needs the
     # resolved model; an error is reported from inside the stream.
     llm: ResolvedLLM | None = None
@@ -421,7 +430,11 @@ def run_turn(
         llm = ResolvedLLM(*deps.resolve_llm(request))
     except HTTPException as exc:
         resolve_error = exc
-    cache = deps.answer_cache() if llm is not None and answer_cache.is_cacheable(request) else None
+    cache = (
+        deps.answer_cache()
+        if llm is not None and retrieval_error is None and answer_cache.is_cacheable(request)
+        else None
+    )
     cache_input: dict[str, object] | None = None
     cache_key: str | None = None
     cached: dict[str, object] | None = None
@@ -435,9 +448,7 @@ def run_turn(
             llm.model,
             llm.base_url,
             settings=settings,
-            retrieval_enabled=use_sources,
-            retrievers=deps.pipeline.retrievers,
-            reranker=deps.pipeline.reranker_config,
+            retrieval=retrieval,
         )
         cache_key = answer_cache.cache_key(cache_input)
         if not request.bypass_cache:
@@ -446,13 +457,14 @@ def run_turn(
     quota_headers = {} if cached is not None else deps.count_request()
 
     def enforce_policy() -> None:
+        if retrieval_error is not None:
+            raise retrieval_error
         deps.enforce_collection_policy(
             request.wp_id,
-            policy_collection(request.wp_id, request.msearch_collection),
+            (retrieval.collection if retrieval is not None else None) or "",
             llm.provider,
             llm.base_url,
         )
-        deps.enforce_backend_policy(request.wp_id, request.retrieval_backend)
 
     def resolved_fields() -> dict[str, object]:
         return {
@@ -562,6 +574,7 @@ def run_turn(
                 llm=llm,
                 key_source=str(turn_fields["key_source"]),
                 use_sources=use_sources,
+                retrieval=retrieval,
                 placeholder_defs=placeholder_defs,
                 selections=selections,
                 length=length,

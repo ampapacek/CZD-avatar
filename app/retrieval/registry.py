@@ -118,11 +118,6 @@ class Retrievers:
     def ids(self) -> list[str]:
         return list(self._entries)
 
-    def type_names(self) -> list[str]:
-        """The types of the configured retrievers, each once, in config order."""
-
-        return list(dict.fromkeys(entry.type for entry in self._entries.values()))
-
     def discovering_ids(self) -> list[str]:
         """The retrievers that can list their collections."""
 

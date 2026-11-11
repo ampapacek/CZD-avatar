@@ -1,38 +1,62 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # The browser's id for the shared items it saved ("owner-" + a UUID). It is
 # stored with every item, so its length is bounded like the rest of the item.
 OWNER_ID_MAX_LENGTH = 128
-RetrievalBackend = Literal["msearch", "local"]
-MSearchMode = Literal["hybrid", "semantic", "keyword"]
+
+
+class RerankRequest(BaseModel):
+    """The optional reranker stage. None: the server's ``[reranker]`` default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    weight: float | None = Field(default=None, ge=0.0, le=1.0)
+    candidates: int | None = Field(default=None, ge=1, le=500)
+
+
+class RetrievalRequest(BaseModel):
+    """Where and how a request retrieves.
+
+    ``retriever`` is the id of a ``[[retrievers]]`` entry and ``collection``
+    that retriever's own collection id (None for a retriever that is one
+    corpus). Both None: the WP's default collection. ``options`` are checked
+    against the retriever type's descriptors; a missing one is the
+    retriever's configured default.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    retriever: str | None = None
+    collection: str | None = None
+    top_k: int | None = Field(default=None, ge=0, le=50)
+    options: dict[str, Any] = Field(default_factory=dict)
+    rerank: RerankRequest = Field(default_factory=RerankRequest)
 
 
 class RetrieveRequest(BaseModel):
+    # A field the server does not know is an error, not silently ignored: an
+    # old client's retrieval fields would otherwise fall back to the defaults.
+    model_config = ConfigDict(extra="forbid")
+
     question: str
     retrieval_query: str | None = None
     wp_id: str | None = None
-    top_k: int | None = Field(default=None, ge=0, le=50)
-    retrieval_backend: RetrievalBackend | None = None
-    msearch_collection: str | None = None
-    msearch_mode: MSearchMode | None = None
-    msearch_min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-    msearch_rescore: bool | None = None
-    dense_weight: float = Field(default=0.7, ge=0.0, le=1.0)
-    bm25_weight: float = Field(default=0.3, ge=0.0, le=1.0)
-    min_score: float | None = Field(default=None, ge=0.0, le=1.0)
-    min_relative_score: float | None = Field(default=None, ge=0.0, le=1.0)
-    rerank_enabled: bool | None = None
-    rerank_weight: float | None = Field(default=None, ge=0.0, le=1.0)
-    rerank_candidates: int | None = Field(default=None, ge=1, le=500)
+    retrieval: RetrievalRequest = Field(default_factory=RetrievalRequest)
     prompt_preset_id: str | None = None
+    # Display only: the saved history entry's label.
+    prompt_preset_name: str | None = None
     query_transform_ms: int | None = Field(default=None, ge=0)
     query_transform_kind: Literal["llm", "other"] | None = None
 
 
 class ChatRequest(BaseModel):
+    # As RetrieveRequest: unknown fields are refused.
+    model_config = ConfigDict(extra="forbid")
+
     question: str
     retrieval_query: str | None = None
     use_retrieval_query_for_answer: bool = False
@@ -62,24 +86,14 @@ class ChatRequest(BaseModel):
     # One of the effort values the selected model declares in
     # data/models.json; anything else is ignored server-side.
     reasoning_effort: str | None = Field(default=None, max_length=32)
-    top_k: int | None = Field(default=None, ge=0, le=50)
-    retrieval_backend: RetrievalBackend | None = None
+    retrieval: RetrievalRequest = Field(default_factory=RetrievalRequest)
     llm_provider: str | None = None
-    msearch_collection: str | None = None
-    msearch_mode: MSearchMode | None = None
-    msearch_min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-    msearch_rescore: bool | None = None
     model: str | None = None
     llm_base_url: str | None = None
     llm_api_key: str | None = None
-    dense_weight: float = Field(default=0.7, ge=0.0, le=1.0)
-    bm25_weight: float = Field(default=0.3, ge=0.0, le=1.0)
-    min_score: float | None = Field(default=None, ge=0.0, le=1.0)
-    min_relative_score: float | None = Field(default=None, ge=0.0, le=1.0)
-    rerank_enabled: bool | None = None
-    rerank_weight: float | None = Field(default=None, ge=0.0, le=1.0)
-    rerank_candidates: int | None = Field(default=None, ge=1, le=500)
     prompt_preset_id: str | None = None
+    # Display only: the saved history entry's label.
+    prompt_preset_name: str | None = None
     query_transform_ms: int | None = Field(default=None, ge=0)
     query_transform_kind: Literal["llm", "other"] | None = None
     # Generate a fresh answer even when the answer cache has one ("Vygenerovat

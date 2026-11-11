@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from app.instance import is_valid_wp_id, wp_allowed_providers
-from app.retrieval.legacy import COLLECTION_RESTRICTED_DETAIL, backend_refusal
+
+# The provider policy's refusal, as the browser shows it.
+COLLECTION_RESTRICTED_DETAIL = "This collection is available only with the provider(s): {providers}."
 
 
 def provider_is(
@@ -57,9 +59,3 @@ def require_known_wp(wp_id: str | None) -> None:
     candidate = (wp_id or "").strip()
     if candidate and not is_valid_wp_id(candidate):
         raise HTTPException(status_code=400, detail=f"Unknown WP '{candidate}'.")
-
-
-def enforce_retrieval_backend_policy(wp_id: str | None, retrieval_backend: str | None) -> None:
-    refusal = backend_refusal(wp_id, retrieval_backend)
-    if refusal is not None:
-        raise HTTPException(status_code=400, detail=refusal)

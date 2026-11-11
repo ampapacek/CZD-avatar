@@ -6,7 +6,7 @@ from app.analytics import endpoint_host, question_metadata
 from app.config import Settings
 from app.models import ChatRequest, RetrieveRequest
 from app.instance import builtin_prompt_names, resolve_wp_id
-from app.retrieval.legacy import analytics_retrieval_fields, default_type
+from app.instance import default_collection
 
 
 def prompt_kind(prompt_id: str | None) -> str:
@@ -36,7 +36,7 @@ def turn_fields(
     base_url: str | None = None,
     key_source: str = "none",
 ) -> dict[str, object]:
-    backend = body.retrieval_backend or default_type(body.wp_id)
+    retrieval = body.retrieval
     use_sources = getattr(body, "use_sources", True)
     return {
         **question_metadata(body.question, known_questions),
@@ -50,17 +50,15 @@ def turn_fields(
         "key_source": key_source,
         "prompt_kind": prompt_kind(body.prompt_preset_id),
         "prompt_id": body.prompt_preset_id,
-        "retrieval_backend": backend,
         "use_sources": use_sources,
-        **analytics_retrieval_fields(body, backend, use_sources),
-        "top_k": body.top_k,
-        "dense_weight": body.dense_weight,
-        "bm25_weight": body.bm25_weight,
-        "min_score": body.min_score,
-        "min_relative_score": body.min_relative_score,
-        "rerank_enabled": body.rerank_enabled,
-        "rerank_weight": body.rerank_weight,
-        "rerank_candidates": body.rerank_candidates,
+        # As the request sent them; an omitted value is the server default.
+        "retriever": retrieval.retriever or default_collection(body.wp_id).retriever,
+        "collection": retrieval.collection if use_sources else None,
+        "retrieval_options": dict(retrieval.options),
+        "top_k": retrieval.top_k,
+        "rerank_enabled": retrieval.rerank.enabled,
+        "rerank_weight": retrieval.rerank.weight,
+        "rerank_candidates": retrieval.rerank.candidates,
         "query_transform_ms": body.query_transform_ms,
         "query_transform_kind": body.query_transform_kind,
         "retrieval_query_was_rewritten": None,

@@ -46,7 +46,7 @@ class NoSourcesChatTests(unittest.TestCase):
                         {"role": "assistant", "content": "Reformátor."},
                     ],
                     rewrite_query_for_retrieval=True,
-                    top_k=top_k,
+                    retrieval={"top_k": top_k},
                     use_sources=use_sources,
                 )
 
@@ -63,7 +63,7 @@ class NoSourcesChatTests(unittest.TestCase):
     def test_a_query_transform_can_still_drive_the_answer(self) -> None:
         response, llm = self._chat(
             question="Původní dotaz",
-            top_k=10,
+            retrieval={"top_k": 10},
             retrieval_query="Translated question",
             use_retrieval_query_for_answer=True,
             use_sources=False,
@@ -104,16 +104,16 @@ class NoSourcesEndpointTests(unittest.TestCase):
                 json={
                     "question": "Co je mediální gramotnost?",
                     "wp_id": "WP2-média",
-                    "msearch_collection": next(iter(restricted_remote_collection_ids())),
                     "user_prompt_template": "{question}\n{retrieved_snippets}",
                     **body,
+                    "retrieval": {"collection": next(iter(restricted_remote_collection_ids())), **body.get("retrieval", {})},
                 },
             )
         self.assertEqual(main.pipeline.retrievers.get("msearch").calls, [])
         return response.text, upstream_bodies
 
     def test_stream_skips_retrieval_and_the_provider_restriction(self) -> None:
-        for body in ({"use_sources": False, "top_k": 10}, {"top_k": 0}):
+        for body in ({"use_sources": False, "retrieval": {"top_k": 10}}, {"retrieval": {"top_k": 0}}):
             with self.subTest(**body):
                 text, upstream_bodies = self._stream(body)
 

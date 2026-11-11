@@ -119,12 +119,12 @@ class RetrieveStreamEndpointTests(unittest.TestCase):
             "/retrieve/stream",
             json={
                 "question": "q",
-                "retrieval_backend": "msearch",
-                "msearch_rescore": True,
-                "rerank_enabled": True,
-                "rerank_weight": 1.0,
-                "rerank_candidates": 5,
-                "top_k": 3,
+                "retrieval": {
+                    "retriever": "msearch",
+                    "top_k": 3,
+                    "options": {"rescore": True},
+                    "rerank": {"enabled": True, "weight": 1.0, "candidates": 5},
+                },
             },
         )
 
@@ -159,11 +159,11 @@ class NoRerankerTests(unittest.TestCase):
     def test_settings_report_no_reranker(self):
         self.assertIsNone(main.pipeline.reranker)
 
-        defaults = TestClient(main.app).get("/settings").json()["retrieval_defaults"]
+        reranker = TestClient(main.app).get("/settings").json()["retrieval"]["reranker"]
 
         self.assertEqual(
-            {key: defaults[key] for key in ("rerank_enabled", "rerank_available", "rerank_model", "rerank_weight")},
-            {"rerank_enabled": False, "rerank_available": False, "rerank_model": "", "rerank_weight": 0.0},
+            {key: reranker[key] for key in ("enabled", "available", "model", "weight")},
+            {"enabled": False, "available": False, "model": "", "weight": 0.0},
         )
 
     def test_with_a_reranker_it_runs_by_default_at_its_weight(self):

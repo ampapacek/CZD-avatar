@@ -122,7 +122,7 @@ class AdminEndpointTests(AdminTestCase):
     def test_filters_and_bulk_delete(self) -> None:
         jan = self.done(self.ask())["cache_key"]
         self.ask(question="Kdo byl Žižka?")
-        self.ask(question="Kdo byl Žižka?", top_k=3)
+        self.ask(question="Kdo byl Žižka?", retrieval={"top_k": 3})
         self.cache.pin(jan)
         self.assertEqual(self.listing(pinned=True)["matching"], 1)
         self.assertEqual(self.listing(pinned=False)["matching"], 2)
@@ -140,9 +140,9 @@ class AdminEndpointTests(AdminTestCase):
         self.assertEqual([entry["key"] for entry in self.listing()["entries"]], [jan])
 
     def test_profile_and_collection_filters(self) -> None:
-        self.ask(prompt_preset_id="wp1-ucitel", retrieval_backend="msearch", msearch_collection="col-a")
-        self.ask(prompt_preset_id="wp1-ucitel", retrieval_backend="msearch", msearch_collection="col-b")
-        self.ask(prompt_preset_id="wp1-laik", msearch_collection="__no_sources__", use_sources=False)
+        self.ask(prompt_preset_id="wp1-ucitel", retrieval={"retriever": "msearch", "collection": "col-a"})
+        self.ask(prompt_preset_id="wp1-ucitel", retrieval={"retriever": "msearch", "collection": "col-b"})
+        self.ask(prompt_preset_id="wp1-laik", use_sources=False)
         listed = self.listing()
         self.assertEqual(
             sorted(entry["collection"] for entry in listed["entries"]), ["__no_sources__", "col-a", "col-b"]

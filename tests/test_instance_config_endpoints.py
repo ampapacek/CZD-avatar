@@ -151,7 +151,7 @@ class RestrictedChatEndToEndTests(unittest.TestCase):
                 json={
                     "question": "Cokoliv?",
                     "wp_id": "WP2-média",
-                    "msearch_collection": RESTRICTED_COLLECTION,
+                    "retrieval": {"collection": RESTRICTED_COLLECTION},
                     "llm_provider": "test",
                     "llm_base_url": "https://example.com/api",
                 },

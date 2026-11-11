@@ -201,7 +201,7 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
                     "conversation_summary_trigger_tokens": 256,
                     "context_window_tokens": 4096,
                     "wp_id": "WP1-historie",
-                    "top_k": 2,
+                    "retrieval": {"top_k": 2},
                 },
             )
 
@@ -234,7 +234,7 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
                     "context_window_tokens": 1024,
                     "output_token_budget_short": 384,
                     "wp_id": "WP1-historie",
-                    "top_k": 10,
+                    "retrieval": {"top_k": 10},
                 },
             )
 

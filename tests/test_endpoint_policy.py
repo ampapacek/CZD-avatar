@@ -23,7 +23,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
             "/retrieve",
             json={
                 "question": "Cokoliv?",
-                "msearch_collection": self.gated_collection,
+                "retrieval": {"collection": self.gated_collection},
             },
         )
         self.assertEqual(response.status_code, 200, response.text)
@@ -34,7 +34,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
             json={
                 "question": "Cokoliv?",
                 "wp_id": "WP3-právo",
-                "retrieval_backend": "local",
+                "retrieval": {"retriever": "local"},
             },
         )
         self.assertEqual(response.status_code, 400, response.text)
@@ -48,7 +48,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
                 "/chat",
                 json={
                     "question": "Cokoliv?",
-                    "msearch_collection": self.gated_collection,
+                    "retrieval": {"collection": self.gated_collection},
                     "llm_base_url": "https://example.com/api",
                 },
             )
@@ -61,7 +61,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
             json={
                 "question": "Cokoliv?",
                 "wp_id": "WP2-média",
-                "retrieval_backend": "local",
+                "retrieval": {"retriever": "local"},
             },
         )
         self.assertEqual(response.status_code, 400, response.text)
@@ -101,6 +101,26 @@ class PolicyErrorStatusTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         wp1 = next(wp for wp in response.json()["wps"] if wp["id"] == "WP1-historie")
         self.assertEqual(wp1["default_collection_id"], "configured-id")
+
+    def test_settings_collections_name_their_retriever_and_keep_the_other_retrievers_ones(self) -> None:
+        main.pipeline.retrievers.get("msearch").collections = [
+            {"collection_id": "live-id", "collection_name": "wp1-histoedu-2026-06-01", "last_modified": "2026-06-01"},
+        ]
+
+        wps = {wp["id"]: wp for wp in self.client.get("/settings").json()["wps"]}
+
+        # The live list replaces the configured mSearch collection; the local one stays.
+        self.assertEqual(
+            wps["WP1-historie"]["collections"],
+            [
+                {"id": "live-id", "label": "wp1-histoedu-2026-06-01", "retriever": "msearch", "collection": "live-id"},
+                {"id": "wp1-local", "label": "Místní index", "retriever": "local", "collection": None},
+            ],
+        )
+        self.assertEqual(wps["WP1-historie"]["default_collection_id"], "live-id")
+        # Without a live list: the configured ones.
+        self.assertEqual(wps["WP2-média"]["collections"][0]["retriever"], "msearch")
+        self.assertTrue(wps["WP2-média"]["collections"][0]["collection"])
 
 
 class IngestEndpointTests(unittest.TestCase):

@@ -43,6 +43,13 @@ def percentile(values: Iterable[float], percentile_value: float) -> float | None
     return ordered[rank]
 
 
+def event_collection(event: dict[str, Any]) -> str | None:
+    """The collection a turn searched; records written before the retrievers
+    were configured call it ``msearch_collection``."""
+
+    return event.get("collection", event.get("msearch_collection"))
+
+
 def filter_events(events: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
     filters = {
         "event": args.event,
@@ -51,7 +58,6 @@ def filter_events(events: list[dict[str, Any]], args: argparse.Namespace) -> lis
         "provider": args.provider,
         "requested_model": args.model,
         "endpoint_host": args.endpoint,
-        "msearch_collection": args.collection,
         "prompt_id": args.prompt,
         "key_source": args.key_source,
         "status": args.status,
@@ -66,6 +72,8 @@ def filter_events(events: list[dict[str, Any]], args: argparse.Namespace) -> lis
         if args.to_date and day > args.to_date:
             continue
         if any(value is not None and event.get(key) != value for key, value in filters.items()):
+            continue
+        if args.collection is not None and event_collection(event) != args.collection:
             continue
         # Events from before the answer cache have no flag: they are misses.
         if args.cache_hit is not None and bool(event.get("cache_hit")) != (args.cache_hit == "yes"):
@@ -100,8 +108,9 @@ def build_report(events: list[dict[str, Any]], skipped: int) -> dict[str, Any]:
     })
     rows += count_rows(turns, ("operation",), "operation")
     rows += count_rows(turns, ("is_prepared_question", "is_default_question"), "question_kind")
-    for field in ("provider", "requested_model", "upstream_model", "endpoint_host", "msearch_collection", "prompt_id", "key_source"):
+    for field in ("provider", "requested_model", "upstream_model", "endpoint_host", "prompt_id", "key_source"):
         rows += count_rows(turns, (field,), field)
+    rows += count_rows([{"collection": event_collection(event)} for event in turns], ("collection",), "collection")
     rows += count_rows(calls, ("purpose", "key_source"), "upstream_calls")
     rows += count_rows(turns, ("status", "error_code"), "outcomes")
     rows += count_rows([{"cache_hit": bool(event.get("cache_hit"))} for event in turns], ("cache_hit",), "cache_hit")

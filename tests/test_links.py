@@ -130,7 +130,7 @@ class PipelineHookTests(unittest.TestCase):
         from app import main
 
         main.pipeline.retrievers.get("msearch").snippets = [self.snippet]
-        response = TestClient(main.app).post("/retrieve", json={"question": "q", "wp_id": "A", "top_k": 1})
+        response = TestClient(main.app).post("/retrieve", json={"question": "q", "wp_id": "A", "retrieval": {"top_k": 1}})
         self.assertEqual(response.status_code, 200, response.text)
         (chunk,) = response.json()["retrieved_chunks"]
         self.assertEqual(chunk["metadata"]["url"], PUBLIC + "d.pdf#page=2")

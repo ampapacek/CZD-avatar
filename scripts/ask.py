@@ -68,7 +68,7 @@ def main() -> None:
             ChatRequest(
                 question=args.question,
                 selections=selections,
-                top_k=args.top_k,
+                retrieval={"top_k": args.top_k},
                 use_sources=not args.no_sources,
                 bypass_cache=args.no_cache,
             )

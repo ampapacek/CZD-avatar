@@ -24,13 +24,13 @@ def browser_body(app_settings, wp, profile, provider, question):
 
     defaults = app_settings["prompt_defaults"]
     budgets = app_settings["token_budget_defaults"]
-    retrieval = app_settings["retrieval_defaults"]
-    msearch = app_settings["msearch_defaults"]
+    retrieval = app_settings["retrieval"]
     shared_defs = {record["name"]: record for record in app_settings["placeholders"]}
     effective_defs = {**shared_defs, **(profile.get("placeholders") or {})}
     model = provider["default_model"]
     collections = wp["collections"]
     collection = next(c for c in collections if c["id"] == wp["default_collection_id"])
+    retriever = next(r for r in retrieval["retrievers"] if r["id"] == collection["retriever"])
     return {
         "question": question,
         "wp_id": wp["id"],
@@ -59,14 +59,14 @@ def browser_body(app_settings, wp, profile, provider, question):
         "llm_api_key": None,
         "reasoning_effort": None,
         "admin_password": None,
-        "top_k": msearch["max_results"],
-        "retrieval_backend": "msearch",
-        "msearch_collection": collection["msearch_collection_id"],
-        "msearch_mode": "hybrid",
-        "msearch_min_confidence": msearch["min_confidence"],
-        "msearch_rescore": retrieval["msearch_rescore"],
-        "min_relative_score": retrieval["min_relative_score"],
-        "rerank_enabled": False,
+        # The shown options with their defaults; never a reranker.
+        "retrieval": {
+            "retriever": collection["retriever"],
+            "collection": collection["collection"],
+            "top_k": retrieval["top_k"],
+            "options": {option["name"]: option["default"] for option in retriever["options"] if option["shown"]},
+            "rerank": {"enabled": False},
+        },
     }
 
 
@@ -103,7 +103,6 @@ class KeyEqualityTests(WarmTestCase):
         profile = wp["builtin_prompts"][0]
         browser_request = {
             **browser_body(self.app_settings, wp, profile, self.provider, QUESTION),
-            "msearch_collection": "__no_sources__",
             "use_sources": False,
         }
         browser = self.done(self.ask(**browser_request))
@@ -168,7 +167,10 @@ WP = {
     "id": "WP1",
     "default_prompt_id": "b2",
     "default_collection_id": "c1",
-    "collections": [{"id": "c0", "msearch_collection_id": "m0"}, {"id": "c1", "msearch_collection_id": "m1"}],
+    "collections": [
+        {"id": "c0", "retriever": "r", "collection": "m0"},
+        {"id": "c1", "retriever": "r", "collection": "m1"},
+    ],
     "builtin_prompts": [
         {"id": "b1", "name": "B1", "system_prompt": "s1", "user_prompt_template": "u1"},
         {"id": "b2", "name": "B2", "system_prompt": "s2", "user_prompt_template": "u2"},
@@ -198,9 +200,7 @@ class SelectionTests(unittest.TestCase):
             "llm_providers": [{"id": "test", "default_model": "m", "model_context_windows": {"m2": 4096}}],
             "model_context_windows": {},
             "token_budget_defaults": {"context_window_tokens": 2048},
-            "retrieval_defaults": {"msearch_rescore": True},
-            "msearch_defaults": {"max_results": 7},
-            "top_k": 5,
+            "retrieval": {"top_k": 7},
         }
         responses = {"/settings": app_settings, "/prompt-presets": SHARED}
 
@@ -215,19 +215,23 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual({job.wp_id for job in jobs}, {"WP1"})
         body = next(job.body for job in jobs if job.profile_id == "b1" and job.model == "m2")
         self.assertEqual(
-            {name: body[name] for name in ("msearch_collection", "context_window_tokens", "top_k", "msearch_rescore", "admin_password")},
-            {"msearch_collection": "m1", "context_window_tokens": 4096, "top_k": 7, "msearch_rescore": True, "admin_password": "secret"},
+            {name: body[name] for name in ("retrieval", "context_window_tokens", "admin_password")},
+            {
+                "retrieval": {"retriever": "r", "collection": "m1", "top_k": 7, "rerank": {"enabled": False}},
+                "context_window_tokens": 4096,
+                "admin_password": "secret",
+            },
         )
         self.assertEqual(next(job.body for job in jobs if job.model == "m")["context_window_tokens"], 2048)
         with self.assertRaises(SystemExit):
             build_jobs(fetch, {**options, "wp": ["WP9"]}, None)
 
         chosen = build_jobs(fetch, {**options, "collection": "m0"}, None)
-        self.assertEqual({(job.body["msearch_collection"], job.body["use_sources"]) for job in chosen}, {("m0", True)})
+        self.assertEqual({(job.body["retrieval"]["collection"], job.body["use_sources"]) for job in chosen}, {("m0", True)})
         both_wps = {**options, "wp": ["all"], "collection": "__no_sources__"}
         self.assertEqual(
-            {(job.body["msearch_collection"], job.body["use_sources"]) for job in build_jobs(fetch, both_wps, None)},
-            {("__no_sources__", False)},
+            {job.body["use_sources"] for job in build_jobs(fetch, both_wps, None)},
+            {False},
         )
         for collection, wps in (("m0", ["all"]), ("unknown", ["WP1"])):
             with self.subTest(collection=collection), self.assertRaises(SystemExit):
