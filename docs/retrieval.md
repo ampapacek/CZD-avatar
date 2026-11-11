@@ -35,7 +35,7 @@ The web UI lets you tune retrieval while testing:
 - the shown options of the collection's retriever: for mSearch the score relative to the best result, the confidence floor and mSearch's own rescoring; for a local index the relative score. The other options (mSearch's mode, the minimum score, the local dense/BM25 weights) and the `[reranker]` stage are only set through the API.
 - retrieve-only mode, which shows chunks without calling the LLM
 - LLM model preset or custom model id
-- context-window size, with known model defaults from `data/models.json`
+- context-window size, with known model defaults from the provider declarations in the instance config
 - optional custom OpenAI-compatible LLM base URL and API key in the `LLM API` panel
 - editable prompts (see [Prompts and placeholders](prompts.md#prompts-and-placeholders))
 
@@ -101,6 +101,7 @@ The local Qdrant + BM25 implementation and ingestion scripts remain as reference
    chunk_size = 800                     # optional
    chunk_overlap = 120                  # optional
    source_dir = "data/raw"              # optional: what ingest.py reads by default
+   # document_url_prefix = "https://files.example.org/share/v1"   # optional, see below
    # min_score = 0.2, min_relative_score = 0.3 (optional)
 
    [[wps.collections]]                  # in the WP that offers it
@@ -118,6 +119,8 @@ The local Qdrant + BM25 implementation and ingestion scripts remain as reference
    ```
 
 The ingest step recreates (or with `--no-reset` updates) the Qdrant collection at `qdrant_path` / `qdrant_url` and writes the BM25/debug chunk catalog to `catalog_path`.
+
+When the same directory tree is published somewhere (a file share), `document_url_prefix` links each document to it: the prefix plus the file's path below the ingested directory, URL-encoded. That link replaces the document's own `url` metadata. It is read at ingest time only, so changing it needs a new ingest; `[[link_rewrites]]` can still rewrite the stored links at answer time.
 
 ## Add Local Documents
 

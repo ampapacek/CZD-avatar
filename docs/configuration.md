@@ -4,20 +4,22 @@ Run commands from the repository root. Copy `.env.example` to `.env` and configu
 
 ## LLM Providers
 
-Generation uses OpenAI-compatible chat-completions APIs. You can point the app at any number of compatible providers by giving each one its own block of environment variables.
+Generation uses OpenAI-compatible chat-completions APIs. The providers are `[[providers]]` tables in the instance config (`INSTANCE_CONFIG_PATH`); `instance.example.toml` documents every key. Only the API key stays in `.env`: a provider names the variable that holds it (`api_key_env = "LLM_GATEWAY_API_KEY"`). The code knows no specific provider; everything that differs between services is an option of the provider.
 
-Each provider can define:
+Each provider has:
 
-- a display name
-- a base URL
-- an API key
-- a default model
-- a static model list, or `DISCOVER_MODELS=true` to fetch models from `MODELS_URL` or the provider’s `/models` endpoint
-- optional context-window discovery from `MODEL_INFO_URL` or the provider’s `/model/info` endpoint, using `model_info.context_size`
-- an optional public model list for browser use without an API key
-- an optional API key label for the UI
+- a stable `id` (a-z, 0-9, `_`), referred to by saved settings, the answer cache and a WP's `allowed_providers`; a display `name`; a `base_url`
+- `api_key_env` and an optional `api_key_label` for the UI
+- a `default_model`; `default_provider` at the top level picks the provider the UI selects first (default: the first table)
+- its model list: `discover_models = true` reads it from `models_url` or `<base_url>/models`; the `[[providers.models]]` entries are the list when discovery is off or fails
+- which models are public (usable without the admin unlock): `all_models_public = true`, or `public = true` on single model entries; with neither, only the default model
+- `exclude_models`: glob patterns (case-insensitive) of model ids never offered, such as embedding or helper models a gateway lists
+- `streaming` (default `true`) and `models_cache_ttl_seconds` (default `LLM_MODELS_CACHE_TTL_SECONDS`)
+- `max_concurrency` (optional): a cap on requests in flight per API key. A request over it waits for a free slot, up to the LLM timeout, instead of being sent and refused with a 429 by a gateway that limits parallel requests. Counted per uvicorn worker process
+- `curated_model_filter = true`: the UI shows a compact "newest per family" list by default (below)
+- metadata the provider does not publish, see [Reasoning and context metadata](#reasoning-and-context-metadata)
 
-If `LLM_PROVIDER` is set, that provider is selected by default in the UI. If it is empty, the first provider in `LLM_PROVIDERS` is used.
+When `discover_models = true`, discovered models are authoritative; the declared entries are only the fallback, so stale model ids do not appear while discovery works. With `all_models_public`, every resolved model is public: all discovered ones, or the declared ones plus the default model when discovery fails.
 
 Discovered model lists and the retrievers' live collections (mSearch) are fetched at startup and re-fetched in the background every `DISCOVERY_REFRESH_INTERVAL_SECONDS` (default `86400`, one day), so warm requests can use cached lists. Requests during startup prewarming can still wait for discovery. A failed refresh keeps the previous lists. `LLM_MODELS_CACHE_TTL_SECONDS` and an mSearch retriever's `collections_cache_ttl_seconds` (both default `172800`) are the request-side fallback for when that refresh keeps failing; the Settings dialog also has an `Obnovit seznam modelů` button that forces an immediate server-side refresh without exposing provider API keys to the browser.
 
@@ -25,13 +27,9 @@ If you also set `ADMIN_PASSWORD`, the browser can enter that shared admin passwo
 
 Wrong guesses of the shared password are counted for the whole server: after 10 different wrong values within 10 minutes, the shared password is refused (HTTP 429) for the next 10 minutes, even when correct. The password is only checked when a request needs it (a locked model, someone else's shared item, `/unlock`), so chats with public models keep working while it is blocked. There is no per-client identity without accounts, so someone guessing can keep it blocked for everyone; logged-in admin accounts ([User accounts](accounts.md)) are not affected. Use a long random value. The `Obnovit modely a kolekce` button (`POST /llm-providers/refresh`) re-fetches model lists and live collections at most once a minute for the whole server; within that minute it returns the cached lists.
 
-Set `LLM_PROVIDER_<ID>_PUBLIC_MODELS=*` to make every resolved model for that provider public. If discovery succeeds, this means all discovered models. If discovery fails, it means the fallback configured models from `MODELS` plus `DEFAULT_MODEL`.
-
-When `DISCOVER_MODELS=true`, discovered models are treated as authoritative. `MODELS` is used only as a fallback if discovery fails, so stale explicit model names do not appear while provider discovery is working.
-
-The unlocked OpenRouter selector defaults to a compact view: latest numeric
+With `curated_model_filter = true`, the unlocked selector defaults to a compact view: latest numeric
 versions of GPT, Gemini, Claude Sonnet/Haiku, and DeepSeek within each recognized
-variant. GPT mini/nano, Sol/Luna/Astra/Terra, GPT-OSS sizes,
+variant, recognised by the `vendor/model` naming of aggregator catalogues. GPT mini/nano, Sol/Luna/Astra/Terra, GPT-OSS sizes,
 Gemini Pro/Flash/Flash Lite, Claude Sonnet/Haiku, and DeepSeek Pro/Flash/reasoning
 remain separate choices. Generic DeepSeek V-series models share the Pro slot.
 Equal versions prefer stable over preview and unpinned routes over dated
@@ -42,23 +40,17 @@ view. Public models and the current allowed selection remain visible.
 including older versions and other families; it never unlocks non-public models.
 The toggle applies for the current page session. This is a naming-based display
 filter, not a claim that each newer model is better; discovery and model metadata
-still retain the full catalogue. Other providers are unaffected.
+still retain the full catalogue. Providers without the flag are unaffected.
 
-Provider API keys go into `LLM_PROVIDER_<ID>_API_KEY`, where `<ID>` is the uppercase provider id from `LLM_PROVIDERS`. For example, `aiufal` uses `LLM_PROVIDER_AIUFAL_API_KEY`, and `openrouter` uses `LLM_PROVIDER_OPENROUTER_API_KEY`.
-
-AI Ufal exposes models at:
+A provider's model list can usually be checked with:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" https://ai.ufal.mff.cuni.cz/api/models | jq ".data[].id"
+curl -H "Authorization: Bearer $TOKEN" https://llm.example.org/api/models | jq ".data[].id"
 ```
 
-OpenRouter has the same OpenAI-compatible shape and can usually list models without a key:
+### Moving from the `.env` provider variables
 
-```bash
-curl https://openrouter.ai/api/v1/models | jq ".data[].id"
-```
-
-The app filters internal/non-chat model ids matching `rag-*` and `openwebuidocs` from configured and discovered model lists.
+Until 2026-11 the providers were `LLM_PROVIDERS` / `LLM_PROVIDER_<ID>_*` variables, the default provider `LLM_PROVIDER`, the page title `APP_TITLE`, and model metadata a tracked `data/models.json`. The app refuses to start while any of them (or a leftover `data/models.json`, or `MODEL_METADATA_PATH`) is still there, and names what to remove. Each provider becomes a `[[providers]]` table; `LLM_PROVIDER_<ID>_API_KEY` may stay as it is, named by `api_key_env`. `MODELS` and the `models` entries of `data/models.json` become `[[providers.models]]`, `PUBLIC_MODELS=*` becomes `all_models_public = true`, a listed public model gets `public = true`, `provider_defaults` become the provider's `context_window` / `max_context_window` / `reasoning`. What used to be recognised by provider id or URL is now explicit: `model_info_url` (context sizes from a LiteLLM `/model/info`), `discover_catalog = true` (reasoning and context length from an OpenRouter-style catalogue), `curated_model_filter = true`, `exclude_models`, and a model's `display_name`.
 
 ## Retrievers and the reranker
 
@@ -73,81 +65,24 @@ A local retriever needs `uv sync --extra local`, the reranker `uv sync --extra r
 
 ## Configuration
 
-Important `.env` variables:
+`.env` holds secrets and deployment settings; what the server offers is in the instance config. Every `.env` variable:
 
-- `INSTANCE_CONFIG_PATH` (required): the TOML file listing this server's retrievers, WPs, built-in prompts, collections and prepared questions. Start from `instance.example.toml`; see [Instance config](prompts.md#instance-config).
-- `LLM_PROVIDER`
-- `LLM_PROVIDERS`
-- `ADMIN_PASSWORD`
-- `LLM_MODELS_CACHE_TTL_SECONDS`
-- `DISCOVERY_REFRESH_INTERVAL_SECONDS` (`0` runs discovery at startup only)
+- `INSTANCE_CONFIG_PATH` (required): the TOML file listing this server's LLM providers and their models, retrievers, WPs, built-in prompts, collections, prepared questions and page title (`app_title`). Start from `instance.example.toml`; see [Instance config](prompts.md#instance-config).
+- The provider API keys, under whatever names the providers' `api_key_env` give (`.env.example` uses `LLM_GATEWAY_API_KEY`, `OPENROUTER_API_KEY`)
 - `MSEARCH_USERNAME`, `MSEARCH_PASSWORD`: the usual names of the mSearch credentials; any names work, as long as the retriever's `username_env` / `password_env` name them
-- `LLM_PROVIDER_<ID>_NAME`
-- `LLM_PROVIDER_<ID>_BASE_URL`
-- `LLM_PROVIDER_<ID>_API_KEY`
-- `LLM_PROVIDER_<ID>_DEFAULT_MODEL`
-- `LLM_PROVIDER_<ID>_PUBLIC_MODELS`
-- `LLM_PROVIDER_<ID>_MODELS`
-- `LLM_PROVIDER_<ID>_MODELS_URL`
-- `LLM_PROVIDER_<ID>_MODEL_INFO_URL`
-- `LLM_PROVIDER_<ID>_DISCOVER_MODELS`
-- `LLM_PROVIDER_<ID>_SUPPORTS_STREAMING`
-- `LLM_PROVIDER_<ID>_API_KEY_LABEL`
-- `LLM_PROVIDER_<ID>_MAX_CONCURRENCY` (optional cap on requests in flight per API key; a request over it waits for a free slot up to the LLM timeout instead of being sent and refused with a 429. Counted per uvicorn worker process)
-- `MODEL_METADATA_PATH` (context windows and reasoning support per model; see `data/models.json`)
-- `CONTEXT_WINDOW_TOKENS`
-- `OUTPUT_TOKEN_BUDGET_SHORT`
-- `OUTPUT_TOKEN_BUDGET_MEDIUM`
-- `OUTPUT_TOKEN_BUDGET_LONG`
-- `MIN_PROMPT_CHUNKS`
-- `TOKEN_BUDGET_SAFETY_MARGIN`
-- `CONVERSATION_SUMMARY_TRIGGER_TOKENS`
-- `CONVERSATION_SUMMARY_TRIGGER_MESSAGES`
-- `CONVERSATION_RECENT_MESSAGES`
-- `PROMPT_PRESETS_PATH` (gitignored mutable overlay; may be absent)
-- `PLACEHOLDERS_PATH` (gitignored mutable overlay; may be absent)
+- `ADMIN_PASSWORD`: the shared admin password (above)
+- `LLM_MODELS_CACHE_TTL_SECONDS` (default 172800): request-side fallback TTL of discovered model lists
+- `DISCOVERY_REFRESH_INTERVAL_SECONDS` (default 86400; `0` runs discovery at startup only)
+- `LLM_TIMEOUT_SECONDS` (default 180) is the longest wait for the next piece of a model reply, including the first one; `CACHE_WARM_LLM_TIMEOUT_SECONDS` (default 600) replaces it for warming in the Cache dialog, whose parallel requests a provider may queue
+- Token budget defaults: `CONTEXT_WINDOW_TOKENS` (default 32768, the window assumed for a model whose provider declares none), `OUTPUT_TOKEN_BUDGET_SHORT`, `OUTPUT_TOKEN_BUDGET_MEDIUM`, `OUTPUT_TOKEN_BUDGET_LONG` (384, 768, 1024), `MIN_PROMPT_CHUNKS` (3), `TOKEN_BUDGET_SAFETY_MARGIN` (0.10)
+- Conversations: `CONVERSATION_SUMMARY_TRIGGER_TOKENS` (8000), `CONVERSATION_SUMMARY_TRIGGER_MESSAGES` (16), `CONVERSATION_RECENT_MESSAGES` (6), `CONVERSATION_QUERY_REWRITE_MAX_TOKENS` (1024); see `.env.example`
+- `QUERY_TRANSFORM_TIMEOUT` (default 15) and `LINDAT_TRANSLATION_BASE_URL`: the query translation service
+- `PROMPT_PRESETS_PATH`, `PLACEHOLDERS_PATH`, `SHARED_HISTORY_PATH` (gitignored mutable files; may be absent)
 - `AUTH_ENABLED`, `AUTH_DB_PATH`, `AUTH_REGISTRATION_MODE`, `AUTH_SESSION_DAYS`, `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_NAME`, `USER_DAILY_REQUEST_LIMIT`, `USER_HISTORY_MAX_ENTRIES`, `USER_HISTORY_MAX_MB` (see [User accounts](accounts.md))
 - `ANSWER_CACHE_ENABLED` (default `true`), `ANSWER_CACHE_PATH` (default `data/answer_cache.sqlite3`, gitignored), `ANSWER_CACHE_TTL_DAYS` (default 14), `ANSWER_CACHE_MAX_ENTRIES` (default 10000); see [Answer cache](architecture.md#answer-cache)
-- `LLM_TIMEOUT_SECONDS` (default 180) is the longest wait for the next piece of a model reply, including the first one; `CACHE_WARM_LLM_TIMEOUT_SECONDS` (default 600) replaces it for warming in the Cache dialog, whose parallel requests a provider may queue
+- `ANALYTICS_ENABLED` (default `true`), `ANALYTICS_DIR` (default `logs/events`), `ANALYTICS_INSTANCE_ID` (default `czd-avatar`): the usage log
 
 Shared history, prompt presets and placeholders are saved by anyone who can reach the app, so their routers in `app/api/` limit them (`SHARED_HISTORY_LIMITS`, `PROMPT_PRESET_LIMITS`, `PLACEHOLDER_LIMITS`): the size of one item as it is stored, indented and including its owner id (1 MB, 200 kB, 50 kB; 413 above; a note edit counts the whole item) and the size of the whole file (50 MB, 10 MB, 5 MB; 409 above). The owner id itself is at most 128 characters. There is no per-browser count: the browser makes up its own id, so a script would just use new ones. The file size is checked before the write lock, so parallel saves can overshoot it slightly.
-
-`MODEL_METADATA_PATH` replaces the earlier `MODEL_CONTEXT_WINDOWS_PATH` and `MODEL_REASONING_PATH`. It is not just a rename: the two files merged into one, with `models` and `provider_defaults` sections and `context_window` / `max_context_window` / `reasoning` per entry. `data/models.json` documents the shape in its own `_comment`.
-
-## Multiple-provider example
-
-This example preserves the existing provider setup. Replace the model ids and credentials with values available to your accounts.
-
-```env
-LLM_PROVIDER=aiufal
-LLM_MODELS_CACHE_TTL_SECONDS=172800
-LLM_PROVIDERS=aiufal,openrouter,einfra
-
-LLM_PROVIDER_AIUFAL_NAME=ai.ufal.mff.cuni.cz
-LLM_PROVIDER_AIUFAL_BASE_URL=https://ai.ufal.mff.cuni.cz/api
-LLM_PROVIDER_AIUFAL_API_KEY=your_ai_ufal_key
-LLM_PROVIDER_AIUFAL_DEFAULT_MODEL=LLM1-A40.llama3.3:latest
-LLM_PROVIDER_AIUFAL_PUBLIC_MODELS=*
-LLM_PROVIDER_AIUFAL_DISCOVER_MODELS=true
-
-LLM_PROVIDER_OPENROUTER_NAME=openrouter.ai
-LLM_PROVIDER_OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-LLM_PROVIDER_OPENROUTER_API_KEY=your_openrouter_key
-LLM_PROVIDER_OPENROUTER_DEFAULT_MODEL=openrouter/free
-LLM_PROVIDER_OPENROUTER_PUBLIC_MODELS=openrouter/free
-LLM_PROVIDER_OPENROUTER_DISCOVER_MODELS=true
-
-LLM_PROVIDER_EINFRA_NAME=e-infra.cz
-LLM_PROVIDER_EINFRA_BASE_URL=https://llm.ai.e-infra.cz/v1
-LLM_PROVIDER_EINFRA_API_KEY=your_einfra_key
-LLM_PROVIDER_EINFRA_DEFAULT_MODEL=mini
-LLM_PROVIDER_EINFRA_PUBLIC_MODELS=*
-LLM_PROVIDER_EINFRA_DISCOVER_MODELS=true
-
-# Named by the mSearch retriever in the instance config.
-MSEARCH_USERNAME=your_username
-MSEARCH_PASSWORD=your_password
-```
 
 ## Discovery implementation and diagnostics
 
@@ -157,7 +92,8 @@ The browser's `LLM API` panel can override the LLM base URL and key for the sess
 
 ## Reasoning and context metadata
 
-- Reasoning: declared per model in `data/models.json` (request field, effort vocabulary, default, `mandatory`, human-only `note`), and discovered from the provider's own catalogue where one publishes it — only OpenRouter's `/api/v1/models` does, so only OpenRouter is asked (`LLM_PROVIDER_<ID>_DISCOVER_CATALOG` overrides). A hand-written entry beats discovery, because it is where a probe of what the model actually did gets recorded. Nothing is sent for a model neither declares. An empty/absent `efforts` list with `mandatory: true` is the "reasons anyway, cannot be steered" case: no control is offered, no parameter is sent, the trace is still shown collapsed. `mandatory` and a `none`/`off` effort contradict each other and the loader strips the switch — gpt-oss-120b shipped both and 400ed on every answer. Add models to the JSON, never to code.
-- The effort sent when nobody touches the selector is derived, not declared: `mandatory` → the cheapest level the model accepts, optional → nothing at all (`ReasoningSupport.effective_default`). Lowering a mandatory model changes only how much it thinks; sending a level to an optional one changes whether it thinks, which would silently alter answers for users who never asked. Declare `default` only to overrule that, as the four steerable mandatory GPT-OSS routes now do with `medium`. `mistral-medium-3.5` is why the derivation is not a blanket "low": it accepts only `none`/`high`.
-- Context windows come from two places. e-infra publishes `model_info.context_size` at `/model/info`; OpenRouter publishes `context_length` in the same `/models` records as its reasoning metadata, so both are read in one request. A discovered length is clamped to the provider's `context_window` in `data/models.json` (raise `max_context_window` there to lift it) — it is a capacity, not a budget, and a 1M-token window reaching the browser as the working window turns trimming off. The clamp means discovery can only ever say a model is *smaller* than the provider default assumed, which is the case that was over-packing.
-- Recorded probes found that the AI Ufal Open WebUI gateway **dropped** `reasoning_effort` and `reasoning` on every endpoint (`/api`, `/api/v1`, `/openai`) — probed 2026-08-22 and again 2026-08-23, when ten parameter forms including `reasoning_effort: "bogus"` all returned 200 with a byte-identical trace. Accordingly, the AI Ufal model metadata declares no effort controls. Re-probe if the gateway is upgraded. OpenRouter and e-infra both honour the parameter; e-infra rejects a level its model does not take with a 400, so its vocabularies are probed per model.
+- What a provider does not publish about its models is declared in the instance config: per model in `[[providers.models]]` (`context_window`, `reasoning`, `display_name`), and per provider as the fallback (`context_window`, `max_context_window`, `reasoning`). The declarations belong to the provider, so the same model id can be declared differently at two providers. A declared model that discovery does not list still keeps its metadata, for a model an admin types in by hand. An invalid declaration stops the app with a message.
+- Reasoning (`param`, `efforts`, `default`, `mandatory`, human-only `note`) is also discovered from the provider's own catalogue when `discover_catalog = true` (OpenRouter's `/models` format). A declaration beats discovery, because it is where a probe of what the model actually did gets recorded. Nothing is sent for a model neither declares. An empty/absent `efforts` list with `mandatory = true` is the "reasons anyway, cannot be steered" case: no control is offered, no parameter is sent, the trace is still shown collapsed. `mandatory` and a `none`/`off` effort contradict each other and the loader strips the switch — a gpt-oss-120b route shipped both and 400ed on every answer.
+- The effort sent when nobody touches the selector is derived, not declared: `mandatory` → the cheapest level the model accepts, optional → nothing at all (`ReasoningSupport.effective_default`). Lowering a mandatory model changes only how much it thinks; sending a level to an optional one changes whether it thinks, which would silently alter answers for users who never asked. Declare `default` only to overrule that. A model that accepts only `none`/`high` is why the derivation is not a blanket "low".
+- Context windows are discovered from two kinds of endpoint: a LiteLLM-style `model_info_url` (`model_info.context_size`), and the `context_length` of a `discover_catalog` catalogue, read in the same request as its reasoning metadata. A discovered length is clamped to the provider's `context_window` (raise `max_context_window` to lift it) — it is a capacity, not a budget, and a 1M-token window reaching the browser as the working window turns trimming off. The clamp means discovery can only ever say a model is *smaller* than the provider default assumed, which is the case that was over-packing.
+- Gateways may drop the reasoning parameter silently (all levels return a byte-identical trace) or reject a level the model does not take with a 400, so vocabularies are probed per model and the probe is written in the model's `note`.

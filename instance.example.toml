@@ -4,14 +4,20 @@
 # ignores), edit it, and point INSTANCE_CONFIG_PATH in .env at the copy. The
 # app does not start without a valid file. Restart the app after editing.
 #
-# The file lists the retrievers (where snippets come from), the optional
-# reranker, and the WPs (areas). Each WP has its own built-in prompts, document
+# The file lists the LLM providers and their models, the retrievers (where
+# snippets come from), the optional reranker, and the WPs (areas). Each WP has its own built-in prompts, document
 # collections and prepared questions. With a single WP, the UI hides every WP
 # selector.
 #
 # Text values: "..." is a normal string. '''...''' is a literal multi-line
 # string: kept exactly as written, with no escapes, so prompts can be pasted
 # verbatim. The newline right after the opening ''' is dropped.
+
+# Shown as the page title and heading. Default: "CZD-Avatar".
+app_title = "CZD-Avatar"
+
+# The provider the UI selects first. Default: the first [[providers]] table.
+default_provider = "gateway"
 
 # Whether the shared prompt presets (PROMPT_PRESETS_PATH) are offered next to the
 # built-in prompts. false: none are listed and none can be saved. Browser-local
@@ -26,6 +32,78 @@ shared_presets = true
 # [[link_rewrites]]
 # from = "https://storage.example.org/lib/<library-id>/file/<folder>/"
 # to = "https://storage.example.org/d/<share-token>/files/?p=/"
+
+# LLM providers: OpenAI-compatible APIs. Only the API key stays in .env; the
+# provider names the variable that holds it. The id is stable (a-z, 0-9, _):
+# saved settings, the answer cache and a WP's allowed_providers refer to it.
+[[providers]]
+id = "gateway"
+name = "LLM gateway"                       # shown in the UI; default: the id
+base_url = "https://llm.example.org/api"
+api_key_env = "LLM_GATEWAY_API_KEY"        # omit for a provider without a key
+api_key_label = "LLM gateway API key"      # optional, default "API key"
+default_model = "example-70b"
+all_models_public = true                   # every model without the admin unlock
+discover_models = true                     # read the list from <base_url>/models
+# models_url = ""                          # a different list endpoint
+# streaming = true
+# Glob patterns (case-insensitive) of model ids that are never offered, e.g.
+# embedding or helper models a gateway lists next to the chat models.
+exclude_models = ["rag-*", "*-embedding-*"]
+# Assumed window for a model without its own context_window (tokens).
+context_window = 16000
+# A LiteLLM-style endpoint that publishes each model's context size:
+# model_info_url = "https://llm.example.org/api/model/info"
+# A discovered size is capped at max_context_window (default: context_window),
+# so discovery can only reveal that a model is smaller than assumed.
+# max_context_window = 262144
+# models_cache_ttl_seconds = 172800        # default: LLM_MODELS_CACHE_TTL_SECONDS
+# For a gateway that refuses parallel requests over a limit with a 429: the
+# most requests in flight per API key; one over it waits for a free slot.
+# max_concurrency = 4
+# reasoning = { ... }                      # fallback for models without their own
+
+# What the provider does not publish about a model, declared by hand. The
+# entries are also the model list when discovery is off or fails.
+[[providers.models]]
+id = "example-70b"
+context_window = 65500
+# reasoning — omitted: the model does not reason and nothing is sent.
+#   param      "reasoning_effort" sends {reasoning_effort: X}; "reasoning" sends
+#              {reasoning: {effort: X}}; "chat_template_kwargs.reasoning_effort"
+#              sends {chat_template_kwargs: {reasoning_effort: X}}.
+#   efforts    the values the model accepts, in the order the UI shows them.
+#              Empty: the effort cannot be steered; no control, nothing sent.
+#   default    sent when the user has not chosen. Omitted: a mandatory model
+#              gets the cheapest level it accepts, an optional one nothing.
+#   mandatory  the model reasons whether asked or not; its trace is shown.
+#              A mandatory model cannot list "none"/"off" (they are dropped).
+#   note       for humans only.
+reasoning = { param = "reasoning_effort", efforts = ["low", "medium", "high"], mandatory = true, default = "medium" }
+
+[[providers.models]]
+id = "example-8b"
+public = true                              # needed when all_models_public is off
+display_name = "Example 8B"                # shown instead of the shortened id
+
+# A provider whose /models catalogue publishes reasoning support and context
+# length per model (OpenRouter's format): discover_catalog reads both in the
+# same request. A model declared above still overrides the catalogue.
+# [[providers]]
+# id = "openrouter"
+# name = "openrouter.ai"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+# default_model = "openrouter/free"
+# discover_models = true
+# discover_catalog = true
+# curated_model_filter = true              # UI: newest model per family by default
+# context_window = 60000
+#
+# [[providers.models]]
+# id = "openrouter/free"
+# public = true
+# display_name = "OpenRouter Free"
 
 # Optional: retrieval defaults.
 [retrieval]
@@ -63,6 +141,8 @@ password_env = "MSEARCH_PASSWORD"
 # chunk_size = 800                 # optional, default 800
 # chunk_overlap = 120              # optional, default 120
 # source_dir = "data/raw"          # optional: what ingest.py indexes by default
+# document_url_prefix = ""         # optional: link each ingested file to this
+#                                  # prefix + its path below the ingested folder
 # min_score = 0.2                  # optional
 # min_relative_score = 0.3         # optional
 
