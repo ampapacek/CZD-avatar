@@ -37,14 +37,16 @@ from app.analytics import (
 from app.chat import answer_cache
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.answer_cache import AnswerCache, replay_pieces
-from app.chat.request import output_budget_length, resolve_chat_placeholders, retrieval_params
+from app.chat.conversation import conversation_compaction_needed, resolve_conversation_context
+from app.chat.request import output_budget_length, resolve_chat_placeholders, retrieval_enabled, retrieval_params
+from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
 from app.models import ChatRequest
 from app.chat.answer_cleanup import strip_model_source_list
 from app.rag.llm import REASONING as LLM_REASONING
 from app.rag.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
-from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError
+from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
 
 logger = logging.getLogger(__name__)
 
@@ -152,59 +154,58 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         token_budget_safety_margin=request.token_budget_safety_margin,
         conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
     )
+    prompt = {
+        "length": ctx.length,
+        "model": llm.model,
+        "config": budget_config,
+        "placeholder_defs": ctx.placeholder_defs,
+        "selections": ctx.selections,
+        "system_prompt": request.system_prompt,
+        "user_prompt_template": request.user_prompt_template,
+    }
+    # Reject a current prompt that cannot fit before doing any remote work.
+    # The conversation is left out: it may still fit once it is compacted, and
+    # the complete prompt is checked again below. When the answer is to use a
+    # query that is yet to be rewritten, there is nothing to check yet.
     preflight_question = (
         request.retrieval_query
         if request.use_retrieval_query_for_answer and request.retrieval_query is not None
         else request.question
     )
     if not request.use_retrieval_query_for_answer or request.retrieval_query is not None:
-        pipeline.preflight_chat_prompt(
+        prepare_prompt_budget(
             question=preflight_question,
-            length=ctx.length,
-            model=llm.model,
-            budget_config=budget_config,
-            placeholder_defs=ctx.placeholder_defs,
-            selections=ctx.selections,
-            system_prompt=request.system_prompt,
-            user_prompt_template=request.user_prompt_template,
+            retrieved_chunks=[],
+            conversation_history=[],
+            conversation_summary=None,
+            **prompt,
         )
     if request.retrieval_query is None:
-        rewrite_attempted = pipeline.should_rewrite_query_for_retrieval(
-            request.question,
-            conversation_history=request.conversation_history,
-            enabled=request.rewrite_query_for_retrieval,
-            model=llm.model,
-            use_sources=use_sources,
-        )
-        rewrite_skip_reason = (
-            None
-            if rewrite_attempted
-            else pipeline.query_rewrite_skip_reason(
-                request.question,
-                conversation_history=request.conversation_history,
-                enabled=request.rewrite_query_for_retrieval,
-                model=llm.model,
-                use_sources=use_sources,
-            )
-        )
+        rewrite = {
+            "conversation_history": request.conversation_history,
+            "enabled": request.rewrite_query_for_retrieval,
+            "model": llm.model,
+            "max_tokens": ctx.settings.conversation_query_rewrite_max_tokens,
+            "use_sources": use_sources,
+        }
+        rewrite_skip = rewrite_skip_reason(request.question, **rewrite)
+        rewrite_attempted = rewrite_skip is None
         if rewrite_attempted:
             yield TurnEvent(STATUS, {"phase": "query_rewrite"})
         with bind_context(ctx.analytics_context, provider=llm.provider, key_source=ctx.key_source, purpose="query_rewrite"):
-            retrieval_query = pipeline.rewrite_query_for_retrieval(
+            retrieval_query = rewrite_query(
+                pipeline.llm,
                 request.question,
-                conversation_history=request.conversation_history,
                 conversation_summary=request.conversation_summary,
-                enabled=request.rewrite_query_for_retrieval,
-                model=llm.model,
                 api_key=llm.api_key,
                 base_url=llm.base_url,
-                use_sources=use_sources,
+                **rewrite,
             )
         if use_sources:
             yield TurnEvent(STATUS, {"phase": "retrieval"})
     else:
         rewrite_attempted = False
-        rewrite_skip_reason = None
+        rewrite_skip = None
         retrieval_query = clean_transformed_query(request.retrieval_query)
         if not retrieval_query:
             raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
@@ -216,7 +217,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         "answer_question": answer_question,
         "retrieval_query_was_rewritten": retrieval_query != request.question,
         "retrieval_query_rewrite_attempted": rewrite_attempted,
-        "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
+        "retrieval_query_rewrite_skip_reason": rewrite_skip,
     }
     retrieval_started = time.perf_counter()
     retrieval = retrieval_params(request)
@@ -258,7 +259,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
             retrieved, rerank_seconds = event[1], event[2]
     progress.rerank_ms = ms(rerank_seconds) if candidates.rerank_active else None
     prompt_started = time.perf_counter()
-    if pipeline.conversation_compaction_needed(
+    if conversation_compaction_needed(
         request.conversation_history,
         model=llm.model,
         length=ctx.length,
@@ -266,21 +267,26 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
     ):
         yield TurnEvent(STATUS, {"phase": "conversation_compaction"})
     with bind_context(ctx.analytics_context, provider=llm.provider, key_source=ctx.key_source, purpose="conversation_summary"):
-        budget, conversation = pipeline.build_chat_prompt(
-            question=answer_question,
-            retrieved=retrieved,
-            length=ctx.length,
-            model=llm.model,
-            placeholder_defs=ctx.placeholder_defs,
-            selections=ctx.selections,
-            system_prompt=request.system_prompt,
-            user_prompt_template=request.user_prompt_template,
-            conversation_history=request.conversation_history,
+        conversation = resolve_conversation_context(
+            pipeline.llm,
+            request.conversation_history,
             conversation_summary=request.conversation_summary,
-            llm_api_key=llm.api_key,
-            llm_base_url=llm.base_url,
+            model=llm.model,
+            length=ctx.length,
             budget_config=budget_config,
+            api_key=llm.api_key,
+            base_url=llm.base_url,
         )
+    budget = prepare_prompt_budget(
+        question=answer_question,
+        retrieved_chunks=retrieved,
+        conversation_history=conversation.history,
+        conversation_summary=conversation.summary,
+        **prompt,
+    )
+    if conversation.warning:
+        budget.warnings.append(conversation.warning)
+    budget.conversation_summary_used = bool(conversation.summary)
     progress.prompt_prepare_ms = ms(time.perf_counter() - prompt_started)
     progress.final_sources_ms = ms(time.perf_counter() - ctx.started)
     yield TurnEvent(
@@ -404,7 +410,7 @@ def run_turn(
     settings = deps.settings
     placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
     length = output_budget_length(placeholder_defs, selections)
-    use_sources = deps.pipeline.retrieval_enabled(use_sources=request.use_sources, top_k=request.top_k)
+    use_sources = retrieval_enabled(request, settings)
     initial_fields = {**fields, "cache_hit": False}
     # Resolved before the stream starts, because the cache key needs the
     # resolved model; an error is reported from inside the stream.

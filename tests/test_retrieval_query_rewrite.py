@@ -1,78 +1,53 @@
+import json
 import unittest
 from unittest.mock import patch
 
-import httpx
 from fastapi.testclient import TestClient
 
+from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
-from app.config import get_settings
-from app.rag.llm import LLMGeneration
-from app.rag.pipeline import RAGPipeline, RetrievalCandidates
+from app.rag.pipeline import RAGPipeline
 from tests.fake_llm import FakeLLM, fake_llm
 
 
-class _FakeLLM:
-    model = "fake-model"
+def rewrite(llm: FakeLLM, question: str, *, history, summary=None, enabled=True, max_tokens=1200) -> str:
+    return rewrite_query(
+        llm,
+        question,
+        conversation_history=history,
+        conversation_summary=summary,
+        enabled=enabled,
+        model="selected-model",
+        api_key="key",
+        base_url="https://example.test/v1",
+        max_tokens=max_tokens,
+    )
 
-    def __init__(self, answer: str = "rewritten query") -> None:
-        self.answer = answer
-        self.calls = []
 
-    def generate(self, messages, model=None, api_key=None, base_url=None, reasoning=None):
-        self.calls.append(
-            {
-                "messages": messages,
-                "model": model,
-                "api_key": api_key,
-                "base_url": base_url,
-                "reasoning": reasoning,
-            }
-        )
-        return LLMGeneration(answer=self.answer, model=model)
+def skip_reason(question: str, *, history, max_tokens=1200) -> str | None:
+    return rewrite_skip_reason(
+        question, conversation_history=history, enabled=True, model="selected-model", max_tokens=max_tokens
+    )
 
 
 class RetrievalQueryRewriteTests(unittest.TestCase):
-    def _pipeline(
-        self,
-        answer: str = "rewritten query",
-        settings: Settings | None = None,
-    ) -> tuple[RAGPipeline, _FakeLLM]:
-        pipeline = RAGPipeline(settings or get_settings())
-        llm = _FakeLLM(answer)
-        pipeline._llm = llm
-        return pipeline, llm
-
     def test_disabled_returns_original_question_without_llm_call(self) -> None:
-        pipeline, llm = self._pipeline()
+        llm = FakeLLM()
 
-        query = pipeline.rewrite_query_for_retrieval(
-            "A co potom?",
-            conversation_history=[{"role": "user", "content": "Mluvili jsme o Janu Husovi."}],
-            conversation_summary=None,
-            enabled=False,
-            model="selected-model",
-            api_key="key",
-            base_url="https://example.test/v1",
+        query = rewrite(
+            llm, "A co potom?", history=[{"role": "user", "content": "Mluvili jsme o Janu Husovi."}], enabled=False
         )
 
         self.assertEqual(query, "A co potom?")
         self.assertEqual(llm.calls, [])
 
     def test_long_conversation_message_skips_rewrite(self) -> None:
-        settings = Settings(_env_file=None, CONVERSATION_QUERY_REWRITE_MAX_TOKENS=1)
-        pipeline, llm = self._pipeline(settings=settings)
+        llm = FakeLLM()
+        question = "This long standalone prompt already contains its own context."
 
-        query = pipeline.rewrite_query_for_retrieval(
-            "This long standalone prompt already contains its own context.",
-            conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
-            conversation_summary=None,
-            enabled=True,
-            model="selected-model",
-            api_key="key",
-            base_url="https://example.test/v1",
-        )
+        query = rewrite(llm, question, history=[{"role": "assistant", "content": "Earlier answer"}], max_tokens=1)
 
-        self.assertEqual(query, "This long standalone prompt already contains its own context.")
+        self.assertEqual(query, question)
         self.assertEqual(llm.calls, [])
 
     def _chat(self, llm: FakeLLM | None = None, **body):
@@ -117,58 +92,35 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         self.assertEqual(self.retriever.calls, [])
 
     def test_first_conversation_message_returns_original_question(self) -> None:
-        pipeline, llm = self._pipeline()
+        llm = FakeLLM()
 
-        query = pipeline.rewrite_query_for_retrieval(
-            "Kdo byl Jan Hus?",
-            conversation_history=[],
-            conversation_summary=None,
-            enabled=True,
-            model="selected-model",
-            api_key="key",
-            base_url="https://example.test/v1",
-        )
+        query = rewrite(llm, "Kdo byl Jan Hus?", history=[])
 
         self.assertEqual(query, "Kdo byl Jan Hus?")
         self.assertEqual(llm.calls, [])
-        self.assertEqual(
-            pipeline.query_rewrite_skip_reason(
-                "Kdo byl Jan Hus?",
-                conversation_history=[],
-                enabled=True,
-                model="selected-model",
-            ),
-            "no_conversation_history",
-        )
+        self.assertEqual(skip_reason("Kdo byl Jan Hus?", history=[]), "no_conversation_history")
 
     def test_long_message_reports_why_rewrite_was_skipped(self) -> None:
-        settings = Settings(_env_file=None, CONVERSATION_QUERY_REWRITE_MAX_TOKENS=1)
-        pipeline, _llm = self._pipeline(settings=settings)
-
         self.assertEqual(
-            pipeline.query_rewrite_skip_reason(
+            skip_reason(
                 "A long self-contained message",
-                conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
-                enabled=True,
-                model="selected-model",
+                history=[{"role": "assistant", "content": "Earlier answer"}],
+                max_tokens=1,
             ),
             "question_too_long",
         )
 
     def test_uses_same_model_and_recent_conversation_for_rewrite(self) -> None:
-        pipeline, llm = self._pipeline('"Jan Hus a jeho vliv"')
+        llm = FakeLLM(utility_answer='"Jan Hus a jeho vliv"')
 
-        query = pipeline.rewrite_query_for_retrieval(
+        query = rewrite(
+            llm,
             "A jaký měl vliv?",
-            conversation_history=[
+            history=[
                 {"role": "user", "content": "Kdo byl Jan Hus?"},
                 {"role": "assistant", "content": "Jan Hus byl český reformátor."},
             ],
-            conversation_summary="Konverzace je o Janu Husovi.",
-            enabled=True,
-            model="selected-model",
-            api_key="key",
-            base_url="https://example.test/v1",
+            summary="Konverzace je o Janu Husovi.",
         )
 
         self.assertEqual(query, "Jan Hus a jeho vliv")
@@ -233,77 +185,46 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
     def test_stream_reports_query_rewrite_before_sources(self) -> None:
         from app import main
 
-        def stream_handler(request):
-            return httpx.Response(
-                200,
-                request=request,
-                text='data: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: [DONE]\n\n',
-                headers={"content-type": "text/event-stream"},
-            )
-
-        with (
-            patch("app.main._resolve_llm_request", return_value=(
-                "provider-1", "requested-model", "server-key", "https://provider.example/v1"
-            )),
-            patch("app.main._enforce_msearch_collection_policy"),
-            patch("app.main.enforce_retrieval_backend_policy"),
-            patch.object(main.pipeline, "should_rewrite_query_for_retrieval", return_value=True),
-            patch.object(main.pipeline, "rewrite_query_for_retrieval", return_value="rewritten query"),
-            patch.object(
-                main.pipeline,
-                "retrieve_candidates",
-                return_value=RetrievalCandidates([], [], False, 0.0, 0),
-            ),
-            patch.object(main.pipeline, "apply_rerank_iter", return_value=iter([("result", [], 0.0)])),
-            patch.object(main.pipeline, "conversation_compaction_needed", return_value=True),
-            patch(
-                "app.rag.llm.httpx.Client",
-                return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),
-            ),
-        ):
+        # Long enough, with a low trigger, for the conversation to be compacted.
+        history = [
+            {"role": role, "content": f"{text} {index} " + "slovo " * 60}
+            for index in range(8)
+            for role, text in (("user", "Otázka"), ("assistant", "Odpověď"))
+        ]
+        with fake_llm() as llm:
             response = TestClient(main.app).post(
                 "/chat/stream",
                 json={
                     "question": "And what happened next?",
-                    "conversation_history": [{"role": "assistant", "content": "Earlier answer"}],
+                    "conversation_history": history,
                     "rewrite_query_for_retrieval": True,
+                    "conversation_summary_trigger_tokens": 256,
+                    "context_window_tokens": 4096,
                     "wp_id": "WP1-historie",
                     "top_k": 2,
                 },
             )
 
         events = [line for line in response.text.splitlines() if line.startswith("event: ")]
+        phases = [
+            json.loads(data.removeprefix("data: "))["phase"]
+            for name, data in zip(response.text.splitlines(), response.text.splitlines()[1:])
+            if name == "event: status"
+        ]
+        self.assertEqual(phases, ["query_rewrite", "retrieval", "conversation_compaction"])
         self.assertLess(events.index("event: status"), events.index("event: sources"))
-        self.assertIn('"phase": "query_rewrite"', response.text)
-        self.assertIn('"phase": "retrieval"', response.text)
-        self.assertIn('"phase": "conversation_compaction"', response.text)
         self.assertIn('"retrieval_query_rewrite_attempted": true', response.text)
+        self.assertIn('"retrieval_query": "rewritten query"', response.text)
         self.assertIn("event: done", events)
         self.assertNotIn("event: error", events)
+        # The rewrite and the summary, then the answer.
+        self.assertEqual([call["streamed"] for call in llm.calls], [False, False, True])
 
     def test_stream_rejects_oversized_prompt_before_rewrite_or_retrieval(self) -> None:
         from app import main
 
-        with (
-            patch("app.main._resolve_llm_request", return_value=(
-                "provider-1", "requested-model", "server-key", "https://provider.example/v1"
-            )),
-            patch.object(
-                main.pipeline,
-                "should_rewrite_query_for_retrieval",
-                side_effect=AssertionError("query rewrite decision must not run"),
-            ),
-            patch.object(
-                main.pipeline,
-                "retrieve_candidates",
-                side_effect=AssertionError("retrieval must not run"),
-            ),
-            patch.object(
-                main.pipeline,
-                "build_chat_prompt",
-                side_effect=AssertionError("conversation summarisation must not run"),
-            ),
-        ):
+        retriever = main.pipeline.retrievers.get("msearch")
+        with fake_llm() as llm:
             response = TestClient(main.app).post(
                 "/chat/stream",
                 json={
@@ -322,6 +243,9 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         self.assertIn('"over_by_tokens"', response.text)
         self.assertNotIn("event: status", response.text)
         self.assertNotIn("event: sources", response.text)
+        # No query rewrite, no retrieval, no summarisation, no answer.
+        self.assertEqual(llm.calls, [])
+        self.assertEqual(retriever.calls, [])
 
 
 if __name__ == "__main__":

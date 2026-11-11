@@ -44,6 +44,7 @@ from app.chat.request import (
     output_budget_length,
     resolve_chat_placeholders,
     resolve_llm_request,
+    retrieval_enabled,
     retrieval_params,
 )
 from app.auth import (
@@ -505,7 +506,7 @@ def _resolve_llm_request(request: ChatRequest) -> tuple[str, str, str | None, st
 
 
 def _retrieval_enabled(request: ChatRequest) -> bool:
-    return pipeline.retrieval_enabled(use_sources=request.use_sources, top_k=request.top_k)
+    return retrieval_enabled(request, settings)
 
 
 _VERSIONED_ASSET_RE = re.compile(r"(static/([\w./-]+))\?v=[^\"']*")
