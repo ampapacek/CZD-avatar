@@ -44,7 +44,7 @@ from app.config import Settings
 from app.models import ChatRequest
 from app.chat.answer_cleanup import strip_model_source_list
 from app.llm.client import REASONING as LLM_REASONING
-from app.rag.pipeline import RAGPipeline
+from app.retrieval.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
 from app.retrieval.base import RetrievalParams

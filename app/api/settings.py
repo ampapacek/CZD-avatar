@@ -14,8 +14,8 @@ from app.api import deps
 from app.auth import account_payload, current_user, requester_owner_ids
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template
 from app.instance import default_wp_id, get_wp_config, instance_config, shared_presets_enabled, wp_public_payload
-from app.rag.placeholders import effective_global_placeholders
-from app.rag.prompt_presets import load_builtin_prompt_overrides
+from app.stores.placeholders import effective_global_placeholders
+from app.stores.prompt_presets import load_builtin_prompt_overrides
 from app.retrieval.reranker import RerankerConfig, reranker_model_available
 from app.retrieval.resolve import retrievers_payload, use_live_collections, wp_collections_payload
 

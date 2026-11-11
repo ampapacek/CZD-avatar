@@ -12,7 +12,7 @@ from app.api import deps
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
 from app.models import QueryTransformRequest, QueryTransformResponse
-from app.rag.prompt_presets import load_builtin_prompt_overrides
+from app.stores.prompt_presets import load_builtin_prompt_overrides
 
 logger = logging.getLogger(__name__)
 

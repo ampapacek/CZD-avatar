@@ -28,7 +28,7 @@ A placeholder definition is taken **wholesale** from the most specific source th
 1. **inline on the selected prompt** (a preset's or built-in's inline `placeholders` map)
 2. **browser-local global defs** (`localStorage` key `czdemos4ai-local-placeholder-defs`)
 3. **shared overlay** (`data/placeholders.json`, gitignored mutable overlay; may be absent; edits need `owner_id` or `ADMIN_PASSWORD`)
-4. **code-default floor** (`DEFAULT_PLACEHOLDERS` in `app/rag/placeholders.py`, ships `length` + `custom_instructions`)
+4. **code-default floor** (`DEFAULT_PLACEHOLDERS` in `app/stores/placeholders.py`, ships `length` + `custom_instructions`)
 5. otherwise the token is **undeclared**: it renders literally and the UI warns — it never crashes.
 
 The chat request carries `selections` (a generic `{name: value}` map) and `placeholder_defs` (the frontend's fully-resolved effective defs for the placeholders the prompt uses), so the server is stateless about `localStorage` and substitutes exactly what the browser configured.
@@ -53,7 +53,7 @@ The "Náhodná otázka" button (`GET /questions/random?wp_id=...`) and the "Při
 
 ## Collections And Prompts
 
-For the local reference implementation, `data/raw/` holds documents to ingest. Built-in prompts come from the instance config; placeholder defaults ship in code (`app/rag/placeholders.py`). The Czech-history app metadata and UI assets are kept under `data/collections/czech_history/`.
+For the local reference implementation, `data/raw/` holds documents to ingest. Built-in prompts come from the instance config; placeholder defaults ship in code (`app/stores/placeholders.py`). The Czech-history app metadata and UI assets are kept under `data/collections/czech_history/`.
 
 The current Czech-history setup also uses these assets:
 

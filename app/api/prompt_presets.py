@@ -18,7 +18,7 @@ from app.models import (
     UnlockRequest,
     UnlockResponse,
 )
-from app.rag.prompt_presets import (
+from app.stores.prompt_presets import (
     delete_builtin_prompt_override,
     delete_prompt_preset,
     save_builtin_prompt_override,

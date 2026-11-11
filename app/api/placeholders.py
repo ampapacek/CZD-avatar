@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Response
 from app.api import deps
 from app.auth import new_owner_id, requester_owner_ids
 from app.models import Placeholder, PlaceholderSaveRequest
-from app.rag.placeholders import (
+from app.stores.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
     load_placeholders,

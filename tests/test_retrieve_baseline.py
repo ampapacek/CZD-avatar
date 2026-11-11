@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.api import deps
 from app.config import get_settings
-from app.rag.pipeline import RAGPipeline
+from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.reranker import RerankerConfig, blend_and_rank
 from app.retrieval.base import RetrievalParams, Snippet
 from tests.fake_retriever import FakeRetriever, fake_retrievers
@@ -148,7 +148,7 @@ class NoRerankerTests(unittest.TestCase):
     def test_a_request_for_reranking_runs_without_it(self):
         pipeline = _pipeline(None)
 
-        with self.assertLogs("app.rag.pipeline", "INFO") as logs:
+        with self.assertLogs("app.retrieval.pipeline", "INFO") as logs:
             reranked, baseline = pipeline.retrieve_with_baseline("q", RERANKED)
 
         self.assertEqual([chunk.id for chunk in reranked], ["c1", "c2", "c3"])

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
-from app.rag.pipeline import RAGPipeline
+from app.retrieval.pipeline import RAGPipeline
 from tests.fake_llm import FakeLLM, fake_llm
 
 
@@ -175,10 +175,10 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
             }
         }
         with (
-            patch("app.rag.pipeline.available_llm_providers", return_value=providers),
-            patch("app.rag.pipeline.resolve_llm_provider", return_value="test"),
-            patch("app.rag.pipeline.provider_preset", return_value=providers["test"]),
-            patch("app.rag.pipeline.provider_api_key", return_value="key"),
+            patch("app.retrieval.pipeline.available_llm_providers", return_value=providers),
+            patch("app.retrieval.pipeline.resolve_llm_provider", return_value="test"),
+            patch("app.retrieval.pipeline.provider_preset", return_value=providers["test"]),
+            patch("app.retrieval.pipeline.provider_api_key", return_value="key"),
         ):
             client = pipeline.llm
 

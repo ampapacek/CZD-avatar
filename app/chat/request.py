@@ -13,7 +13,7 @@ from app.instance import retrieval_top_k
 from app.models import ChatRequest, RetrieveRequest
 from app.llm.client import check_public_base_url, validate_api_key
 from app.llm.providers import provider_api_key, provider_preset, provider_public_models, resolve_llm_provider
-from app.rag.placeholders import (
+from app.stores.placeholders import (
     DEFAULT_PLACEHOLDERS,
     load_placeholders,
     placeholder_def_from_record,

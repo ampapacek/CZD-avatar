@@ -121,7 +121,7 @@ The Python tests never read `.env`: `tests/conftest.py` gives them a fixed fake 
 - `app/retrieval/` — retrieval behind one interface: `base.py` (the `Retriever` interface, `Snippet`, `RetrievalParams`, the shared score-threshold filter), `config.py` (reading a type's config table), `registry.py` (retriever types, the retrievers built from the instance config, the extras check), `msearch.py`, `reranker.py` (the optional `[reranker]`), `links.py` (source-link rewrites), `resolve.py` (a request's `retrieval` object to the retriever, collection and complete options; the retrieval part of `/settings`), and `local/` (Qdrant + BM25, embeddings, chunking, ingestion; `local/config.py` is light, the rest needs the `local` extra). See [Retrieval](retrieval.md#how-retrieval-is-wired).
 - `app/instance.py` — loads and validates the instance config (retrievers, reranker, WPs, built-in prompts, collections, questions, provider restriction); the code itself knows no specific WP, and a retriever's own settings are read by its type
 - `instance.example.toml` — documented template for a server's instance config ([Instance config](prompts.md#instance-config))
-- `app/rag/placeholders.py` — placeholder engine + `DEFAULT_PLACEHOLDERS` floor
+- `app/stores/placeholders.py` — placeholder engine + `DEFAULT_PLACEHOLDERS` floor
 - `app/static/` — frontend (index.html, app.js, styles.css) + the built `avatar.bundle.js`
   `/` serves index.html with `Cache-Control: no-cache` and rewrites each `static/<file>?v=...`
   to that file's content hash, so never bump the `?v=` tokens by hand.

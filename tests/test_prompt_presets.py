@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.rag.prompt_presets import (
+from app.stores.prompt_presets import (
     delete_builtin_prompt_override,
     delete_prompt_preset,
     load_builtin_prompt_overrides,

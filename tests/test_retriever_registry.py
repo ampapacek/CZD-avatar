@@ -14,7 +14,7 @@ from app import main
 from app.api import deps
 from app.config import get_settings
 from app.instance import retrieval_top_k
-from app.rag.pipeline import RAGPipeline
+from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval import registry
 from app.retrieval import reranker as reranker_module

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.api import chat as chat_api
 from app.api import deps
-from app.rag.placeholders import (
+from app.stores.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
     load_placeholders,

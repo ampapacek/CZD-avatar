@@ -42,8 +42,8 @@ from app.llm.providers import (
     resolve_llm_provider,
 )
 from app.llm.model_metadata import ReasoningSupport, load_model_metadata, resolve_reasoning_support
-from app.rag.pipeline import RAGPipeline
-from app.rag.prompt_presets import load_prompt_presets
+from app.retrieval.pipeline import RAGPipeline
+from app.stores.prompt_presets import load_prompt_presets
 from app.retrieval.registry import missing_extras
 from app.retrieval.reranker import build_reranker
 from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore
