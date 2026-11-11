@@ -20,7 +20,7 @@ from app.chat import answer_cache, cache_warming
 from app.chat.answer_cache import CACHE_VERSION as ANSWER_CACHE_VERSION, AnswerCache
 from app.instance import builtin_prompt_names
 from app.models import AnswerCacheFilter, AnswerCachePinRequest, AnswerCacheWarmRequest, ChatRequest
-from app.rag.llm import llm_timeout
+from app.llm.client import llm_timeout
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 import unittest
 
-from app.rag.llm import _chat_payload
+from app.llm.client import _chat_payload
 
 
 class LLMPayloadTests(unittest.TestCase):

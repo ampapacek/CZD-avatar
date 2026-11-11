@@ -8,7 +8,7 @@ from app.api import answer_cache as answer_cache_api
 from app.api import chat as chat_api
 from app.api import deps
 from app.chat.cache_warming import CACHED, GENERATED, Job, WarmRun, interleave_by_model
-from app.rag.llm import OpenAICompatibleLLM, llm_timeout
+from app.llm.client import OpenAICompatibleLLM, llm_timeout
 from tests.test_answer_cache_admin import ADMIN, AdminTestCase
 
 

@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from app.analytics import bind_context, current_context
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import estimate_text_tokens
-from app.rag.llm import LLMClient
+from app.llm.client import LLMClient
 
 logger = logging.getLogger(__name__)
 

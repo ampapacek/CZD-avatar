@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from app.rag.model_metadata import ReasoningSupport
-from app.rag.llm_providers import (
+from app.llm.model_metadata import ReasoningSupport
+from app.llm.providers import (
     available_llm_providers,
     clear_model_discovery_cache,
     load_provider_configs,
@@ -16,7 +16,7 @@ class LLMProviderTests(unittest.TestCase):
 
     def test_provider_public_models_are_scoped_per_provider(self) -> None:
         # Discovery fails as it would offline; the configured lists are what is tested.
-        with patch("app.rag.llm_providers.httpx.get", side_effect=OSError("no network in tests")):
+        with patch("app.llm.providers.httpx.get", side_effect=OSError("no network in tests")):
             providers = self._scoped_providers()
 
         openrouter = next(provider for provider in providers if provider["id"] == "openrouter")
@@ -85,7 +85,7 @@ class LLMProviderTests(unittest.TestCase):
         }
         response.raise_for_status.return_value = None
 
-        with patch("app.rag.llm_providers.httpx.get", return_value=response):
+        with patch("app.llm.providers.httpx.get", return_value=response):
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "einfra",
@@ -177,7 +177,7 @@ class LLMProviderTests(unittest.TestCase):
         }
         model_info_response.raise_for_status.return_value = None
 
-        with patch("app.rag.llm_providers.httpx.get", side_effect=[models_response, model_info_response]) as get:
+        with patch("app.llm.providers.httpx.get", side_effect=[models_response, model_info_response]) as get:
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "einfra",
@@ -229,7 +229,7 @@ class LLMProviderTests(unittest.TestCase):
         }
         response.raise_for_status.return_value = None
 
-        with patch("app.rag.llm_providers.httpx.get", return_value=response) as get:
+        with patch("app.llm.providers.httpx.get", return_value=response) as get:
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "openrouter",
@@ -283,7 +283,7 @@ class LLMProviderTests(unittest.TestCase):
         model_info_response.raise_for_status.return_value = None
 
         with patch(
-            "app.rag.llm_providers.httpx.get", side_effect=[models_response, model_info_response]
+            "app.llm.providers.httpx.get", side_effect=[models_response, model_info_response]
         ) as get:
             providers = available_llm_providers(
                 {
@@ -323,7 +323,7 @@ class LLMProviderTests(unittest.TestCase):
             "LLM_PROVIDER_OPENROUTER_MODELS": "small/model,huge/model,broken/model,quiet/model",
         }
 
-        with patch("app.rag.llm_providers.httpx.get", return_value=response):
+        with patch("app.llm.providers.httpx.get", return_value=response):
             providers = available_llm_providers(
                 env, provider_context_window_defaults={"OpenRouter": 60000}
             )
@@ -340,7 +340,7 @@ class LLMProviderTests(unittest.TestCase):
 
         # Raising the ceiling is how the big windows get used on purpose.
         clear_model_discovery_cache()
-        with patch("app.rag.llm_providers.httpx.get", return_value=response):
+        with patch("app.llm.providers.httpx.get", return_value=response):
             raised = available_llm_providers(
                 env,
                 provider_context_window_defaults={"OpenRouter": 60000},
@@ -366,7 +366,7 @@ class LLMProviderTests(unittest.TestCase):
         model_info_response.raise_for_status.return_value = None
 
         with patch(
-            "app.rag.llm_providers.httpx.get", side_effect=[models_response, model_info_response]
+            "app.llm.providers.httpx.get", side_effect=[models_response, model_info_response]
         ):
             providers = available_llm_providers(
                 {
@@ -394,7 +394,7 @@ class LLMProviderTests(unittest.TestCase):
         }
         response.raise_for_status.return_value = None
 
-        with patch("app.rag.llm_providers.httpx.get", return_value=response) as get:
+        with patch("app.llm.providers.httpx.get", return_value=response) as get:
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "openrouter",
@@ -411,7 +411,7 @@ class LLMProviderTests(unittest.TestCase):
         self.assertEqual(providers[0]["model_reasoning"]["openai/gpt-5.4"]["default"], "low")
 
     def test_unreachable_catalogue_leaves_reasoning_undeclared(self) -> None:
-        with patch("app.rag.llm_providers.httpx.get", side_effect=RuntimeError("boom")):
+        with patch("app.llm.providers.httpx.get", side_effect=RuntimeError("boom")):
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "openrouter",
@@ -449,7 +449,7 @@ class LLMProviderTests(unittest.TestCase):
         }
         response.raise_for_status.return_value = None
 
-        with patch("app.rag.llm_providers.httpx.get", return_value=response):
+        with patch("app.llm.providers.httpx.get", return_value=response):
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "aiufal",
@@ -475,7 +475,7 @@ class LLMProviderTests(unittest.TestCase):
         self.assertEqual(aiufal["default_model"], "LLM3.unsloth/gpt-oss-120b-GGUF:UD-Q8_K_XL")
 
     def test_static_models_are_fallback_when_discovery_fails(self) -> None:
-        with patch("app.rag.llm_providers.httpx.get", side_effect=RuntimeError("offline")):
+        with patch("app.llm.providers.httpx.get", side_effect=RuntimeError("offline")):
             providers = available_llm_providers(
                 {
                     "LLM_PROVIDERS": "aiufal",
@@ -508,7 +508,7 @@ class LLMProviderTests(unittest.TestCase):
             "LLM_MODELS_CACHE_TTL_SECONDS": "3600",
         }
 
-        with patch("app.rag.llm_providers.httpx.get", side_effect=[first_response, second_response]) as get:
+        with patch("app.llm.providers.httpx.get", side_effect=[first_response, second_response]) as get:
             first = available_llm_providers(env)
             cached = available_llm_providers(env)
             refreshed = available_llm_providers(env, force_model_refresh=True)

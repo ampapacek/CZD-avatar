@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.rag.model_metadata import OFF_EFFORTS, load_model_metadata
+from app.llm.model_metadata import OFF_EFFORTS, load_model_metadata
 
 
 def write_metadata(payload: object) -> Path:

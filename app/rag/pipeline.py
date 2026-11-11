@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from app.config import Settings
 from app.instance import default_collection, instance_config, retrieval_top_k
 from app.retrieval.links import rewrite_chunk_links
-from app.rag.llm import OpenAICompatibleLLM
-from app.rag.llm_providers import (
+from app.llm.client import OpenAICompatibleLLM
+from app.llm.providers import (
     available_llm_providers,
     provider_api_key,
     provider_concurrency_limits,

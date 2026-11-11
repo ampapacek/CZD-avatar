@@ -9,7 +9,7 @@ import httpx
 from app.models import ChatRequest
 from fastapi import HTTPException
 from app.api import deps
-from app.rag.llm import OpenAICompatibleLLM, check_public_base_url, validate_api_key
+from app.llm.client import OpenAICompatibleLLM, check_public_base_url, validate_api_key
 
 
 def resolves_to(*addresses):
@@ -96,10 +96,10 @@ class ServerKeyStaysWithItsUrlTests(unittest.TestCase):
         transport = httpx.MockTransport(self.handler)
         messages = [{"role": "user", "content": "q"}]
         if streaming:
-            with patch("app.rag.llm.httpx.Client", return_value=httpx.Client(transport=transport)):
+            with patch("app.llm.client.httpx.Client", return_value=httpx.Client(transport=transport)):
                 list(self.llm.stream_generate(messages, model=model, api_key=api_key, base_url=resolved_base_url))
         else:
-            with httpx.Client(transport=transport) as client, patch("app.rag.llm.httpx.post", client.post):
+            with httpx.Client(transport=transport) as client, patch("app.llm.client.httpx.post", client.post):
                 self.llm.generate(messages, model=model, api_key=api_key, base_url=resolved_base_url)
         return self.sent[-1]
 

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import httpx
 
-from app.rag.llm import OpenAICompatibleLLM
+from app.llm.client import OpenAICompatibleLLM
 
 
 class StreamingErrorTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class StreamingErrorTests(unittest.TestCase):
             )
 
         transport = httpx.MockTransport(handler)
-        with patch("app.rag.llm.httpx.Client", return_value=httpx.Client(transport=transport)):
+        with patch("app.llm.client.httpx.Client", return_value=httpx.Client(transport=transport)):
             with self.assertRaises(RuntimeError) as caught:
                 list(stream)
         return str(caught.exception)
@@ -51,7 +51,7 @@ class StreamingErrorTests(unittest.TestCase):
     def test_a_rate_limit_is_told_in_plain_words_and_logged_in_full(self) -> None:
         # The gateway's own 429 text (limit types, a hash of the key) is no use
         # to the user; it goes to the log, and the user gets a plain sentence.
-        with self.assertLogs("app.rag.llm", level="WARNING") as logs:
+        with self.assertLogs("app.llm.client", level="WARNING") as logs:
             message = self._stream_failure(
                 429,
                 json.dumps({"error": {"message": "Rate limit exceeded"}}).encode(),
@@ -86,7 +86,7 @@ class NonStreamingErrorTests(unittest.TestCase):
             headers={"content-type": "application/json"},
             content=json.dumps({"error": {"message": "No such model"}}).encode(),
         )
-        with patch("app.rag.llm.httpx.post", return_value=response):
+        with patch("app.llm.client.httpx.post", return_value=response):
             with self.assertRaises(RuntimeError) as caught:
                 client.generate([{"role": "user", "content": "q"}])
         self.assertIn("No such model", str(caught.exception))
@@ -100,7 +100,7 @@ class NonStreamingErrorTests(unittest.TestCase):
             headers={"content-type": "application/json"},
             content=json.dumps(["reasoning_effort is not supported"]).encode(),
         )
-        with patch("app.rag.llm.httpx.post", return_value=response):
+        with patch("app.llm.client.httpx.post", return_value=response):
             with self.assertRaises(RuntimeError) as caught:
                 client.generate([{"role": "user", "content": "q"}])
         self.assertIn("reasoning_effort is not supported", str(caught.exception))

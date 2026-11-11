@@ -12,8 +12,8 @@ from unittest.mock import patch
 import httpx
 
 from app.analytics import error_code
-from app.rag.llm import LLMBusyError, OpenAICompatibleLLM
-from app.rag.llm_providers import provider_concurrency_limits
+from app.llm.client import LLMBusyError, OpenAICompatibleLLM
+from app.llm.providers import provider_concurrency_limits
 
 BASE_URL = "https://provider.example/v1"
 OK_BODY = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "model": "m"}
@@ -67,7 +67,7 @@ class GenerateCapTests(unittest.TestCase):
     def test_requests_over_the_cap_wait_instead_of_going_out(self) -> None:
         upstream = _InFlight()
         client = OpenAICompatibleLLM("key", "m", BASE_URL, concurrency_limits={BASE_URL: 2})
-        with patch("app.rag.llm.httpx.post", side_effect=upstream.post):
+        with patch("app.llm.client.httpx.post", side_effect=upstream.post):
             results = _run_parallel(lambda: client.generate([{"role": "user", "content": "q"}]), 6)
         self.assertEqual(upstream.peak, 2)
         self.assertTrue(all(getattr(r, "answer", None) == "ok" for r in results), results)
@@ -75,7 +75,7 @@ class GenerateCapTests(unittest.TestCase):
     def test_no_cap_when_the_provider_sets_none(self) -> None:
         upstream = _InFlight(hold=0.2)
         client = OpenAICompatibleLLM("key", "m", BASE_URL)
-        with patch("app.rag.llm.httpx.post", side_effect=upstream.post):
+        with patch("app.llm.client.httpx.post", side_effect=upstream.post):
             _run_parallel(lambda: client.generate([{"role": "user", "content": "q"}]), 4)
         self.assertEqual(upstream.peak, 4)
 
@@ -92,7 +92,7 @@ class GenerateCapTests(unittest.TestCase):
                 key = next(calls)
             return client.generate([{"role": "user", "content": "q"}], api_key=key)
 
-        with patch("app.rag.llm.httpx.post", side_effect=upstream.post):
+        with patch("app.llm.client.httpx.post", side_effect=upstream.post):
             _run_parallel(call, 2)
         self.assertEqual(upstream.peak, 2)
 
@@ -100,7 +100,7 @@ class GenerateCapTests(unittest.TestCase):
         upstream = _InFlight(hold=0)
         upstream.release.clear()
         client = OpenAICompatibleLLM("key", "m", BASE_URL, timeout=0.2, concurrency_limits={BASE_URL: 1})
-        with patch("app.rag.llm.httpx.post", side_effect=upstream.post):
+        with patch("app.llm.client.httpx.post", side_effect=upstream.post):
             holder = threading.Thread(target=lambda: client.generate([{"role": "user", "content": "q"}]))
             holder.start()
             time.sleep(0.05)
@@ -124,7 +124,7 @@ class StreamCapTests(unittest.TestCase):
                 lambda request: httpx.Response(200, request=request, content=body)
             ))
 
-        with patch("app.rag.llm.httpx.Client", side_effect=make_client):
+        with patch("app.llm.client.httpx.Client", side_effect=make_client):
             first = iter(client.stream_generate([{"role": "user", "content": "q"}]))
             next(first)  # mid-stream: the slot is taken
             with self.assertRaises(LLMBusyError):

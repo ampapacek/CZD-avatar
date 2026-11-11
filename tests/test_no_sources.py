@@ -97,7 +97,7 @@ class NoSourcesEndpointTests(unittest.TestCase):
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch(
-                "app.rag.llm.httpx.Client",
+                "app.llm.client.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),
             ),
         ):

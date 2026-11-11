@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from app.rag.llm import ANSWER, REASONING, LLMGeneration
+from app.llm.client import ANSWER, REASONING, LLMGeneration
 
 
 class FakeStream:

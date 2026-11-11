@@ -4,7 +4,7 @@
 `.env`, so without this the endpoint tests passed or failed depending on the
 local file, and saw real API keys. A clean checkout (CI) has no `.env` at all.
 This module is imported before any test module, so the patch is in place
-before `app.rag.llm_providers` binds `load_env_values` and before
+before `app.llm.providers` binds `load_env_values` and before
 `get_settings()` is first called.
 """
 

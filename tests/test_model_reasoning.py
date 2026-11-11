@@ -14,8 +14,8 @@ from unittest.mock import patch
 
 import httpx
 
-from app.rag.llm import ANSWER, REASONING, OpenAICompatibleLLM, _chat_payload, _reasoning_text
-from app.rag.model_metadata import ReasoningSupport, resolve_reasoning_support
+from app.llm.client import ANSWER, REASONING, OpenAICompatibleLLM, _chat_payload, _reasoning_text
+from app.llm.model_metadata import ReasoningSupport, resolve_reasoning_support
 
 
 class ReasoningResolutionTests(unittest.TestCase):
@@ -133,7 +133,7 @@ class ReasoningStreamTests(unittest.TestCase):
             )
 
         stream = client.stream_generate([{"role": "user", "content": "q"}])
-        with patch("app.rag.llm.httpx.Client", return_value=httpx.Client(transport=httpx.MockTransport(handler))):
+        with patch("app.llm.client.httpx.Client", return_value=httpx.Client(transport=httpx.MockTransport(handler))):
             return list(stream), stream
 
     def _chunk(self, delta: dict) -> str:
@@ -214,7 +214,7 @@ class ReasoningStreamEndpointTests(unittest.TestCase):
             )),
             patch("app.api.deps.enforce_collection_policy"),
             patch(
-                "app.rag.llm.httpx.Client",
+                "app.llm.client.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),
             ),
         ):

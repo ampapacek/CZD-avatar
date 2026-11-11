@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from app.config import load_env_values
-from app.rag.model_metadata import (
+from app.llm.model_metadata import (
     MIN_CONTEXT_WINDOW_TOKENS,
     OFF_EFFORTS,
     ReasoningSupport,

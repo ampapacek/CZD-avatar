@@ -43,7 +43,7 @@ from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
 from app.models import ChatRequest
 from app.chat.answer_cleanup import strip_model_source_list
-from app.rag.llm import REASONING as LLM_REASONING
+from app.llm.client import REASONING as LLM_REASONING
 from app.rag.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget

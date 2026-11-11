@@ -13,7 +13,7 @@ import app.analytics as analytics_module
 from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata
 from app import main
 from app.api import deps
-from app.rag.llm import OpenAICompatibleLLM
+from app.llm.client import OpenAICompatibleLLM
 from scripts.usage_report import build_parser, build_report, filter_events, load_events, percentile
 
 
@@ -135,7 +135,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
         )
         from app.analytics import bind_context
         with bind_context(context):
-            with patch("app.rag.llm.httpx.post", return_value=blocking_response):
+            with patch("app.llm.client.httpx.post", return_value=blocking_response):
                 client.generate([{"role": "user", "content": "secret prompt"}])
 
         def stream_handler(request):
@@ -148,7 +148,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
 
         real_client = httpx.Client(transport=httpx.MockTransport(stream_handler))
         with bind_context(context):
-            with patch("app.rag.llm.httpx.Client", return_value=real_client):
+            with patch("app.llm.client.httpx.Client", return_value=real_client):
                 self.assertEqual(
                     list(client.stream_generate([{"role": "user", "content": "another secret"}])),
                     [("answer", "token")],
@@ -200,7 +200,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch("app.api.deps.enforce_collection_policy"),
-            patch("app.rag.llm.httpx.Client", return_value=real_client),
+            patch("app.llm.client.httpx.Client", return_value=real_client),
         ):
             response = self.client.post(
                 "/chat/stream",

@@ -34,14 +34,14 @@ from app.instance import (
     wp_collection_prefixes,
 )
 from app.models import ChatRequest, RetrieveRequest
-from app.rag.llm_providers import (
+from app.llm.providers import (
     configured_provider_ids,
     load_provider_configs,
     provider_default_model,
     provider_preset,
     resolve_llm_provider,
 )
-from app.rag.model_metadata import ReasoningSupport, load_model_metadata, resolve_reasoning_support
+from app.llm.model_metadata import ReasoningSupport, load_model_metadata, resolve_reasoning_support
 from app.rag.pipeline import RAGPipeline
 from app.rag.prompt_presets import load_prompt_presets
 from app.retrieval.registry import missing_extras

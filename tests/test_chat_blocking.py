@@ -18,7 +18,7 @@ from app.api import chat as chat_api
 from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
 from app.chat.answer_cache import AnswerCache
-from app.rag.llm import ANSWER, REASONING
+from app.llm.client import ANSWER, REASONING
 from app.retrieval.base import Snippet
 from scripts.usage_report import load_events
 from tests.fake_llm import FakeLLM, fake_llm

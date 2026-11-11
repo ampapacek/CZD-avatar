@@ -21,7 +21,7 @@ from app.chat.answer_cache import (
     replay_pieces,
 )
 from app.models import ChatRequest
-from app.rag.llm import ANSWER, REASONING
+from app.llm.client import ANSWER, REASONING
 from app import instance as app_instance
 from tests.config_helpers import configure, retriever_config, use_reranker
 from tests.fake_llm import FakeLLM, fake_llm
