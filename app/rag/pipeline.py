@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from app.config import Settings
-from app.rag.links import rewrite_chunk_links
+from app.retrieval.links import rewrite_chunk_links
 from app.rag.llm import OpenAICompatibleLLM
 from app.rag.llm_providers import (
     available_llm_providers,
@@ -15,7 +15,7 @@ from app.rag.llm_providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator
+from app.retrieval.reranker import CrossEncoderReranker, RerankEtaEstimator
 from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval.registry import Retrievers
 

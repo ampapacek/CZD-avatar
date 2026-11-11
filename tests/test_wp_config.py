@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.chat.prompts import OptionDef, PlaceholderDef
-from app.rag.wp_config import (
+from app.instance import (
     InstanceConfigError,
     default_wp_id,
     get_wp_config,
@@ -275,7 +275,7 @@ class LoaderTests(unittest.TestCase):
         instance = parse_instance_config(
             {"wps": [{**MINIMAL["wps"][0], "collection_prefix": "a", "allowed_providers": ["one"]}, second]}
         )
-        with patch("app.rag.wp_config._instance", instance):
+        with patch("app.instance._instance", instance):
             self.assertEqual(restricted_collection_prefixes(), {"a": ["one"], "b": ["other"]})
             self.assertEqual(restricted_msearch_collection_ids(), {"id-a": ["one"], "id-b": ["other"]})
 

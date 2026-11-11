@@ -4,9 +4,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from app.rag import wp_config
-from app.rag.links import public_url, rewrite_chunk_links, rewrite_url
-from app.rag.wp_config import InstanceConfigError, LinkRewrite, parse_instance_config
+from app import instance as app_instance
+from app.retrieval.links import public_url, rewrite_chunk_links, rewrite_url
+from app.instance import InstanceConfigError, LinkRewrite, parse_instance_config
 from app.retrieval.base import RetrievalParams, Snippet
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
@@ -70,14 +70,14 @@ class RewriteUrlTests(unittest.TestCase):
 
     def test_public_url_uses_the_active_instance(self) -> None:
         instance = parse_instance_config({**MINIMAL, "link_rewrites": [{"from": PRIVATE, "to": PUBLIC}]})
-        previous = wp_config.set_instance_config(instance)
+        previous = app_instance.set_instance_config(instance)
         try:
             self.assertEqual(public_url(PRIVATE + "d.pdf"), PUBLIC + "d.pdf")
         finally:
-            wp_config.set_instance_config(previous)
+            app_instance.set_instance_config(previous)
 
     def test_no_instance_means_no_rewrites(self) -> None:
-        with patch.object(wp_config, "_instance", None):
+        with patch.object(app_instance, "_instance", None):
             self.assertEqual(public_url(PRIVATE + "d.pdf"), PRIVATE + "d.pdf")
 
 
@@ -108,8 +108,8 @@ class LinkRewriteConfigTests(unittest.TestCase):
 class PipelineHookTests(unittest.TestCase):
     def setUp(self) -> None:
         instance = parse_instance_config({**MINIMAL, "link_rewrites": [{"from": PRIVATE, "to": PUBLIC}]})
-        previous = wp_config.set_instance_config(instance)
-        self.addCleanup(wp_config.set_instance_config, previous)
+        previous = app_instance.set_instance_config(instance)
+        self.addCleanup(app_instance.set_instance_config, previous)
         self.snippet = Snippet(id="a", text="t", score=1.0, citation_id="Z1", metadata={"url": PRIVATE + "d.pdf#page=2"})
 
     def test_retrieved_snippets_carry_public_links(self) -> None:

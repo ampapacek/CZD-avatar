@@ -86,7 +86,7 @@ class LinkRewrite:
     """Point source links that start with ``from_prefix`` at ``to_prefix``.
 
     Used when the stored document URLs need a login and a public (read-only)
-    link to the same files exists. See ``app.rag.links``.
+    link to the same files exists. See ``app.retrieval.links``.
     """
 
     from_prefix: str

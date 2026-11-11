@@ -99,7 +99,7 @@ from app.rag.model_metadata import (
     resolve_reasoning_support,
 )
 from app.rag.pipeline import RAGPipeline
-from app.rag.reranker import reranker_model_available
+from app.retrieval.reranker import reranker_model_available
 from app.rag.prompt_presets import (
     delete_builtin_prompt_override,
     delete_prompt_preset,
@@ -130,7 +130,7 @@ from app.chat.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
 )
-from app.rag.wp_config import (
+from app.instance import (
     InstanceConfigError,
     builtin_prompt_names,
     default_wp_id,

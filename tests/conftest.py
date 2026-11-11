@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import app.config
-from app.rag import wp_config
+from app import instance as app_instance
 
 # A synthetic instance config; nothing reads the server's real one.
 TEST_INSTANCE_CONFIG = Path(__file__).parent / "fixtures" / "instance.toml"
@@ -54,7 +54,7 @@ app.config.load_env_values = _test_env_values
 app.config.Settings.model_config["env_file"] = None
 app.config.get_settings.cache_clear()
 # Modules that read the WP config without importing app.main need it loaded too.
-wp_config.set_instance_config(wp_config.load_instance_config(TEST_INSTANCE_CONFIG))
+app_instance.set_instance_config(app_instance.load_instance_config(TEST_INSTANCE_CONFIG))
 
 
 @pytest.fixture(autouse=True)
@@ -71,9 +71,9 @@ def _fresh_admin_password_guard():
 def _restore_instance_config():
     """A test may swap the active instance config; the next one gets it back."""
 
-    previous = wp_config.instance_config()
+    previous = app_instance.instance_config()
     yield
-    wp_config.set_instance_config(previous)
+    app_instance.set_instance_config(previous)
 
 
 @pytest.fixture(autouse=True)

@@ -8,7 +8,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.chat.prompts import NO_SOURCES_CONTEXT, build_messages
-from app.rag.wp_config import restricted_msearch_collection_ids
+from app.instance import restricted_msearch_collection_ids
 from tests.fake_llm import FakeLLM, fake_llm
 
 

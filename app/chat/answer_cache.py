@@ -29,7 +29,7 @@ from app.config import Settings
 from app.models import ChatRequest
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template, substitute_value
 from app.chat.token_budget import PromptBudgetConfig
-from app.rag.wp_config import resolve_wp_id
+from app.instance import resolve_wp_id
 
 logger = logging.getLogger(__name__)
 

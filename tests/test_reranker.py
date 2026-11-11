@@ -1,6 +1,6 @@
 import unittest
 
-from app.rag.reranker import CrossEncoderReranker, RerankEtaEstimator, blend_and_rank
+from app.retrieval.reranker import CrossEncoderReranker, RerankEtaEstimator, blend_and_rank
 from app.retrieval.base import Snippet
 
 

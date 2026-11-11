@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
-from app.rag.wp_config import get_wp_config, is_valid_wp_id, load_wp_configs, resolve_wp_id, wp_allowed_providers
+from app.instance import get_wp_config, is_valid_wp_id, load_wp_configs, resolve_wp_id, wp_allowed_providers
 
 
 def provider_is(

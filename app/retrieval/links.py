@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from urllib.parse import quote, unquote
 
-from app.rag.wp_config import LinkRewrite, link_rewrites
+from app.instance import LinkRewrite, link_rewrites
 from app.retrieval.base import Snippet
 
 URL_METADATA_KEYS = ("url", "document_url", "source_url")

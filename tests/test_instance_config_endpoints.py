@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import main
-from app.rag import wp_config
+from app import instance as app_instance
 
 PROVIDERS = [
     {"id": "test", "label": "Test provider", "base_url": "https://llm.test.invalid/v1"},
@@ -70,8 +70,8 @@ class UnknownWpTests(unittest.TestCase):
         self.assertIn("WP9-jinde", response.json()["detail"])
 
     def test_settings_lists_only_the_configured_wps(self) -> None:
-        instance = wp_config.instance_config()
-        wp_config.set_instance_config(dataclasses.replace(instance, wps=instance.wps[:1]))
+        instance = app_instance.instance_config()
+        app_instance.set_instance_config(dataclasses.replace(instance, wps=instance.wps[:1]))
         payload = TestClient(main.app).get("/settings").json()
         self.assertEqual([wp["id"] for wp in payload["wps"]], ["WP1-historie"])
         self.assertEqual(payload["default_wp"], "WP1-historie")
@@ -94,7 +94,7 @@ class SharedPresetsSwitchTests(unittest.TestCase):
         self.preset_id = created.json()["id"]
 
     def _switch_off(self) -> None:
-        wp_config.set_instance_config(dataclasses.replace(wp_config.instance_config(), shared_presets=False))
+        app_instance.set_instance_config(dataclasses.replace(app_instance.instance_config(), shared_presets=False))
 
     def test_on_lists_the_shared_presets(self) -> None:
         self.assertEqual([p["id"] for p in self.client.get("/prompt-presets").json()], [self.preset_id])
