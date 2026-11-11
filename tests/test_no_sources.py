@@ -29,11 +29,12 @@ class NoSourcesMessagesTests(unittest.TestCase):
 class NoSourcesChatTests(unittest.TestCase):
     def _chat(self, **body) -> tuple[dict, FakeLLM]:
         from app import main
+        from app.api import deps
 
         with fake_llm() as llm:
             response = TestClient(main.app).post("/chat", json=body)
         self.assertEqual(response.status_code, 200, response.text)
-        self.retriever = main.pipeline.retrievers.get("msearch")
+        self.retriever = deps.pipeline.retrievers.get("msearch")
         return response.json(), llm
 
     def test_no_sources_and_top_k_zero_skip_retrieval_and_the_rewrite_alike(self) -> None:
@@ -77,6 +78,7 @@ class NoSourcesChatTests(unittest.TestCase):
 class NoSourcesEndpointTests(unittest.TestCase):
     def _stream(self, body: dict) -> tuple[str, list]:
         from app import main
+        from app.api import deps
 
         upstream_bodies = []
 
@@ -91,7 +93,7 @@ class NoSourcesEndpointTests(unittest.TestCase):
 
         with (
             # A provider outside the WP's allowed_providers, with its restricted collection.
-            patch("app.main._resolve_llm_request", return_value=(
+            patch("app.api.deps.resolve_llm_request", return_value=(
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
             patch(
@@ -109,7 +111,7 @@ class NoSourcesEndpointTests(unittest.TestCase):
                     "retrieval": {"collection": next(iter(restricted_remote_collection_ids())), **body.get("retrieval", {})},
                 },
             )
-        self.assertEqual(main.pipeline.retrievers.get("msearch").calls, [])
+        self.assertEqual(deps.pipeline.retrievers.get("msearch").calls, [])
         return response.text, upstream_bodies
 
     def test_stream_skips_retrieval_and_the_provider_restriction(self) -> None:

@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 import app.analytics as analytics_module
 from app import auth, main
+from app.api import chat as chat_api
+from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
 from app.chat.answer_cache import AnswerCache
 from app.rag.llm import ANSWER, REASONING
@@ -40,13 +42,13 @@ class BlockingChatTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.cache = AnswerCache(Path(self.tmp.name) / "cache.sqlite3", ttl_seconds=3600, max_entries=100)
         self.llm = FakeLLM([(REASONING, "Přemýšlím."), (ANSWER, "Jan Hus byl "), (ANSWER, "kazatel [1].")])
-        self.retriever = main.pipeline.retrievers.get("msearch")
+        self.retriever = deps.pipeline.retrievers.get("msearch")
         self.retriever.snippets = [snippet(1), snippet(2)]
         self.slept: list[float] = []
         self.contexts = [
             fake_llm(self.llm),
-            patch.object(main, "_get_answer_cache", lambda: self.cache),
-            patch.object(main, "_replay_sleep", self.slept.append),
+            patch.object(deps, "get_answer_cache", lambda: self.cache),
+            patch.object(chat_api, "_replay_sleep", self.slept.append),
         ]
         for context in self.contexts:
             context.__enter__()
@@ -174,7 +176,7 @@ class BlockingChatAnalyticsTests(BlockingChatTestCase):
         super().setUp()
         self.previous_writer = analytics_module._writer
         self.writer = analytics_module.configure(True, Path(self.tmp.name) / "events", "test-instance")
-        self.contexts.append(patch.object(main, "analytics", self.writer))
+        self.contexts.append(patch.object(deps, "analytics", self.writer))
         self.contexts[-1].__enter__()
 
     def tearDown(self) -> None:
@@ -225,8 +227,8 @@ class BlockingChatQuotaTests(BlockingChatTestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         self.contexts += [
-            patch.object(main.settings, "auth_enabled", True),
-            patch.object(main.settings, "user_daily_request_limit", 1),
+            patch.object(deps.settings, "auth_enabled", True),
+            patch.object(deps.settings, "user_daily_request_limit", 1),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ]
         for context in self.contexts[-3:]:

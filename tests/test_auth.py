@@ -6,6 +6,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import deps
+from app.api import prompt_presets as prompt_presets_api
 from app.accounts import AccountStore, LoginThrottle, RateWindow
 from app import instance as app_instance
 
@@ -18,9 +20,9 @@ class AuthTestCase(unittest.TestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         self.patches = [
-            patch.object(main.settings, "auth_enabled", True),
-            patch.object(main.settings, "user_daily_request_limit", 2),
-            patch.object(main.settings, "admin_password", ""),
+            patch.object(deps.settings, "auth_enabled", True),
+            patch.object(deps.settings, "user_daily_request_limit", 2),
+            patch.object(deps.settings, "admin_password", ""),
             patch.object(auth, "login_throttle", LoginThrottle()),
             patch.object(auth, "registration_rate", RateWindow(100, 600)),
             patch.object(auth, "failed_login_rate", RateWindow(100, 60)),
@@ -314,7 +316,7 @@ class AdminTests(AuthTestCase):
     def test_logged_in_admin_needs_no_shared_password(self) -> None:
         # The built-in prompt override is guarded by the shared admin password.
         url = f"/prompt-presets/builtin-overrides/{app_instance.load_wp_configs()[0].builtin_prompts[0].id}"
-        with patch.object(main, "delete_builtin_prompt_override") as delete_override:
+        with patch.object(prompt_presets_api, "delete_builtin_prompt_override") as delete_override:
             self.login("jan@seznam.cz", "user password")
             self.assertEqual(self.client.delete(url).status_code, 403)
             self.client.post("/auth/logout")
@@ -324,8 +326,8 @@ class AdminTests(AuthTestCase):
 
     def test_blocked_shared_password_does_not_stop_admin_accounts(self) -> None:
         url = f"/prompt-presets/builtin-overrides/{app_instance.load_wp_configs()[0].builtin_prompts[0].id}"
-        main.admin_password_guard._locked_until = float("inf")
-        with patch.object(main.settings, "admin_password", "s3cret"), patch.object(main, "delete_builtin_prompt_override"):
+        deps.admin_password_guard._locked_until = float("inf")
+        with patch.object(deps.settings, "admin_password", "s3cret"), patch.object(prompt_presets_api, "delete_builtin_prompt_override"):
             self.login("admin@seznam.cz", "admin password")
             self.assertEqual(self.client.delete(url, params={"admin_password": "s3cret"}).status_code, 204)
 
@@ -333,7 +335,7 @@ class AdminTests(AuthTestCase):
 class AuthDisabledTests(unittest.TestCase):
     def test_app_is_open_and_account_endpoints_are_off(self) -> None:
         client = TestClient(main.app)
-        self.assertFalse(main.settings.auth_enabled)
+        self.assertFalse(deps.settings.auth_enabled)
         self.assertEqual(client.get("/", follow_redirects=False).status_code, 200)
         self.assertEqual(client.get("/settings").json()["account"], {"enabled": False})
         self.assertEqual(client.post("/auth/login", json={"email": "a@b.cz", "password": "x"}).status_code, 404)

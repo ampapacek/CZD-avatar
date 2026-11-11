@@ -5,6 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
 
 
 class PolicyErrorStatusTests(unittest.TestCase):
@@ -14,7 +15,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(main.app, raise_server_exceptions=False)
         # A collection of the fixture's provider-restricted WP (allowed: "test").
-        self.gated_collection = next(iter(main.restricted_remote_collection_ids()))
+        self.gated_collection = next(iter(deps.restricted_remote_collection_ids()))
 
     def test_retrieve_allows_gated_collection_regardless_of_provider(self) -> None:
         # Retrieve-only returns chunks to the browser and never sends them to an
@@ -78,7 +79,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
         )
 
     def test_settings_prefers_configured_collection_over_newest_live(self) -> None:
-        main.pipeline.retrievers.get("msearch").collections = [
+        deps.pipeline.retrievers.get("msearch").collections = [
             {
                 "collection_id": "older-id",
                 "collection_name": "wp1-histoedu-2025-10-22",
@@ -103,7 +104,7 @@ class PolicyErrorStatusTests(unittest.TestCase):
         self.assertEqual(wp1["default_collection_id"], "configured-id")
 
     def test_settings_collections_name_their_retriever_and_keep_the_other_retrievers_ones(self) -> None:
-        main.pipeline.retrievers.get("msearch").collections = [
+        deps.pipeline.retrievers.get("msearch").collections = [
             {"collection_id": "live-id", "collection_name": "wp1-histoedu-2026-06-01", "last_modified": "2026-06-01"},
         ]
 

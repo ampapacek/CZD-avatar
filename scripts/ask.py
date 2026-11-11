@@ -57,14 +57,14 @@ def main() -> None:
 
     configure_logging("ask")
     # Imported here: loading the app reads the instance config and the providers.
-    from app import main as server
+    from app.api import chat, deps
 
     selections: dict[str, str] = dict(args.selection)
     if args.length is not None:
         selections["length"] = args.length
 
     try:
-        payload, _ = server.answer_chat(
+        payload, _ = chat.answer_chat(
             ChatRequest(
                 question=args.question,
                 selections=selections,
@@ -76,7 +76,7 @@ def main() -> None:
     except HTTPException as exc:
         raise SystemExit(f"Error: {exc.detail}") from None
     finally:
-        server.pipeline.close()
+        deps.pipeline.close()
     response = ChatResponse(**payload)
     print(response.answer)
     if not response.sources:

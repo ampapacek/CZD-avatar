@@ -7,6 +7,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import chat as chat_api
+from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
 from app.chat.answer_cache import (
     KEY_EXCLUDED_FIELDS,
@@ -155,15 +157,15 @@ class EndpointTestCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.cache = AnswerCache(Path(self.tmp.name) / "cache.sqlite3", ttl_seconds=3600, max_entries=100)
         self.llm = FakeLLM([(REASONING, "Přemýšlím."), (ANSWER, "Jan Hus byl "), (ANSWER, "kazatel [1].")])
-        self.retriever = main.pipeline.retrievers.get("msearch")
+        self.retriever = deps.pipeline.retrievers.get("msearch")
         self.patches = [
             fake_llm(self.llm),
-            patch.object(main, "_get_answer_cache", lambda: self.cache),
-            patch.object(main, "_replay_sleep", lambda _seconds: None),
-            patch.object(main, "_resolve_llm_request", return_value=(
+            patch.object(deps, "get_answer_cache", lambda: self.cache),
+            patch.object(chat_api, "_replay_sleep", lambda _seconds: None),
+            patch.object(deps, "resolve_llm_request", return_value=(
                 "test", "test-model", "test-key", "https://llm.test.invalid/v1"
             )),
-            patch.object(main, "_enforce_collection_policy"),
+            patch.object(deps, "enforce_collection_policy"),
         ]
         for item in self.patches:
             item.__enter__()
@@ -235,7 +237,7 @@ class EndpointTests(EndpointTestCase):
                 "top_k": app_instance.retrieval_top_k(),
                 "options": {"mode": msearch.mode, "min_relative_score": msearch.min_relative_score},
             },
-            context_window_tokens=main.settings.context_window_tokens,
+            context_window_tokens=deps.settings.context_window_tokens,
             selections={"length": "medium"},
             reasoning_effort="",
         )
@@ -313,8 +315,8 @@ class EndpointTests(EndpointTestCase):
 
         self.ask()
         with patch.object(
-            main,
-            "_enforce_collection_policy",
+            deps,
+            "enforce_collection_policy",
             side_effect=HTTPException(status_code=400, detail="Not allowed."),
         ):
             events = self.ask()
@@ -324,14 +326,13 @@ class EndpointTests(EndpointTestCase):
         from fastapi import HTTPException
 
         self.ask()
-        with patch.object(
-            main, "_resolve_llm_request", side_effect=HTTPException(status_code=400, detail="Needs a key.")
+        with patch.object(deps, "resolve_llm_request", side_effect=HTTPException(status_code=400, detail="Needs a key.")
         ):
             events = self.ask()
         self.assertEqual(events, [("error", {"detail": "Needs a key."})])
 
     def test_hit_is_logged_as_a_turn(self) -> None:
-        with patch.object(main.analytics, "event") as event:
+        with patch.object(deps.analytics, "event") as event:
             self.ask()
             self.ask()
         turns = [call.kwargs for call in event.call_args_list if call.args[0] == "turn"]
@@ -347,8 +348,8 @@ class QuotaTests(EndpointTestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         self.auth_patches = [
-            patch.object(main.settings, "auth_enabled", True),
-            patch.object(main.settings, "user_daily_request_limit", 1),
+            patch.object(deps.settings, "auth_enabled", True),
+            patch.object(deps.settings, "user_daily_request_limit", 1),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ]
         for item in self.auth_patches:
@@ -381,7 +382,7 @@ class QuotaTests(EndpointTestCase):
 
 
     def test_no_store_mode_reads_but_never_writes_the_cache(self) -> None:
-        with patch.object(main.settings, "user_daily_request_limit", 0):
+        with patch.object(deps.settings, "user_daily_request_limit", 0):
             self.store.set_history_mode(self.user.id, "none")
             self.assertNotIn('"cache_hit": true', self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?"}).text)
             self.assertNotIn('"cache_hit": true', self.client.post("/chat/stream", json={"question": "Kdo byl Jan Hus?"}).text)

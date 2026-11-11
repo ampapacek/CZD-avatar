@@ -4,7 +4,7 @@
 shared_presets = true
 
 # The ids are the type names, so tests reach the fakes that tests/conftest.py
-# puts in their place as main.pipeline.retrievers.get("msearch") / ("local").
+# puts in their place as deps.pipeline.retrievers.get("msearch") / ("local").
 [[retrievers]]
 id = "msearch"
 type = "msearch"

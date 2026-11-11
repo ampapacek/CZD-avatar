@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import deps
 from app.accounts import AccountStore, HistoryLimitError, HistoryLimits, LoginThrottle
 from app.stores.shared_history import JsonSharedHistoryStore
 
@@ -76,8 +77,8 @@ class EndpointTests(unittest.TestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         self.patches = [
-            patch.object(main.settings, "auth_enabled", True),
-            patch.object(main.settings, "user_history_max_entries", 3),
+            patch.object(deps.settings, "auth_enabled", True),
+            patch.object(deps.settings, "user_history_max_entries", 3),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ]
         for item in self.patches:
@@ -149,7 +150,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(result["usage"]["entries"], 3)
 
     def test_off_without_accounts(self) -> None:
-        with patch.object(main.settings, "auth_enabled", False):
+        with patch.object(deps.settings, "auth_enabled", False):
             self.assertEqual(TestClient(main.app).get("/me/history").status_code, 404)
 
 
@@ -162,9 +163,9 @@ class OwnershipTests(unittest.TestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         self.patches = [
-            patch.object(main.settings, "auth_enabled", False),
-            patch.object(main, "shared_history_store", JsonSharedHistoryStore(Path(self.tmp.name) / "shared.json")),
-            patch.object(main.settings, "admin_password", ""),
+            patch.object(deps.settings, "auth_enabled", False),
+            patch.object(deps, "shared_history_store", JsonSharedHistoryStore(Path(self.tmp.name) / "shared.json")),
+            patch.object(deps.settings, "admin_password", ""),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ]
         for item in self.patches:
@@ -190,7 +191,7 @@ class OwnershipTests(unittest.TestCase):
 
     def test_items_shared_before_accounts_follow_the_first_account(self) -> None:
         old = self.share(TestClient(main.app), "owner-laptop")
-        with patch.object(main.settings, "auth_enabled", True):
+        with patch.object(deps.settings, "auth_enabled", True):
             jan_laptop, jan_phone, eva = (self.logged_in(email) for email in ("jan@seznam.cz", "jan@seznam.cz", "eva@seznam.cz"))
             url = f"/shared-history/{old['id']}"
             # From the old browser the item is Jan's; that links the browser id to him.
@@ -207,11 +208,11 @@ class OwnershipTests(unittest.TestCase):
             self.assertNotIn("user:1", self.store.owner_ids(2))
 
     def test_new_items_belong_to_the_account(self) -> None:
-        with patch.object(main.settings, "auth_enabled", True):
+        with patch.object(deps.settings, "auth_enabled", True):
             jan_laptop, jan_phone, eva = (self.logged_in(email) for email in ("jan@seznam.cz", "jan@seznam.cz", "eva@seznam.cz"))
             item = self.share(jan_laptop, "owner-laptop")
             self.assertTrue(item["mine"])
-            stored = main.shared_history_store.list()[0]
+            stored = deps.shared_history_store.list()[0]
             self.assertEqual(stored["owner_id"], "user:1")
             listed = jan_phone.get("/shared-history", params={"owner_id": "owner-new"}).json()
             self.assertEqual([entry["mine"] for entry in listed], [True])

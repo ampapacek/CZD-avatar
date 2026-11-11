@@ -7,7 +7,8 @@ import unittest
 
 from fastapi import HTTPException
 
-from app import main
+from app.api import chat as chat_api
+from app.api import deps
 from app.analytics import AnalyticsContext
 from app.chat.turn import DONE, ERROR, SOURCES, STATUS, TOKEN, TurnDeps, TurnEvent, run_turn
 from app.models import ChatRequest
@@ -47,7 +48,7 @@ class RunTurnTest(unittest.TestCase):
 
     def deps(self, **overrides) -> TurnDeps:
         values = dict(
-            settings=main.settings,
+            settings=deps.settings,
             pipeline=_Pipeline(),
             analytics=self.analytics,
             resolve_llm=lambda request: ("test", "test-model", "key", "https://llm.test.invalid/v1"),
@@ -150,7 +151,7 @@ class SseStreamTest(unittest.TestCase):
             finally:
                 closed.append(True)
 
-        stream = main._sse_stream(turn())
+        stream = chat_api._sse_stream(turn())
         self.assertEqual(next(stream), 'event: token\ndata: {"text": "a"}\n\n')
         stream.close()
 

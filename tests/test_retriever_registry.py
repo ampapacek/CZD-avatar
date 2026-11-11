@@ -11,6 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
 from app.config import get_settings
 from app.instance import retrieval_top_k
 from app.rag.pipeline import RAGPipeline
@@ -86,8 +87,8 @@ class RetrieversTests(unittest.TestCase):
                 "import sys, tests.conftest\n"
                 f"tests.conftest.TEST_ENV['INSTANCE_CONFIG_PATH'] = {str(config)!r}\n"
                 "import app.main\n"
-                "assert [entry.type for entry in app.main.instance_config().retrievers] == ['msearch']\n"
-                "app.main.pipeline.retrievers.get('msearch')\n"
+                "assert [entry.type for entry in app.api.deps.instance_config().retrievers] == ['msearch']\n"
+                "app.api.deps.pipeline.retrievers.get('msearch')\n"
                 "heavy = ('qdrant_client', 'rank_bm25', 'sentence_transformers', 'torch', 'pypdf', 'numpy')\n"
                 "print(','.join(name for name in heavy if name in sys.modules))\n"
             )
@@ -102,7 +103,7 @@ class StartupExtrasTests(unittest.TestCase):
 
     def load(self) -> str:
         with self.assertRaises(SystemExit) as raised:
-            main._load_instance()
+            deps._load_instance()
         return str(raised.exception.code)
 
     def test_a_retriever_whose_extra_is_missing(self) -> None:
@@ -120,7 +121,7 @@ class StartupExtrasTests(unittest.TestCase):
             config = Path(tmp) / "instance.toml"
             fixture = (ROOT / "tests" / "fixtures" / "instance.toml").read_text(encoding="utf-8")
             config.write_text(fixture + '\n[reranker]\nmodel = "some/reranker"\n', encoding="utf-8")
-            with patch.object(main.settings, "instance_config_path", config), patch.object(
+            with patch.object(deps.settings, "instance_config_path", config), patch.object(
                 reranker_module, "REQUIRES", ("surely_not_installed_module",)
             ):
                 message = self.load()
@@ -129,7 +130,7 @@ class StartupExtrasTests(unittest.TestCase):
         self.assertIn("uv sync --extra rerank", message)
 
     def test_with_everything_installed_it_starts(self) -> None:
-        main._load_instance()
+        deps._load_instance()
 
 
 class PipelineRetrieverChoiceTests(unittest.TestCase):
@@ -180,7 +181,7 @@ class RequestToRetrieverTests(unittest.TestCase):
     """The request's ``retrieval`` object reaches the retriever as collection, limit and options."""
 
     def retrieve(self, body: dict) -> tuple[dict, dict]:
-        retriever = main.pipeline.retrievers.get("msearch")
+        retriever = deps.pipeline.retrievers.get("msearch")
         retriever.snippets = [Snippet(id="c1", text="text", metadata={"title": "Doc"}, score=0.9)]
         response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})
         self.assertEqual(response.status_code, 200, response.text)

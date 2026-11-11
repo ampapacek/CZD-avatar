@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import instance as app_instance
 from app import main
+from app.api import deps
 from app.models import RetrievalRequest
 from app.retrieval.base import OptionError, Snippet
 from app.retrieval.reranker import RerankerConfig
@@ -155,9 +156,9 @@ class EndpointResolutionTests(unittest.TestCase):
         app_instance.set_instance_config(app_instance.parse_instance_config(CONFIG))
         self.found = [Snippet(id="s", text="t", score=0.9)]
         self.main, self.archive, self.index = (FakeRetriever(list(self.found)) for _ in range(3))
-        previous = main.pipeline.retrievers
-        main.pipeline.retrievers = fake_retrievers(main=self.main, archive=self.archive, index=self.index)
-        self.addCleanup(setattr, main.pipeline, "retrievers", previous)
+        previous = deps.pipeline.retrievers
+        deps.pipeline.retrievers = fake_retrievers(main=self.main, archive=self.archive, index=self.index)
+        self.addCleanup(setattr, deps.pipeline, "retrievers", previous)
 
     def post(self, status: int = 200, **body: object):
         response = TestClient(main.app).post("/retrieve", json={"question": "q", **body})

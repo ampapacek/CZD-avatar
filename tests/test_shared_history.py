@@ -7,6 +7,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
+from app.api import shared_history as shared_history_api
 from app.stores import shared_history
 from app.stores.shared_history import JsonSharedHistoryStore, new_item
 
@@ -15,15 +17,15 @@ class SharedHistoryEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "shared_history.json"
-        self._orig_store = main.shared_history_store
-        self._orig_password = main.settings.admin_password
-        main.shared_history_store = JsonSharedHistoryStore(self.path)
-        main.settings.admin_password = "s3cret"
+        self._orig_store = deps.shared_history_store
+        self._orig_password = deps.settings.admin_password
+        deps.shared_history_store = JsonSharedHistoryStore(self.path)
+        deps.settings.admin_password = "s3cret"
         self.client = TestClient(main.app)
 
     def tearDown(self) -> None:
-        main.shared_history_store = self._orig_store
-        main.settings.admin_password = self._orig_password
+        deps.shared_history_store = self._orig_store
+        deps.settings.admin_password = self._orig_password
         self._tmp.cleanup()
 
     def _create(self, question: str, owner_id: str = "", **extra) -> dict:
@@ -47,7 +49,7 @@ class SharedHistoryEndpointTests(unittest.TestCase):
 
     def test_saved_items_are_limited(self) -> None:
         limits = {"max_item_bytes": 5000, "max_file_bytes": 20000}
-        with patch.dict(main.SHARED_HISTORY_LIMITS, limits):
+        with patch.dict(shared_history_api.SHARED_HISTORY_LIMITS, limits):
             too_big = self.client.post("/shared-history", json={"owner_id": "a", "answer": "x" * 6000})
             self.assertEqual(too_big.status_code, 413)
             # The owner id is stored with the item, so it is bounded too.
@@ -68,7 +70,7 @@ class SharedHistoryEndpointTests(unittest.TestCase):
                 nested = [nested]
             deep = self.client.post("/shared-history", json={"owner_id": "c", "settings": {"x": nested}})
             self.assertEqual(deep.status_code, 413)
-        with patch.dict(main.SHARED_HISTORY_LIMITS, {"max_file_bytes": self.path.stat().st_size + 10}):
+        with patch.dict(shared_history_api.SHARED_HISTORY_LIMITS, {"max_file_bytes": self.path.stat().st_size + 10}):
             full = self.client.post("/shared-history", json={"owner_id": "d", "question": "a long enough question"})
             self.assertEqual(full.status_code, 409)
             self.assertIn("Smaž", full.json()["detail"])

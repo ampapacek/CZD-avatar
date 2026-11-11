@@ -116,10 +116,10 @@ class PipelineHookTests(unittest.TestCase):
         self.snippet = Snippet(id="a", text="t", score=1.0, citation_id="Z1", metadata={"url": PRIVATE + "d.pdf#page=2"})
 
     def test_retrieved_snippets_carry_public_links(self) -> None:
-        from app import main
+        from app.api import deps
 
-        with patch.object(main.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([self.snippet]))):
-            candidates = main.pipeline.retrieve_candidates(
+        with patch.object(deps.pipeline, "retrievers", fake_retrievers(msearch=FakeRetriever([self.snippet]))):
+            candidates = deps.pipeline.retrieve_candidates(
                 "q", RetrievalParams(retriever="msearch", top_k=1, rerank_enabled=False)
             )
         self.assertEqual(candidates.candidates[0].metadata["url"], PUBLIC + "d.pdf#page=2")
@@ -129,7 +129,9 @@ class PipelineHookTests(unittest.TestCase):
 
         from app import main
 
-        main.pipeline.retrievers.get("msearch").snippets = [self.snippet]
+        from app.api import deps
+
+        deps.pipeline.retrievers.get("msearch").snippets = [self.snippet]
         response = TestClient(main.app).post("/retrieve", json={"question": "q", "wp_id": "A", "retrieval": {"top_k": 1}})
         self.assertEqual(response.status_code, 200, response.text)
         (chunk,) = response.json()["retrieved_chunks"]

@@ -6,6 +6,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import chat as chat_api
+from app.api import deps
 from app.rag.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
@@ -142,15 +144,15 @@ class PlaceholderEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "placeholders.json"
-        self._orig_path = main.settings.placeholders_path
-        self._orig_password = main.settings.admin_password
-        main.settings.placeholders_path = self.path
-        main.settings.admin_password = "s3cret"
+        self._orig_path = deps.settings.placeholders_path
+        self._orig_password = deps.settings.admin_password
+        deps.settings.placeholders_path = self.path
+        deps.settings.admin_password = "s3cret"
         self.client = TestClient(main.app)
 
     def tearDown(self) -> None:
-        main.settings.placeholders_path = self._orig_path
-        main.settings.admin_password = self._orig_password
+        deps.settings.placeholders_path = self._orig_path
+        deps.settings.admin_password = self._orig_password
         self._tmp.cleanup()
 
     def _create(self, name: str, owner_id: str | None) -> dict:
@@ -304,11 +306,11 @@ class ResolveChatPlaceholdersTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "placeholders.json"
-        self._orig_path = main.settings.placeholders_path
-        main.settings.placeholders_path = self.path
+        self._orig_path = deps.settings.placeholders_path
+        deps.settings.placeholders_path = self.path
 
     def tearDown(self) -> None:
-        main.settings.placeholders_path = self._orig_path
+        deps.settings.placeholders_path = self._orig_path
         self._tmp.cleanup()
 
     def _request(self, placeholder_defs):
@@ -343,7 +345,7 @@ class ResolveChatPlaceholdersTests(unittest.TestCase):
                 }
             }
         )
-        defs, selections = main.resolve_chat_placeholders(request, main.settings.placeholders_path)
+        defs, selections = chat_api.resolve_chat_placeholders(request, deps.settings.placeholders_path)
         self.assertEqual(defs["length"].options[0].text, "LOCAL short")
         self.assertEqual(selections["length"], "short")
 
@@ -359,7 +361,7 @@ class ResolveChatPlaceholdersTests(unittest.TestCase):
         # Request omits length: overlay supplies it; custom_instructions falls to floor.
         request = self._request(None)
         request.user_prompt_template = "Otázka: {question} {custom_instructions}"
-        defs, _ = main.resolve_chat_placeholders(request, main.settings.placeholders_path)
+        defs, _ = chat_api.resolve_chat_placeholders(request, deps.settings.placeholders_path)
         self.assertEqual(defs["length"].options[0].text, "OVERLAY short")
         self.assertEqual(defs["custom_instructions"].default, "")
 

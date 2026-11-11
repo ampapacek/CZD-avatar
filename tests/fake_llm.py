@@ -83,12 +83,12 @@ class FakeLLM:
 def fake_llm(llm: FakeLLM | None = None) -> Iterator[FakeLLM]:
     """Put a fake in place of the app's LLM client for the length of the block."""
 
-    from app import main
+    from app.api import deps
 
     llm = llm or FakeLLM()
-    previous = main.pipeline._llm
-    main.pipeline.llm = llm
+    previous = deps.pipeline._llm
+    deps.pipeline.llm = llm
     try:
         yield llm
     finally:
-        main.pipeline._llm = previous
+        deps.pipeline._llm = previous

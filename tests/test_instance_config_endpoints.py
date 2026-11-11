@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
 from app import instance as app_instance
 
 PROVIDERS = [
@@ -26,12 +27,12 @@ OPEN_COLLECTION = "00000000-0000-4000-8000-000000000001"  # WP1-historie
 
 class ProviderRestrictionTests(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = patch.object(main, "provider_presets", PROVIDERS)
+        patcher = patch.object(deps, "provider_presets", PROVIDERS)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def _check(self, wp_id: str | None, collection: str, provider: str, base_url: str) -> None:
-        main._enforce_collection_policy(wp_id, collection, provider, base_url)
+        deps.enforce_collection_policy(wp_id, collection, provider, base_url)
 
     def test_allowed_provider_passes(self) -> None:
         self._check("WP2-média", RESTRICTED_COLLECTION, "test", "https://llm.test.invalid/v1/")
@@ -52,7 +53,7 @@ class ProviderRestrictionTests(unittest.TestCase):
 
     def test_live_collections_of_a_restricted_wp_are_restricted(self) -> None:
         # A live collection under the restricted WP's prefix that the config does not list.
-        main.pipeline.retrievers.get("msearch").collections = [
+        deps.pipeline.retrievers.get("msearch").collections = [
             {"collection_id": "live-wp2", "collection_name": "wp2-new-version", "last_modified": "2026-01-01"}
         ]
 
@@ -82,9 +83,9 @@ class SharedPresetsSwitchTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        original = main.settings.prompt_presets_path
-        main.settings.prompt_presets_path = Path(tmp.name) / "prompt_presets.json"
-        self.addCleanup(setattr, main.settings, "prompt_presets_path", original)
+        original = deps.settings.prompt_presets_path
+        deps.settings.prompt_presets_path = Path(tmp.name) / "prompt_presets.json"
+        self.addCleanup(setattr, deps.settings, "prompt_presets_path", original)
         self.client = TestClient(main.app)
         created = self.client.post(
             "/prompt-presets",
@@ -121,8 +122,8 @@ class SharedPresetsSwitchTests(unittest.TestCase):
 
 class StartupTests(unittest.TestCase):
     def test_no_config_refuses_to_start_with_help(self) -> None:
-        with patch.object(main.settings, "instance_config_path", None), self.assertRaises(SystemExit) as raised:
-            main._load_instance()
+        with patch.object(deps.settings, "instance_config_path", None), self.assertRaises(SystemExit) as raised:
+            deps._load_instance()
         self.assertIn("INSTANCE_CONFIG_PATH", str(raised.exception.code))
         self.assertIn("instance.example.toml", str(raised.exception.code))
 
@@ -137,8 +138,8 @@ class StartupTests(unittest.TestCase):
                 "[[wps.prompts]]\nid = 'p'\nname = 'P'\nsystem_prompt = 's'\nuser_prompt_template = '{question}'\n",
                 encoding="utf-8",
             )
-            with patch.object(main.settings, "instance_config_path", path), self.assertRaises(SystemExit) as raised:
-                main._load_instance()
+            with patch.object(deps.settings, "instance_config_path", path), self.assertRaises(SystemExit) as raised:
+                deps._load_instance()
         self.assertIn("nope", str(raised.exception.code))
 
 

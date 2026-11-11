@@ -5,6 +5,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
+from app.api import settings as settings_api
 from app.chat.query_transforms import render_query_transform_prompt
 from tests.fake_llm import FakeLLM, fake_llm
 
@@ -49,7 +51,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
             },
         }
         self._find_preset = patch(
-            "app.main._find_prompt_preset",
+            "app.api.deps.find_prompt_preset",
             side_effect=lambda preset_id: (
                 self.transform_preset if preset_id == self.transform_preset["id"] else None
             ),
@@ -59,7 +61,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._find_preset.stop()
 
-    @patch("app.main.httpx.post")
+    @patch("app.api.query_transform.httpx.post")
     def test_saved_prompt_lindat_action_sends_multipart_input_text(self, post: Mock) -> None:
         post.return_value = httpx.Response(
             200,
@@ -82,13 +84,13 @@ class QueryTransformEndpointTests(unittest.TestCase):
         self.assertEqual(response.json()["action_type"], "lindat")
         kwargs = post.call_args.kwargs
         self.assertEqual(kwargs["files"]["input_text"], (None, "Jak alkohol ovlivňuje spánek?"))
-        self.assertEqual(kwargs["timeout"], main.settings.query_transform_timeout)
+        self.assertEqual(kwargs["timeout"], deps.settings.query_transform_timeout)
         self.assertTrue(post.call_args.args[0].endswith("/cs-en"))
 
     def test_inline_llm_action_uses_editable_instruction(self) -> None:
         with fake_llm(FakeLLM(utility_answer='"translated query"')) as llm:
             with patch(
-                "app.main._resolve_llm_request",
+                "app.api.deps.resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
             ):
                 response = self.client.post(
@@ -124,7 +126,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
         # "{instruction}" and clobber it with the instruction value.
         with fake_llm(FakeLLM(utility_answer="translated query")) as llm:
             with patch(
-                "app.main._resolve_llm_request",
+                "app.api.deps.resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
             ):
                 response = self.client.post(
@@ -153,7 +155,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
     def test_llm_action_without_question_placeholder_is_rejected(self) -> None:
         with fake_llm() as llm:
             with patch(
-                "app.main._resolve_llm_request",
+                "app.api.deps.resolve_llm_request",
                 return_value=("provider", "selected-model", "key", "https://llm.example/v1"),
             ):
                 response = self.client.post(
@@ -177,7 +179,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
         self.assertEqual(llm.calls, [])
 
     def test_inline_action_cannot_bypass_disabled_server_profile(self) -> None:
-        with patch("app.main._effective_query_transform", return_value=None):
+        with patch("app.api.query_transform._effective_query_transform", return_value=None):
             response = self.client.post(
                 "/query-transform",
                 json={
@@ -197,7 +199,7 @@ class QueryTransformEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("není pro tento profil povolena", response.json()["detail"])
 
-    @patch("app.main.httpx.post", side_effect=httpx.ConnectError("offline"))
+    @patch("app.api.query_transform.httpx.post", side_effect=httpx.ConnectError("offline"))
     def test_upstream_failure_returns_actionable_502(self, _post: Mock) -> None:
         response = self.client.post(
             "/query-transform",
@@ -226,8 +228,8 @@ class QueryTransformEndpointTests(unittest.TestCase):
         self.assertIn("není pro tento profil povolena", response.json()["detail"])
 
     def test_wp_configuration_without_override_does_not_expose_query_transforms(self) -> None:
-        with patch("app.main.load_builtin_prompt_overrides", return_value={}):
-            wps = main._wps_payload_with_live_collections()
+        with patch("app.api.query_transform.load_builtin_prompt_overrides", return_value={}):
+            wps = settings_api._wps_payload_with_live_collections()
 
         self.assertTrue(wps)
         self.assertTrue(all("query_transform" not in wp for wp in wps))
@@ -247,7 +249,7 @@ class RetrievalQueryEndpointTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200, response.text)
-        calls = main.pipeline.retrievers.get("msearch").calls
+        calls = deps.pipeline.retrievers.get("msearch").calls
         self.assertEqual([call["query"] for call in calls], ["How does alcohol affect sleep?"])
         self.assertEqual(response.json()["original_question"], "Jak alkohol ovlivňuje spánek?")
         self.assertEqual(response.json()["retrieval_query"], "How does alcohol affect sleep?")

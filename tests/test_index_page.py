@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
+from app.api import pages
 
 
 class IndexPageTests(unittest.TestCase):
@@ -24,44 +26,44 @@ class IndexPageTests(unittest.TestCase):
         html = self.client.get("/").text
 
         for name in ("styles.css", "avatar.bundle.js", "app.js"):
-            expected = hashlib.sha256((main.static_dir / name).read_bytes()).hexdigest()[:12]
+            expected = hashlib.sha256((pages.static_dir / name).read_bytes()).hexdigest()[:12]
             self.assertIn(f"static/{name}?v={expected}", html)
         self.assertNotIn("?v=auto", html)
 
     def test_title_comes_from_settings(self) -> None:
-        orig = main.settings
-        main.settings = orig.model_copy(update={"app_title": "CZD-Demo <1>"})
+        orig = deps.settings
+        deps.settings = orig.model_copy(update={"app_title": "CZD-Demo <1>"})
         try:
             for name in ("index.html", "login.html"):
-                html = main._render_page(name)
+                html = pages._render_page(name)
                 self.assertIn("<title>CZD-Demo &lt;1&gt;", html)
                 self.assertIn("<h1>CZD-Demo &lt;1&gt;</h1>", html)
                 self.assertNotIn("{{APP_TITLE}}", html)
         finally:
-            main.settings = orig
+            deps.settings = orig
 
     def test_version_follows_file_contents(self) -> None:
-        orig_dir = main.static_dir
+        orig_dir = pages.static_dir
         with tempfile.TemporaryDirectory() as tmp:
-            main.static_dir = Path(tmp)
+            pages.static_dir = Path(tmp)
             try:
-                (main.static_dir / "index.html").write_text(
+                (pages.static_dir / "index.html").write_text(
                     '<script src="static/app.js?v=auto"></script>'
                     '<script src="static/missing.js?v=auto"></script>',
                     encoding="utf-8",
                 )
-                asset = main.static_dir / "app.js"
+                asset = pages.static_dir / "app.js"
                 asset.write_text("one", encoding="utf-8")
-                first = re.search(r"app\.js\?v=(\w+)", main._render_page()).group(1)
+                first = re.search(r"app\.js\?v=(\w+)", pages._render_page()).group(1)
 
                 asset.write_text("two!", encoding="utf-8")
-                second = re.search(r"app\.js\?v=(\w+)", main._render_page()).group(1)
+                second = re.search(r"app\.js\?v=(\w+)", pages._render_page()).group(1)
 
                 self.assertNotEqual(first, second)
                 # A missing file keeps its reference untouched rather than failing the page.
-                self.assertIn("static/missing.js?v=auto", main._render_page())
+                self.assertIn("static/missing.js?v=auto", pages._render_page())
             finally:
-                main.static_dir = orig_dir
+                pages.static_dir = orig_dir
 
 
 if __name__ == "__main__":

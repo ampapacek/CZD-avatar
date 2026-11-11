@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 import httpx
 
-from app import main
+from app.models import ChatRequest
+from fastapi import HTTPException
+from app.api import deps
 from app.rag.llm import OpenAICompatibleLLM, check_public_base_url, validate_api_key
 
 
@@ -57,9 +59,9 @@ class CheckPublicBaseUrlTests(unittest.TestCase):
 
 class ResolveRequestTests(unittest.TestCase):
     def test_custom_internal_url_is_refused_before_any_request(self) -> None:
-        with patch("app.chat.request.validate_api_key") as validate, self.assertRaises(main.HTTPException) as caught:
-            main._resolve_llm_request(
-                main.ChatRequest(question="x", llm_base_url="https://127.0.0.1:6333", llm_api_key="k")
+        with patch("app.chat.request.validate_api_key") as validate, self.assertRaises(HTTPException) as caught:
+            deps.resolve_llm_request(
+                ChatRequest(question="x", llm_base_url="https://127.0.0.1:6333", llm_api_key="k")
             )
         self.assertEqual(caught.exception.status_code, 400)
         validate.assert_not_called()
@@ -67,8 +69,8 @@ class ResolveRequestTests(unittest.TestCase):
     def test_configured_provider_url_is_trusted(self) -> None:
         # The test provider's host does not resolve; it must not be looked up.
         with patch("socket.getaddrinfo", side_effect=AssertionError("looked up")):
-            resolved = main._resolve_llm_request(
-                main.ChatRequest(question="x", llm_base_url="https://llm.test.invalid/v1/")
+            resolved = deps.resolve_llm_request(
+                ChatRequest(question="x", llm_base_url="https://llm.test.invalid/v1/")
             )
         self.assertEqual(resolved[2], "test-key")
 
@@ -88,9 +90,9 @@ class ServerKeyStaysWithItsUrlTests(unittest.TestCase):
         return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
 
     def call(self, base_url: str, *, streaming: bool) -> httpx.Request:
-        request = main.ChatRequest(question="x", model="test-model", llm_base_url=base_url)
+        request = ChatRequest(question="x", model="test-model", llm_base_url=base_url)
         with patch("socket.getaddrinfo", resolves_to("93.184.215.14")):
-            _, model, api_key, resolved_base_url = main._resolve_llm_request(request)
+            _, model, api_key, resolved_base_url = deps.resolve_llm_request(request)
         transport = httpx.MockTransport(self.handler)
         messages = [{"role": "user", "content": "q"}]
         if streaming:

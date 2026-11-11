@@ -31,7 +31,7 @@ def main() -> None:
 
     configure_logging("batch-answers")
     # Imported here: loading the app reads the instance config and the providers.
-    from app import main as server
+    from app.api import chat, deps
 
     questions_path = Path(args.questions)
     output_path = Path(args.output)
@@ -41,7 +41,7 @@ def main() -> None:
     try:
         for index, question in enumerate(questions, start=1):
             try:
-                payload, _ = server.answer_chat(
+                payload, _ = chat.answer_chat(
                     ChatRequest(question=question, selections={"length": args.length}, bypass_cache=args.no_cache)
                 )
             except HTTPException as exc:
@@ -65,7 +65,7 @@ def main() -> None:
                 ).strip()
             )
     finally:
-        server.pipeline.close()
+        deps.pipeline.close()
 
     output_path.write_text("\n\n".join(sections) + "\n", encoding="utf-8")
     print(f"Wrote {len(questions)} answers to {output_path}")

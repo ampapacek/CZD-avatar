@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import main
+from app.api import deps
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template
 from app.chat.cache_warming import Job, interleave_by_model, request_body, select_profiles, warm
 from scripts.warm_cache import build_jobs, build_parser, load_options
@@ -157,7 +157,7 @@ class WarmTests(WarmTestCase):
     def test_failures_are_reported(self) -> None:
         self.llm.answer = []
         self.assertEqual(warm(self.stream, self.cache, self.warm_job, force=False), "chyba: prázdná odpověď")
-        with patch.object(main, "_get_answer_cache", lambda: None):
+        with patch.object(deps, "get_answer_cache", lambda: None):
             self.llm.answer = [("answer", "Odpověď.")]
             status = warm(self.stream, self.cache, self.warm_job, force=False)
         self.assertTrue(status.startswith("chyba: záznam v mezipaměti nenalezen"), status)

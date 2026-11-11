@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.api import deps
 from app.accounts import AccountStore, LoginThrottle
 from app.admin_password_guard import AdminPasswordGuard
 from app.chat.answer_cache import AnswerCache
@@ -62,8 +63,8 @@ class AdminTestCase(EndpointTestCase):
     def setUp(self) -> None:
         super().setUp()
         for item in (
-            patch.object(main.settings, "admin_password", "secret"),
-            patch.object(main, "admin_password_guard", AdminPasswordGuard()),
+            patch.object(deps.settings, "admin_password", "secret"),
+            patch.object(deps, "admin_password_guard", AdminPasswordGuard()),
         ):
             item.start()
             self.addCleanup(item.stop)
@@ -186,9 +187,9 @@ class AdminEndpointTests(AdminTestCase):
         self.assertEqual(self.listing()["stats"]["stale"], 1)
 
     def test_disabled_cache(self) -> None:
-        with patch.object(main, "_get_answer_cache", lambda: None):
+        with patch.object(deps, "get_answer_cache", lambda: None):
             self.assertEqual(self.client.get("/answer-cache", headers=ADMIN).status_code, 404)
-        with patch.object(main.settings, "answer_cache_enabled", False):
+        with patch.object(deps.settings, "answer_cache_enabled", False):
             self.assertFalse(self.client.get("/settings").json()["answer_cache_enabled"])
 
 
@@ -200,7 +201,7 @@ class AccountAdminTests(AdminTestCase):
         self.store = AccountStore(Path(self.tmp.name) / "users.sqlite3")
         auth.set_store(self.store)
         for item in (
-            patch.object(main.settings, "auth_enabled", True),
+            patch.object(deps.settings, "auth_enabled", True),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ):
             item.start()

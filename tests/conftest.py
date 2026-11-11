@@ -67,9 +67,9 @@ app_instance.set_instance_config(app_instance.load_instance_config(TEST_INSTANCE
 def _fresh_admin_password_guard():
     """Wrong shared passwords sent by one test must not block the next one."""
 
-    from app import main
+    from app.api import deps
 
-    main.admin_password_guard.reset()
+    deps.admin_password_guard.reset()
     yield
 
 
@@ -86,13 +86,13 @@ def _restore_instance_config():
 def _fake_retrievers():
     """No test reaches mSearch or Qdrant: the app's retrievers are in-memory fakes.
 
-    A test sets what they return through ``main.pipeline.retrievers.get(id)``.
+    A test sets what they return through ``deps.pipeline.retrievers.get(id)``.
     """
 
-    from app import main
+    from app.api import deps
     from tests.fake_retriever import FakeRetriever, fake_retrievers
 
-    previous = main.pipeline.retrievers
-    main.pipeline.retrievers = fake_retrievers(msearch=FakeRetriever(), local=FakeRetriever())
+    previous = deps.pipeline.retrievers
+    deps.pipeline.retrievers = fake_retrievers(msearch=FakeRetriever(), local=FakeRetriever())
     yield
-    main.pipeline.retrievers = previous
+    deps.pipeline.retrievers = previous

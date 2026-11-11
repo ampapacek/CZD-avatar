@@ -209,10 +209,10 @@ class ReasoningStreamEndpointTests(unittest.TestCase):
             )
 
         with (
-            patch("app.main._resolve_llm_request", return_value=(
+            patch("app.api.deps.resolve_llm_request", return_value=(
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
-            patch("app.main._enforce_collection_policy"),
+            patch("app.api.deps.enforce_collection_policy"),
             patch(
                 "app.rag.llm.httpx.Client",
                 return_value=httpx.Client(transport=httpx.MockTransport(stream_handler)),

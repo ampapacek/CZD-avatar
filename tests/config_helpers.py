@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from app import instance as app_instance
-from app import main
+from app.api import deps
 from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
 
 
@@ -42,7 +42,7 @@ def use_reranker(test: unittest.TestCase, **config: Any) -> CrossEncoderReranker
     """Give the app a reranker with a stand-in model until the test ends."""
 
     reranker = CrossEncoderReranker(RerankerConfig(**{"model": "test/reranker", **config}), model=_LengthModel())
-    previous = main.pipeline.reranker
-    main.pipeline.reranker = reranker
-    test.addCleanup(setattr, main.pipeline, "reranker", previous)
+    previous = deps.pipeline.reranker
+    deps.pipeline.reranker = reranker
+    test.addCleanup(setattr, deps.pipeline, "reranker", previous)
     return reranker

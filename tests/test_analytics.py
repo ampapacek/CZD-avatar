@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 import app.analytics as analytics_module
 from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata
 from app import main
+from app.api import deps
 from app.rag.llm import OpenAICompatibleLLM
 from scripts.usage_report import build_parser, build_report, filter_events, load_events, percentile
 
@@ -71,12 +72,12 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.previous_writer = analytics_module._writer
         self.writer = analytics_module.configure(True, Path(self.tmp.name), "test-instance")
-        self.previous_main_writer = main.analytics
-        main.analytics = self.writer
+        self.previous_main_writer = deps.analytics
+        deps.analytics = self.writer
         self.client = TestClient(main.app)
 
     def tearDown(self):
-        main.analytics = self.previous_main_writer
+        deps.analytics = self.previous_main_writer
         analytics_module._writer = self.previous_writer
         self.tmp.cleanup()
 
@@ -195,10 +196,10 @@ class AnalyticsEndpointTests(unittest.TestCase):
 
         real_client = httpx.Client(transport=httpx.MockTransport(stream_handler))
         with (
-            patch("app.main._resolve_llm_request", return_value=(
+            patch("app.api.deps.resolve_llm_request", return_value=(
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
-            patch("app.main._enforce_collection_policy"),
+            patch("app.api.deps.enforce_collection_policy"),
             patch("app.rag.llm.httpx.Client", return_value=real_client),
         ):
             response = self.client.post(
@@ -230,11 +231,11 @@ class AnalyticsEndpointTests(unittest.TestCase):
         from fastapi import HTTPException
 
         with (
-            patch("app.main._resolve_llm_request", return_value=(
+            patch("app.api.deps.resolve_llm_request", return_value=(
                 "openrouter", "requested-model", "server-key", "https://openrouter.ai/api/v1"
             )),
             patch(
-                "app.main._enforce_collection_policy",
+                "app.api.deps.enforce_collection_policy",
                 side_effect=HTTPException(status_code=400, detail="Provider is not allowed for this WP."),
             ),
         ):

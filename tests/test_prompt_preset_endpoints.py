@@ -7,21 +7,25 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
+from app.api import prompt_presets as prompt_presets_api
+from app.api import query_transform as query_transform_api
+from app.api import settings as settings_api
 
 
 class PromptPresetEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "prompt_presets.json"
-        self._orig_path = main.settings.prompt_presets_path
-        self._orig_password = main.settings.admin_password
-        main.settings.prompt_presets_path = self.path
-        main.settings.admin_password = "s3cret"
+        self._orig_path = deps.settings.prompt_presets_path
+        self._orig_password = deps.settings.admin_password
+        deps.settings.prompt_presets_path = self.path
+        deps.settings.admin_password = "s3cret"
         self.client = TestClient(main.app)
 
     def tearDown(self) -> None:
-        main.settings.prompt_presets_path = self._orig_path
-        main.settings.admin_password = self._orig_password
+        deps.settings.prompt_presets_path = self._orig_path
+        deps.settings.admin_password = self._orig_password
         self._tmp.cleanup()
 
     def _create(self, name: str, owner_id: str | None) -> dict:
@@ -145,7 +149,7 @@ class PromptPresetEndpointTests(unittest.TestCase):
 
     def test_write_failure_returns_structured_json_error(self) -> None:
         with patch.object(
-            main,
+            prompt_presets_api,
             "save_prompt_preset",
             side_effect=PermissionError("permission denied"),
         ):
@@ -254,7 +258,7 @@ class PromptPresetEndpointTests(unittest.TestCase):
         self.assertEqual(set(override), {"query_transform"})
         self.assertNotIn("system_prompt", override)
 
-        wps = main._wps_payload_with_live_collections()
+        wps = settings_api._wps_payload_with_live_collections()
         builtin = next(
             prompt
             for wp in wps
@@ -263,7 +267,7 @@ class PromptPresetEndpointTests(unittest.TestCase):
         )
         self.assertTrue(builtin["system_prompt"])
         self.assertTrue(builtin["query_transform"]["enabled"])
-        self.assertEqual(main._effective_query_transform("wp1-ucitel")["default_action"], "translate")
+        self.assertEqual(query_transform_api._effective_query_transform("wp1-ucitel")["default_action"], "translate")
 
     def test_builtin_override_requires_admin_password(self) -> None:
         response = self.client.put(

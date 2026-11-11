@@ -4,6 +4,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.models import ChatRequest
+from fastapi import HTTPException
+from app.api import deps
+from app.api import settings as settings_api
 from app.admin_password_guard import AdminPasswordGuard
 
 
@@ -41,8 +45,8 @@ class AdminPasswordGuardTests(unittest.TestCase):
 class SharedPasswordEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.patches = [
-            patch.object(main.settings, "admin_password", "s3cret"),
-            patch.object(main, "admin_password_guard", AdminPasswordGuard(max_failures=3)),
+            patch.object(deps.settings, "admin_password", "s3cret"),
+            patch.object(deps, "admin_password_guard", AdminPasswordGuard(max_failures=3)),
         ]
         for item in self.patches:
             item.start()
@@ -73,16 +77,16 @@ class SharedPasswordEndpointTests(unittest.TestCase):
         for index in range(3):
             self.unlock(f"guess {index}")
         # A browser still sending the saved (right) password asks for a public model.
-        public = main.ChatRequest(question="x", model="test-model", admin_password="s3cret")
-        self.assertEqual(main._resolve_llm_request(public)[1], "test-model")
-        locked = main.ChatRequest(question="x", model="locked-model", admin_password="s3cret")
-        with self.assertRaises(main.HTTPException) as caught:
-            main._resolve_llm_request(locked)
+        public = ChatRequest(question="x", model="test-model", admin_password="s3cret")
+        self.assertEqual(deps.resolve_llm_request(public)[1], "test-model")
+        locked = ChatRequest(question="x", model="locked-model", admin_password="s3cret")
+        with self.assertRaises(HTTPException) as caught:
+            deps.resolve_llm_request(locked)
         self.assertEqual(caught.exception.status_code, 429)
 
     def test_stale_password_with_public_model_is_not_a_guess(self) -> None:
         for index in range(5):
-            main._resolve_llm_request(main.ChatRequest(question="x", model="test-model", admin_password=f"old {index}"))
+            deps.resolve_llm_request(ChatRequest(question="x", model="test-model", admin_password=f"old {index}"))
         self.assertTrue(self.unlock("s3cret").json()["unlocked"])
 
     def test_missing_password_is_not_a_guess(self) -> None:
@@ -95,17 +99,17 @@ class LockedModelTests(unittest.TestCase):
     """The test provider has a server key; only `test-model` is public."""
 
     def setUp(self) -> None:
-        self.patch = patch.object(main.settings, "admin_password", "s3cret")
+        self.patch = patch.object(deps.settings, "admin_password", "s3cret")
         self.patch.start()
 
     def tearDown(self) -> None:
         self.patch.stop()
 
     def resolve(self, **fields):
-        return main._resolve_llm_request(main.ChatRequest(question="x", **fields))
+        return deps.resolve_llm_request(ChatRequest(question="x", **fields))
 
     def test_server_key_does_not_unlock_other_models(self) -> None:
-        with self.assertRaises(main.HTTPException) as caught:
+        with self.assertRaises(HTTPException) as caught:
             self.resolve(model="expensive-model")
         self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(self.resolve(model="test-model")[2], "test-key")
@@ -120,19 +124,19 @@ class LockedModelTests(unittest.TestCase):
 class ProviderRefreshCooldownTests(unittest.TestCase):
     def test_forced_refresh_runs_at_most_once_per_cooldown(self) -> None:
         calls = []
-        original = main._refresh_provider_state
+        original = deps.refresh_provider_state
 
         def record(force_model_refresh: bool = False) -> None:
             calls.append(force_model_refresh)
             original()
 
         with (
-            patch.object(main, "_last_forced_provider_refresh", float("-inf")),
-            patch.object(main, "_refresh_provider_state", record),
+            patch.object(settings_api, "_last_forced_provider_refresh", float("-inf")),
+            patch.object(deps, "refresh_provider_state", record),
         ):
             client = TestClient(main.app)
             for _ in range(3):
                 self.assertEqual(client.post("/llm-providers/refresh").status_code, 200)
             self.assertEqual(calls, [True, False, False])
             # The live collection list is re-fetched with the models, and as rarely.
-            self.assertEqual(main.pipeline.retrievers.get("msearch").collection_refreshes, [True, False, False])
+            self.assertEqual(deps.pipeline.retrievers.get("msearch").collection_refreshes, [True, False, False])

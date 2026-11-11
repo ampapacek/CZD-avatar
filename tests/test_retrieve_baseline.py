@@ -3,6 +3,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.reranker import RerankerConfig, blend_and_rank
@@ -110,10 +111,10 @@ class RetrieveStreamEndpointTests(unittest.TestCase):
                 yield ("progress", 1, len(records), 0.5)
                 yield ("result", self.rerank(question, records, weight, top_k))
 
-        main.pipeline.retrievers.get("msearch").snippets = _candidates()
-        previous = main.pipeline.reranker
-        main.pipeline.reranker = OneStepReverseReranker()
-        self.addCleanup(setattr, main.pipeline, "reranker", previous)
+        deps.pipeline.retrievers.get("msearch").snippets = _candidates()
+        previous = deps.pipeline.reranker
+        deps.pipeline.reranker = OneStepReverseReranker()
+        self.addCleanup(setattr, deps.pipeline, "reranker", previous)
 
         response = TestClient(main.app).post(
             "/retrieve/stream",
@@ -157,7 +158,7 @@ class NoRerankerTests(unittest.TestCase):
         self.assertEqual(pipeline.retrievers.get("local").calls[0]["limit"], 3)
 
     def test_settings_report_no_reranker(self):
-        self.assertIsNone(main.pipeline.reranker)
+        self.assertIsNone(deps.pipeline.reranker)
 
         reranker = TestClient(main.app).get("/settings").json()["retrieval"]["reranker"]
 

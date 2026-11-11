@@ -7,12 +7,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
+from app.api import deps
 
 
 def _collection_refreshes() -> list[bool]:
     """The `force_refresh` of each collection discovery the app has asked for."""
 
-    return main.pipeline.retrievers.get("msearch").collection_refreshes
+    return deps.pipeline.retrievers.get("msearch").collection_refreshes
 
 
 def _wait_for(predicate, timeout: float = 5.0) -> bool:
@@ -29,7 +30,7 @@ class StartupPrewarmTests(unittest.TestCase):
         # The two slow round-trips `/settings` needs — the provider catalogues
         # and the live mSearch collection list — are fetched at startup so the
         # browser's first request usually finds them cached.
-        with patch.object(main, "_refresh_provider_state") as refresh:
+        with patch.object(deps, "refresh_provider_state") as refresh:
             with TestClient(main.app):
                 self.assertTrue(_wait_for(lambda: refresh.called and _collection_refreshes()))
 
@@ -39,7 +40,7 @@ class StartupPrewarmTests(unittest.TestCase):
     def test_a_prewarm_that_fails_does_not_break_startup(self) -> None:
         # Discovery is best-effort: an unreachable provider must leave the app
         # serving, with the request path free to retry.
-        with patch.object(main, "_refresh_provider_state", side_effect=RuntimeError("no network")):
+        with patch.object(deps, "refresh_provider_state", side_effect=RuntimeError("no network")):
             with TestClient(main.app) as client:
                 self.assertTrue(_wait_for(_collection_refreshes))
                 self.assertEqual(client.get("/health").status_code, 200)
@@ -60,9 +61,9 @@ class StartupPrewarmTests(unittest.TestCase):
             with counter_lock:
                 in_flight -= 1
 
-        with patch.object(main, "_refresh_provider_state_locked", side_effect=slow_refresh):
+        with patch.object(deps, "_refresh_provider_state_locked", side_effect=slow_refresh):
             threads = [
-                threading.Thread(target=main._refresh_provider_state) for _ in range(4)
+                threading.Thread(target=deps.refresh_provider_state) for _ in range(4)
             ]
             for thread in threads:
                 thread.start()
@@ -92,9 +93,8 @@ class DiscoveryLoopTests(unittest.TestCase):
         # request never finds the caches expired. A failing round is logged
         # and the next one still runs.
         with (
-            patch.object(main, "_refresh_provider_state"),
-            patch.object(
-                main, "_refresh_provider_state_in_background", side_effect=[RuntimeError("down"), None, None]
+            patch.object(deps, "refresh_provider_state"),
+            patch.object(deps, "refresh_provider_state_in_background", side_effect=[RuntimeError("down"), None, None]
             ) as background,
         ):
             self._run_loop(0.01, lambda: background.call_count >= 2)
@@ -107,8 +107,8 @@ class DiscoveryLoopTests(unittest.TestCase):
 
     def test_zero_interval_only_runs_startup_discovery(self) -> None:
         with (
-            patch.object(main, "_refresh_provider_state") as refresh,
-            patch.object(main, "_refresh_provider_state_in_background") as background,
+            patch.object(deps, "refresh_provider_state") as refresh,
+            patch.object(deps, "refresh_provider_state_in_background") as background,
         ):
             self._run_loop(0, lambda: False)
 
@@ -123,14 +123,14 @@ class DiscoveryLoopTests(unittest.TestCase):
 
         def fake_load(*args, force_model_refresh: bool = False, **kwargs):
             if force_model_refresh:
-                held_during_fetch.append(main._provider_state_lock.locked())
+                held_during_fetch.append(deps._provider_state_lock.locked())
             return []
 
         with (
-            patch.object(main, "load_provider_configs", side_effect=fake_load),
-            patch.object(main, "_refresh_provider_state") as refresh,
+            patch.object(deps, "load_provider_configs", side_effect=fake_load),
+            patch.object(deps, "refresh_provider_state") as refresh,
         ):
-            main._refresh_provider_state_in_background()
+            deps.refresh_provider_state_in_background()
 
         self.assertEqual(held_during_fetch, [False])
         refresh.assert_called_once_with()

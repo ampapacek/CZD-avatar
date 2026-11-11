@@ -55,15 +55,17 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
 
         from app import main
 
-        self.retriever = main.pipeline.retrievers.get("msearch")
+        from app.api import deps
+
+        self.retriever = deps.pipeline.retrievers.get("msearch")
         with fake_llm(llm) as used:
             response = TestClient(main.app).post("/chat", json=body)
         return response, used
 
     def test_long_message_is_still_sent_to_retrieval(self) -> None:
-        from app import main
+        from app.api import deps
 
-        with patch.object(main.settings, "conversation_query_rewrite_max_tokens", 1):
+        with patch.object(deps.settings, "conversation_query_rewrite_max_tokens", 1):
             response, llm = self._chat(
                 question="A long self-contained message",
                 conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
@@ -222,8 +224,9 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
 
     def test_stream_rejects_oversized_prompt_before_rewrite_or_retrieval(self) -> None:
         from app import main
+        from app.api import deps
 
-        retriever = main.pipeline.retrievers.get("msearch")
+        retriever = deps.pipeline.retrievers.get("msearch")
         with fake_llm() as llm:
             response = TestClient(main.app).post(
                 "/chat/stream",

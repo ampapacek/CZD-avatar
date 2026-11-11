@@ -4,6 +4,9 @@ import unittest
 from unittest.mock import patch
 
 from app import main
+from app.api import answer_cache as answer_cache_api
+from app.api import chat as chat_api
+from app.api import deps
 from app.chat.cache_warming import CACHED, GENERATED, Job, WarmRun, interleave_by_model
 from app.rag.llm import OpenAICompatibleLLM, llm_timeout
 from tests.test_answer_cache_admin import ADMIN, AdminTestCase
@@ -76,8 +79,8 @@ class WarmEndpointTests(AdminTestCase):
     def setUp(self) -> None:
         super().setUp()
         for item in (
-            patch.object(main, "_warm_run", None),
-            patch.object(main, "_load_questions_for_wp", lambda wp_id: (wp_id, ["Kdo byl Hus?", "Kdo byl Žižka?"])),
+            patch.object(answer_cache_api, "_warm_run", None),
+            patch.object(deps, "load_questions_for_wp", lambda wp_id: (wp_id, ["Kdo byl Hus?", "Kdo byl Žižka?"])),
         ):
             item.start()
             self.addCleanup(item.stop)
@@ -89,7 +92,7 @@ class WarmEndpointTests(AdminTestCase):
         return response.json()
 
     def finish(self):
-        main._warm_run.join(10)
+        answer_cache_api._warm_run.join(10)
         return self.client.get("/answer-cache/warm", headers=ADMIN).json()
 
     def test_counts_then_warms_and_pins(self) -> None:
@@ -211,8 +214,8 @@ class WarmTimeoutTests(unittest.TestCase):
                 yield "event: done\ndata: {}\n"
             return events(), {}
 
-        with patch.object(main, "_chat_events", chat_events), patch.object(main.settings, "cache_warm_llm_timeout_seconds", 600):
-            list(main._warm_stream({"question": "q"}))
+        with patch.object(chat_api, "chat_events", chat_events), patch.object(deps.settings, "cache_warm_llm_timeout_seconds", 600):
+            list(answer_cache_api._warm_stream({"question": "q"}))
         self.assertEqual(seen, [600])
         self.assertEqual(client.stream_generate(messages).timeout, 180)
 
