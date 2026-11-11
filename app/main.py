@@ -112,13 +112,8 @@ from app.rag.prompt_presets import (
     save_builtin_prompt_override,
     save_prompt_preset,
 )
+from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore, new_item as new_shared_item
 from app.rag.query_transforms import render_query_transform_prompt, valid_lindat_model
-from app.rag.shared_history import (
-    delete_shared_history_item,
-    load_shared_history,
-    save_shared_history_item,
-    update_shared_history_item,
-)
 from app.rag.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
@@ -345,6 +340,7 @@ def _llm_settings_payload() -> dict[str, object]:
 
 
 pipeline = RAGPipeline(settings)
+shared_history_store: SharedHistoryStore = JsonSharedHistoryStore(settings.shared_history_path)
 
 
 def _refresh_provider_state_in_background() -> None:
@@ -901,7 +897,14 @@ def _stored_fields(request: BaseModel) -> dict[str, object]:
     return request.model_dump(exclude={"admin_password"})
 
 
-def _check_saved_item(path: Path, item: dict[str, object], *, max_item_bytes: int, max_file_bytes: int) -> None:
+def _file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _check_saved_item(stored_bytes: int, item: dict[str, object], *, max_item_bytes: int, max_file_bytes: int) -> None:
     # Measured as the files are written (indented): compact JSON would undercount
     # a deeply nested value many times over.
     size = len(json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8"))
@@ -910,11 +913,7 @@ def _check_saved_item(path: Path, item: dict[str, object], *, max_item_bytes: in
             status_code=413,
             detail=f"Položka je příliš velká ({size // 1000} kB, nejvýš {max_item_bytes // 1000} kB).",
         )
-    try:
-        file_size = path.stat().st_size
-    except OSError:
-        file_size = 0
-    if file_size + size > max_file_bytes:
+    if stored_bytes + size > max_file_bytes:
         raise HTTPException(
             status_code=409,
             detail="Na serveru už není místo pro další položky. Smaž nějaké staré, nebo dej vědět správci.",
@@ -989,7 +988,7 @@ def post_prompt_preset(request: PromptPresetSaveRequest) -> PromptPreset:
     existing = _find_prompt_preset(request.id) if request.id else None
     if existing is not None and not _can_modify_prompt_preset(existing, request.owner_id, request.admin_password):
         raise HTTPException(status_code=403, detail=PROMPT_PRESET_FORBIDDEN_DETAIL)
-    _check_saved_item(settings.prompt_presets_path, _stored_fields(request), **PROMPT_PRESET_LIMITS)
+    _check_saved_item(_file_size(settings.prompt_presets_path), _stored_fields(request), **PROMPT_PRESET_LIMITS)
     try:
         preset = save_prompt_preset(
             settings.prompt_presets_path,
@@ -1215,13 +1214,6 @@ SHARED_HISTORY_FORBIDDEN_DETAIL = (
 )
 
 
-def _find_shared_history_item(item_id: str) -> dict[str, object] | None:
-    return next(
-        (item for item in load_shared_history(settings.shared_history_path) if item["id"] == item_id),
-        None,
-    )
-
-
 def _can_modify_shared_history_item(
     item: dict[str, object], owner_id: str | None, password: str | None
 ) -> bool:
@@ -1234,14 +1226,14 @@ def get_shared_history(owner_id: str | None = None) -> list[SharedHistoryItem]:
     owners = requester_owner_ids(owner_id)
     return [
         SharedHistoryItem(**_for_requester(item, owners))
-        for item in load_shared_history(settings.shared_history_path)
+        for item in shared_history_store.list()
         if item["visibility"] == "listed" or _owned_by(item, owners)
     ]
 
 
 @app.get("/shared-history/{item_id}", response_model=SharedHistoryItem)
 def get_shared_history_item(item_id: str, owner_id: str | None = None) -> SharedHistoryItem:
-    item = _find_shared_history_item(item_id)
+    item = shared_history_store.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Sdílená položka nebyla nalezena.")
     return SharedHistoryItem(**_for_requester(item, requester_owner_ids(owner_id)))
@@ -1249,7 +1241,7 @@ def get_shared_history_item(item_id: str, owner_id: str | None = None) -> Shared
 
 @app.patch("/shared-history/{item_id}", response_model=SharedHistoryItem)
 def patch_shared_history_item(item_id: str, request: SharedHistoryUpdateRequest) -> SharedHistoryItem:
-    existing = _find_shared_history_item(item_id)
+    existing = shared_history_store.get(item_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="Sdílená položka nebyla nalezena.")
     if not _can_modify_shared_history_item(existing, request.owner_id, request.admin_password):
@@ -1259,9 +1251,8 @@ def patch_shared_history_item(item_id: str, request: SharedHistoryUpdateRequest)
         )
     # The item as it will be stored: an edited note joins the existing answer.
     merged = {**existing, "note": existing.get("note", "") if request.note is None else request.note}
-    _check_saved_item(settings.shared_history_path, merged, **SHARED_HISTORY_LIMITS)
-    updated = update_shared_history_item(
-        settings.shared_history_path,
+    _check_saved_item(shared_history_store.size_bytes(), merged, **SHARED_HISTORY_LIMITS)
+    updated = shared_history_store.update(
         item_id,
         visibility=request.visibility,
         note=request.note,
@@ -1273,9 +1264,8 @@ def patch_shared_history_item(item_id: str, request: SharedHistoryUpdateRequest)
 
 @app.post("/shared-history", response_model=SharedHistoryItem)
 def post_shared_history(request: SharedHistorySaveRequest) -> SharedHistoryItem:
-    _check_saved_item(settings.shared_history_path, _stored_fields(request), **SHARED_HISTORY_LIMITS)
-    item = save_shared_history_item(
-        settings.shared_history_path,
+    _check_saved_item(shared_history_store.size_bytes(), _stored_fields(request), **SHARED_HISTORY_LIMITS)
+    item = new_shared_item(
         owner_id=new_owner_id(request.owner_id),
         author_name=request.author_name,
         note=request.note,
@@ -1294,6 +1284,7 @@ def post_shared_history(request: SharedHistorySaveRequest) -> SharedHistoryItem:
         token_budget=request.token_budget,
         visibility=request.visibility,
     )
+    shared_history_store.add(item)
     return SharedHistoryItem(**_for_requester(item, requester_owner_ids(request.owner_id)))
 
 
@@ -1303,12 +1294,12 @@ def remove_shared_history_item(
     owner_id: str | None = None,
     admin_password: str | None = None,
 ) -> Response:
-    existing = _find_shared_history_item(item_id)
+    existing = shared_history_store.get(item_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="Shared history item not found.")
     if not _can_modify_shared_history_item(existing, owner_id, admin_password):
         raise HTTPException(status_code=403, detail=SHARED_HISTORY_FORBIDDEN_DETAIL)
-    delete_shared_history_item(settings.shared_history_path, item_id)
+    shared_history_store.delete(item_id)
     return Response(status_code=204)
 
 
@@ -1356,7 +1347,7 @@ def post_placeholder(request: PlaceholderSaveRequest) -> Placeholder:
         if name in DEFAULT_PLACEHOLDERS:
             raise HTTPException(status_code=403, detail=BUILTIN_PLACEHOLDER_FORBIDDEN_DETAIL)
         raise HTTPException(status_code=403, detail=PLACEHOLDER_FORBIDDEN_DETAIL)
-    _check_saved_item(settings.placeholders_path, _stored_fields(request), **PLACEHOLDER_LIMITS)
+    _check_saved_item(_file_size(settings.placeholders_path), _stored_fields(request), **PLACEHOLDER_LIMITS)
     record = save_placeholder(
         settings.placeholders_path,
         name=name,

@@ -7,21 +7,22 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import main
-from app.rag import shared_history
+from app.stores import shared_history
+from app.stores.shared_history import JsonSharedHistoryStore, new_item
 
 
 class SharedHistoryEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "shared_history.json"
-        self._orig_path = main.settings.shared_history_path
+        self._orig_store = main.shared_history_store
         self._orig_password = main.settings.admin_password
-        main.settings.shared_history_path = self.path
+        main.shared_history_store = JsonSharedHistoryStore(self.path)
         main.settings.admin_password = "s3cret"
         self.client = TestClient(main.app)
 
     def tearDown(self) -> None:
-        main.settings.shared_history_path = self._orig_path
+        main.shared_history_store = self._orig_store
         main.settings.admin_password = self._orig_password
         self._tmp.cleanup()
 
@@ -277,6 +278,7 @@ class SharedHistoryStorageTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.path = Path(self._tmp.name) / "shared_history.json"
+        self.store = JsonSharedHistoryStore(self.path)
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -294,8 +296,8 @@ class SharedHistoryStorageTests(unittest.TestCase):
         with patch.object(shared_history, "_read_items", side_effect=slow_read):
             threads = [
                 threading.Thread(
-                    target=shared_history.save_shared_history_item,
-                    kwargs={"path": self.path, "question": f"q{index}"},
+                    target=self.store.add,
+                    args=(new_item(question=f"q{index}"),),
                 )
                 for index in range(8)
             ]
@@ -304,17 +306,18 @@ class SharedHistoryStorageTests(unittest.TestCase):
             for thread in threads:
                 thread.join()
 
-        questions = {item["question"] for item in shared_history.load_shared_history(self.path)}
+        questions = {item["question"] for item in self.store.list()}
         self.assertEqual(questions, {f"q{index}" for index in range(8)})
 
     def test_failed_write_leaves_the_old_file_whole(self) -> None:
-        kept = shared_history.save_shared_history_item(self.path, question="kept")
+        kept = new_item(question="kept")
+        self.store.add(kept)
 
         with patch.object(shared_history.os, "replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
-                shared_history.save_shared_history_item(self.path, question="lost")
+                self.store.add(new_item(question="lost"))
 
-        self.assertEqual([item["id"] for item in shared_history.load_shared_history(self.path)], [kept["id"]])
+        self.assertEqual([item["id"] for item in self.store.list()], [kept["id"]])
         self.assertEqual(list(self.path.parent.glob("*.tmp")), [])
 
     def test_unreadable_file_is_never_overwritten(self) -> None:
@@ -322,9 +325,9 @@ class SharedHistoryStorageTests(unittest.TestCase):
         # into "the new item only" and erase everything else.
         self.path.write_text('{"items": [{"id": "a"', encoding="utf-8")
 
-        self.assertEqual(shared_history.load_shared_history(self.path), [])
+        self.assertEqual(self.store.list(), [])
         with self.assertRaises(ValueError):
-            shared_history.save_shared_history_item(self.path, question="new")
+            self.store.add(new_item(question="new"))
         self.assertEqual(self.path.read_text(encoding="utf-8"), '{"items": [{"id": "a"')
 
 

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import auth, main
 from app.accounts import AccountStore, HistoryLimitError, HistoryLimits, LoginThrottle
+from app.stores.shared_history import JsonSharedHistoryStore
 
 
 def entry(entry_id, **fields):
@@ -162,7 +163,7 @@ class OwnershipTests(unittest.TestCase):
         auth.set_store(self.store)
         self.patches = [
             patch.object(main.settings, "auth_enabled", False),
-            patch.object(main.settings, "shared_history_path", Path(self.tmp.name) / "shared.json"),
+            patch.object(main, "shared_history_store", JsonSharedHistoryStore(Path(self.tmp.name) / "shared.json")),
             patch.object(main.settings, "admin_password", ""),
             patch.object(auth, "login_throttle", LoginThrottle()),
         ]
@@ -210,7 +211,7 @@ class OwnershipTests(unittest.TestCase):
             jan_laptop, jan_phone, eva = (self.logged_in(email) for email in ("jan@seznam.cz", "jan@seznam.cz", "eva@seznam.cz"))
             item = self.share(jan_laptop, "owner-laptop")
             self.assertTrue(item["mine"])
-            stored = main.load_shared_history(main.settings.shared_history_path)[0]
+            stored = main.shared_history_store.list()[0]
             self.assertEqual(stored["owner_id"], "user:1")
             listed = jan_phone.get("/shared-history", params={"owner_id": "owner-new"}).json()
             self.assertEqual([entry["mine"] for entry in listed], [True])

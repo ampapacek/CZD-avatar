@@ -1,3 +1,10 @@
+"""Shared history: the answers visitors chose to share.
+
+Routes talk to a `SharedHistoryStore`; `JsonSharedHistoryStore` keeps the
+items in one JSON file and is the only implementation. What an item holds
+(`new_item`, `apply_changes`) does not depend on where it is kept.
+"""
+
 from __future__ import annotations
 
 import fcntl
@@ -8,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 # "listed" items appear in the shared list; "link" items are reachable only by
@@ -33,13 +40,6 @@ def cap_reasoning(value: Any) -> str:
         return text
     keep = MAX_SHARED_REASONING_CHARS - len(REASONING_TRUNCATION_MARKER)
     return text[:keep].rstrip() + REASONING_TRUNCATION_MARKER
-
-
-def load_shared_history(path: Path) -> list[dict[str, Any]]:
-    try:
-        return _read_items(path)
-    except (ValueError, OSError):
-        return []
 
 
 def _read_items(path: Path) -> list[dict[str, Any]]:
@@ -81,8 +81,7 @@ def _locked_items(path: Path) -> Iterator[list[dict[str, Any]]]:
             os.close(fd)
 
 
-def save_shared_history_item(
-    path: Path,
+def new_item(
     *,
     owner_id: str | None = None,
     author_name: str = "",
@@ -102,7 +101,9 @@ def save_shared_history_item(
     token_budget: dict[str, Any] | None = None,
     visibility: str = DEFAULT_VISIBILITY,
 ) -> dict[str, Any]:
-    record = {
+    """A shared item as it is stored, with its id and the time of sharing."""
+
+    return {
         "id": uuid4().hex,
         "owner_id": (owner_id or "").strip(),
         "author_name": author_name or "",
@@ -126,44 +127,86 @@ def save_shared_history_item(
         "visibility": normalize_visibility(visibility),
         "note_edited_at": None,
     }
-    with _locked_items(path) as items:
-        _write_items(path, [record, *items])
-    return record
 
 
-def update_shared_history_item(
-    path: Path,
-    item_id: str,
-    *,
-    visibility: str | None = None,
-    note: str | None = None,
-) -> dict[str, Any] | None:
-    """Apply the given changes; None leaves a field as it is.
+def apply_changes(item: dict[str, Any], *, visibility: str | None = None, note: str | None = None) -> None:
+    """Apply the given changes in place; None leaves a field as it is.
 
     A note change stamps `note_edited_at`. Only the current text is kept, so the
     stamp says that the note changed after sharing, not what it said before.
     """
-    with _locked_items(path) as items:
-        for item in items:
-            if item["id"] != item_id:
-                continue
-            if visibility is not None:
-                item["visibility"] = normalize_visibility(visibility)
-            if note is not None and note != item["note"]:
-                item["note"] = note
-                item["note_edited_at"] = datetime.now(timezone.utc).isoformat()
-            _write_items(path, items)
-            return item
-    return None
+    if visibility is not None:
+        item["visibility"] = normalize_visibility(visibility)
+    if note is not None and note != item["note"]:
+        item["note"] = note
+        item["note_edited_at"] = datetime.now(timezone.utc).isoformat()
 
 
-def delete_shared_history_item(path: Path, item_id: str) -> bool:
-    with _locked_items(path) as items:
-        next_items = [item for item in items if item["id"] != item_id]
-        if len(next_items) == len(items):
-            return False
-        _write_items(path, next_items)
-    return True
+class SharedHistoryStore(Protocol):
+    """Where shared items are kept."""
+
+    def list(self) -> list[dict[str, Any]]:
+        """Every item, newest first."""
+
+    def get(self, item_id: str) -> dict[str, Any] | None: ...
+
+    def add(self, item: dict[str, Any]) -> None:
+        """Store an item built by `new_item`."""
+
+    def update(
+        self, item_id: str, *, visibility: str | None = None, note: str | None = None
+    ) -> dict[str, Any] | None:
+        """Apply `apply_changes` to the stored item; None when there is no such item."""
+
+    def delete(self, item_id: str) -> bool: ...
+
+    def size_bytes(self) -> int:
+        """Space the stored items take, for the limit on what the server keeps."""
+
+
+class JsonSharedHistoryStore:
+    """All items in one JSON file, rewritten whole on every change."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def list(self) -> list[dict[str, Any]]:
+        try:
+            return _read_items(self.path)
+        except (ValueError, OSError):
+            return []
+
+    def get(self, item_id: str) -> dict[str, Any] | None:
+        return next((item for item in self.list() if item["id"] == item_id), None)
+
+    def add(self, item: dict[str, Any]) -> None:
+        with _locked_items(self.path) as items:
+            _write_items(self.path, [item, *items])
+
+    def update(
+        self, item_id: str, *, visibility: str | None = None, note: str | None = None
+    ) -> dict[str, Any] | None:
+        with _locked_items(self.path) as items:
+            for item in items:
+                if item["id"] == item_id:
+                    apply_changes(item, visibility=visibility, note=note)
+                    _write_items(self.path, items)
+                    return item
+        return None
+
+    def delete(self, item_id: str) -> bool:
+        with _locked_items(self.path) as items:
+            next_items = [item for item in items if item["id"] != item_id]
+            if len(next_items) == len(items):
+                return False
+            _write_items(self.path, next_items)
+        return True
+
+    def size_bytes(self) -> int:
+        try:
+            return self.path.stat().st_size
+        except OSError:
+            return 0
 
 
 def _write_items(path: Path, items: list[dict[str, Any]]) -> None:
