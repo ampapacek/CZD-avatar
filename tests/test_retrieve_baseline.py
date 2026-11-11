@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.config import get_settings
-from app.rag.pipeline import RAGPipeline, RetrievalCandidates
-from app.retrieval.reranker import blend_and_rank
+from app.rag.pipeline import RAGPipeline
+from app.retrieval.reranker import RerankerConfig, blend_and_rank
 from app.retrieval.base import RetrievalParams, Snippet
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
@@ -29,6 +29,8 @@ def _pipeline(reranker) -> RAGPipeline:
 
 class _ReverseReranker:
     """Cross-encoder that strongly disagrees: later candidates score higher."""
+
+    config = RerankerConfig(model="reverse")
 
     def rerank(self, question, records, weight, top_k):
         scores = [float(index) for index in range(len(records))]
@@ -103,43 +105,28 @@ class RetrieveWithBaselineTests(unittest.TestCase):
 
 class RetrieveStreamEndpointTests(unittest.TestCase):
     def test_streams_msearch_rescored_sources_before_local_rerank_finishes(self):
-        baseline = _candidates()[:3]
-        final = list(reversed(_candidates()))[:3]
-        candidates = RetrievalCandidates(
-            candidates=_candidates(),
-            baseline=baseline,
-            rerank_active=True,
-            rerank_weight=1.0,
-            resolved_top_k=3,
+        class OneStepReverseReranker(_ReverseReranker):
+            def rerank_iter(self, question, records, weight, top_k):
+                yield ("progress", 1, len(records), 0.5)
+                yield ("result", self.rerank(question, records, weight, top_k))
+
+        main.pipeline.retrievers.get("msearch").snippets = _candidates()
+        previous = main.pipeline.reranker
+        main.pipeline.reranker = OneStepReverseReranker()
+        self.addCleanup(setattr, main.pipeline, "reranker", previous)
+
+        response = TestClient(main.app).post(
+            "/retrieve/stream",
+            json={
+                "question": "q",
+                "retrieval_backend": "msearch",
+                "msearch_rescore": True,
+                "rerank_enabled": True,
+                "rerank_weight": 1.0,
+                "rerank_candidates": 5,
+                "top_k": 3,
+            },
         )
-
-        orig_retrieve_candidates = main.pipeline.retrieve_candidates
-        orig_apply_rerank_iter = main.pipeline.apply_rerank_iter
-        main.pipeline.retrieve_candidates = lambda *args, **kwargs: candidates
-
-        def fake_apply_rerank_iter(*args, **kwargs):
-            yield ("eta", 2.0)
-            yield ("progress", 1, 5, 0.5)
-            yield ("result", final, 0.6)
-
-        main.pipeline.apply_rerank_iter = fake_apply_rerank_iter
-        try:
-            client = TestClient(main.app)
-            response = client.post(
-                "/retrieve/stream",
-                json={
-                    "question": "q",
-                    "retrieval_backend": "msearch",
-                    "msearch_rescore": True,
-                    "rerank_enabled": True,
-                    "rerank_weight": 1.0,
-                    "rerank_candidates": 5,
-                    "top_k": 3,
-                },
-            )
-        finally:
-            main.pipeline.retrieve_candidates = orig_retrieve_candidates
-            main.pipeline.apply_rerank_iter = orig_apply_rerank_iter
 
         self.assertEqual(response.status_code, 200, response.text)
         event_names = [
@@ -152,6 +139,44 @@ class RetrieveStreamEndpointTests(unittest.TestCase):
             ["preliminary_sources", "rerank_progress", "rerank_progress", "sources", "done"],
         )
         self.assertLess(response.text.index('"chunk_id": "c1"'), response.text.index('"chunk_id": "c5"'))
+
+
+class NoRerankerTests(unittest.TestCase):
+    """Without a [reranker] table nothing is reranked, even when a request asks."""
+
+    def test_a_request_for_reranking_runs_without_it(self):
+        pipeline = _pipeline(None)
+
+        with self.assertLogs("app.rag.pipeline", "INFO") as logs:
+            reranked, baseline = pipeline.retrieve_with_baseline("q", RERANKED)
+
+        self.assertEqual([chunk.id for chunk in reranked], ["c1", "c2", "c3"])
+        self.assertEqual(baseline, [])
+        self.assertIn("no [reranker]", "\n".join(logs.output))
+        # Only top_k candidates are asked for, not the reranker's pool.
+        self.assertEqual(pipeline.retrievers.get("local").calls[0]["limit"], 3)
+
+    def test_settings_report_no_reranker(self):
+        self.assertIsNone(main.pipeline.reranker)
+
+        defaults = TestClient(main.app).get("/settings").json()["retrieval_defaults"]
+
+        self.assertEqual(
+            {key: defaults[key] for key in ("rerank_enabled", "rerank_available", "rerank_model", "rerank_weight")},
+            {"rerank_enabled": False, "rerank_available": False, "rerank_model": "", "rerank_weight": 0.0},
+        )
+
+    def test_with_a_reranker_it_runs_by_default_at_its_weight(self):
+        class Weighted(_ReverseReranker):
+            config = RerankerConfig(model="reverse", weight=1.0, candidates=5)
+
+        pipeline = _pipeline(Weighted())
+
+        reranked, baseline = pipeline.retrieve_with_baseline("q", RetrievalParams(retriever="local", top_k=3))
+
+        self.assertEqual(reranked[0].id, "c5")
+        self.assertEqual([chunk.id for chunk in baseline], ["c1", "c2", "c3"])
+        self.assertEqual(pipeline.retrievers.get("local").calls[0]["limit"], 5)
 
 
 if __name__ == "__main__":

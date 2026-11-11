@@ -1,6 +1,6 @@
 import unittest
 
-from app.retrieval.reranker import CrossEncoderReranker, RerankEtaEstimator, blend_and_rank
+from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig, RerankEtaEstimator, blend_and_rank
 from app.retrieval.base import Snippet
 
 
@@ -66,9 +66,7 @@ class _StubModel:
 
 class RerankIterTests(unittest.TestCase):
     def _reranker(self) -> CrossEncoderReranker:
-        reranker = CrossEncoderReranker("stub", batch_size=2)
-        reranker.__dict__["model"] = _StubModel()  # bypass the cached_property loader
-        return reranker
+        return CrossEncoderReranker(RerankerConfig(model="stub", batch_size=2), model=_StubModel())
 
     def test_yields_progress_per_batch_then_result(self) -> None:
         reranker = self._reranker()

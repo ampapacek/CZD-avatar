@@ -11,6 +11,7 @@ from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.base import RetrievalParams, Snippet
+from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
 from app.retrieval.registry import RetrieverEntry, Retrievers, RetrieverType
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
@@ -105,6 +106,9 @@ class PipelineRetrieverChoiceTests(unittest.TestCase):
         self.assertEqual(self.second.calls, [])
 
     def test_reranking_asks_for_the_larger_candidate_pool(self) -> None:
+        # The model is never loaded: only the first stage runs here.
+        self.pipeline.reranker = CrossEncoderReranker(RerankerConfig(model="stub"), model=object())
+
         self.pipeline.retrieve_candidates(
             "q", RetrievalParams(top_k=5, rerank_enabled=True, rerank_weight=1.0, rerank_candidates=40)
         )

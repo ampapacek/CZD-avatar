@@ -83,6 +83,13 @@ class RerankEtaEstimator:
             self._seconds_per_char = (1.0 - self.alpha) * self._seconds_per_char + self.alpha * rate
 
 
+def build_reranker(config: RerankerConfig | None) -> CrossEncoderReranker | None:
+    """The reranker of the ``[reranker]`` table; None without one. Cheap: the
+    model loads on first use."""
+
+    return CrossEncoderReranker(config) if config is not None else None
+
+
 def reranker_model_available(model_name: str) -> bool:
     """Return True only if the reranker model can load without a download.
 
@@ -117,18 +124,15 @@ class CrossEncoderReranker:
     entirely) and the candidates are re-sorted and truncated to ``top_k``.
     """
 
-    def __init__(
-        self,
-        model_name: str,
-        *,
-        max_length: int = 512,
-        batch_size: int = 16,
-        device: str = "",
-    ) -> None:
-        self.model_name = model_name
-        self.max_length = max_length
-        self.batch_size = batch_size
-        self.device = device or None
+    def __init__(self, config: RerankerConfig, model: Any = None) -> None:
+        self.config = config
+        self.model_name = config.model
+        self.max_length = config.max_length
+        self.batch_size = config.batch_size
+        self.device = config.device or None
+        # Tests pass a model; None loads the configured one on first use.
+        if model is not None:
+            self.__dict__["model"] = model
 
     @cached_property
     def model(self):

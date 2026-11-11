@@ -100,7 +100,7 @@ from app.rag.model_metadata import (
 )
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.legacy import wp_collections_payload
-from app.retrieval.reranker import reranker_model_available
+from app.retrieval.reranker import RerankerConfig, build_reranker, reranker_model_available
 from app.rag.prompt_presets import (
     delete_builtin_prompt_override,
     delete_prompt_preset,
@@ -137,6 +137,7 @@ from app.instance import (
     default_wp_id,
     get_wp_config,
     group_collections_by_prefix,
+    instance_config,
     is_valid_wp_id,
     load_instance_config,
     resolve_wp_id,
@@ -335,7 +336,7 @@ def _llm_settings_payload() -> dict[str, object]:
     }
 
 
-pipeline = RAGPipeline(settings)
+pipeline = RAGPipeline(settings, reranker=build_reranker(instance_config().reranker))
 shared_history_store: SharedHistoryStore = JsonSharedHistoryStore(settings.shared_history_path)
 
 
@@ -609,11 +610,7 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
             "msearch_min_confidence": settings.msearch_min_confidence,
             "top_k_min": 0,
             "top_k_max": 50,
-            "rerank_enabled": settings.reranker_enabled,
-            "rerank_weight": settings.reranker_weight,
-            "rerank_model": settings.reranker_model,
-            "rerank_candidates": settings.reranker_candidates,
-            "rerank_available": reranker_model_available(settings.reranker_model),
+            **_rerank_defaults(),
             # Server-side mSearch cross-encoder rescoring is always available (no
             # local model needed); only meaningful for the mSearch backend.
             "msearch_rescore": settings.msearch_rescore,
@@ -645,6 +642,24 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
         "shared_presets": shared_presets_enabled(),
         "account": account_payload(current_user.get()),
         "answer_cache_enabled": settings.answer_cache_enabled,
+    }
+
+
+def _rerank_defaults() -> dict[str, object]:
+    """The reranker's defaults; without a [reranker] it is not available.
+
+    ``rerank_enabled`` says whether a request that leaves reranking out gets
+    it: with a reranker whose weight is above 0.
+    """
+
+    config = pipeline.reranker.config if pipeline.reranker is not None else None
+    shown = config or RerankerConfig(model="")
+    return {
+        "rerank_enabled": config is not None and config.weight > 0,
+        "rerank_weight": shown.weight,
+        "rerank_model": shown.model,
+        "rerank_candidates": shown.candidates,
+        "rerank_available": config is not None and reranker_model_available(config.model),
     }
 
 

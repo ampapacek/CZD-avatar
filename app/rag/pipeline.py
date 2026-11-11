@@ -50,20 +50,10 @@ class RAGPipeline:
     ) -> None:
         self.settings = settings
         self.retrievers = retrievers or Retrievers(instance_config().retrievers)
-        self._reranker = reranker
+        # None: this server has no [reranker], and nothing is reranked.
+        self.reranker = reranker
         self._rerank_eta = RerankEtaEstimator()
         self._llm: OpenAICompatibleLLM | None = None
-
-    @property
-    def reranker(self) -> CrossEncoderReranker:
-        if self._reranker is None:
-            self._reranker = CrossEncoderReranker(
-                self.settings.reranker_model,
-                max_length=self.settings.reranker_max_length,
-                batch_size=self.settings.reranker_batch_size,
-                device=self.settings.reranker_device,
-            )
-        return self._reranker
 
     @property
     def llm(self) -> OpenAICompatibleLLM:
@@ -120,12 +110,21 @@ class RAGPipeline:
             logger.info("Retrieved 0 chunks for top_k=%s; retrieval disabled", top_k)
             return RetrievalCandidates()
 
-        rerank_weight = self.settings.reranker_weight if params.rerank_weight is None else params.rerank_weight
-        rerank_active = (
-            self.settings.reranker_enabled if params.rerank_enabled is None else params.rerank_enabled
-        ) and rerank_weight > 0
+        reranker = self.reranker.config if self.reranker is not None else None
+        default_weight = reranker.weight if reranker is not None else 0.0
+        rerank_weight = default_weight if params.rerank_weight is None else params.rerank_weight
+        # With a [reranker] it runs unless the request switches it off; at
+        # weight 0 it would change nothing.
+        rerank_wanted = (reranker is not None if params.rerank_enabled is None else params.rerank_enabled) and (
+            rerank_weight > 0
+        )
+        if rerank_wanted and reranker is None:
+            logger.info("Reranking asked for, but this server has no [reranker]; retrieving without it")
+        rerank_active = rerank_wanted and reranker is not None
         rerank_candidates = (
-            self.settings.reranker_candidates if params.rerank_candidates is None else params.rerank_candidates
+            (reranker.candidates if reranker is not None else 0)
+            if params.rerank_candidates is None
+            else params.rerank_candidates
         )
         # When reranking, pull a larger candidate pool for the cross-encoder to
         # reorder, then truncate back to top_k after blending.
@@ -216,7 +215,7 @@ class RAGPipeline:
             len(candidates.candidates),
             len(result),
             candidates.rerank_weight,
-            self.settings.reranker_model,
+            self.reranker.config.model,
             elapsed,
         )
         if result:
@@ -246,7 +245,7 @@ class RAGPipeline:
             len(chunks),
             len(reranked),
             weight,
-            self.settings.reranker_model,
+            self.reranker.config.model,
             time.perf_counter() - started,
         )
         return reranked
