@@ -6,8 +6,9 @@ failure into an ``error`` event. How the sources and the answer are produced is
 one replaceable function, the answer strategy; ``answer_with_retrieval`` is the
 only one today.
 
-Consumers (the SSE serializer of /chat/stream, cache warming) read the events
-and need to know nothing about how they were produced. A strategy may send
+Consumers (the SSE serializer of /chat/stream, cache warming, ``collect_turn``
+for /chat and the scripts) read the events and need to know nothing about how
+they were produced. A strategy may send
 ``status`` any number of times with any phase name, and is not required to do
 exactly one retrieval followed by one generation.
 """
@@ -62,6 +63,9 @@ ERROR = "error"
 class TurnEvent:
     kind: str
     payload: dict[str, object]
+    # Only on ``error``: the status a response that is not streamed answers
+    # with. It is not part of the payload, so a stream never sends it.
+    http_status: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,13 +388,17 @@ def run_turn(
     analytics_context: AnalyticsContext,
     fields: dict[str, object],
     store_in_cache: bool,
+    streamed: bool = True,
     answer: AnswerStrategy = answer_with_retrieval,
 ) -> tuple[Iterator[TurnEvent], dict[str, str]]:
     """The events of one turn and the quota headers of its response.
 
     ``fields`` are the request's analytics fields. ``store_in_cache`` is False
     when a finished answer must not be stored (a cached one may still be
-    replayed). A request over the daily limit raises instead of streaming.
+    replayed). ``streamed`` is False when the caller collects the events into
+    one response (``collect_turn``): a cached answer is then replayed without
+    pauses, and analytics records the status that response has. A request over
+    the daily limit raises instead of producing events.
     """
 
     settings = deps.settings
@@ -445,11 +453,14 @@ def run_turn(
             "key_source": turn_key_source(request, llm.api_key),
         }
 
-    def report(started: float, turn_fields: dict[str, object], status: str, **more: object) -> None:
+    def report(
+        started: float, turn_fields: dict[str, object], status: str, *, http_status: int = 200, **more: object
+    ) -> None:
         elapsed = ms(time.perf_counter() - started)
         deps.analytics.event(
             "turn", analytics_context, **turn_fields, status=status, duration_ms=elapsed, total_ms=elapsed,
-            http_status=200, **more,
+            # A stream has already answered 200 by the time a turn fails.
+            http_status=200 if streamed else http_status, **more,
         )
 
     def replay() -> Iterator[TurnEvent]:
@@ -481,7 +492,7 @@ def run_turn(
             # like (and an avatar can speak it like) a generated answer.
             pieces, pause = replay_pieces(answer_text)
             for index, piece in enumerate(pieces):
-                if index:
+                if index and streamed:
                     deps.replay_sleep(pause)
                 yield TurnEvent(TOKEN, {"text": piece})
             yield TurnEvent(
@@ -501,9 +512,12 @@ def run_turn(
                 **text_lengths(answer_text, "answer"), answer_tokens_estimated=estimated_tokens(answer_text),
             )
         except HTTPException as exc:
-            logger.info("Streaming chat rejected: %s", exc.detail)
-            yield TurnEvent(ERROR, {"detail": exc.detail})
-            report(started, turn_fields, "error", error_code=analytics_error_code(exc, exc.status_code))
+            logger.info("Chat rejected: %s", exc.detail)
+            yield TurnEvent(ERROR, {"detail": exc.detail}, exc.status_code)
+            report(
+                started, turn_fields, "error",
+                http_status=exc.status_code, error_code=analytics_error_code(exc, exc.status_code),
+            )
         except GeneratorExit:
             report(started, turn_fields, "cancelled", error_code="client_cancelled")
             raise
@@ -590,18 +604,18 @@ def run_turn(
                 **response["token_budget"],
             )
         except PromptBudgetError as exc:
-            logger.info("Streaming chat rejected by token budget: %s", exc)
-            yield TurnEvent(ERROR, {"detail": exc.to_payload()})
+            logger.info("Chat rejected by token budget: %s", exc)
+            yield TurnEvent(ERROR, {"detail": exc.to_payload()}, 400)
             report(
                 started, turn_fields, "error",
-                **stage_timings(), error_code="token_budget",
+                http_status=400, **stage_timings(), error_code="token_budget",
             )
         except HTTPException as exc:
-            logger.info("Streaming chat rejected: %s", exc.detail)
-            yield TurnEvent(ERROR, {"detail": exc.detail})
+            logger.info("Chat rejected: %s", exc.detail)
+            yield TurnEvent(ERROR, {"detail": exc.detail}, exc.status_code)
             report(
                 started, turn_fields, "error",
-                **stage_timings(),
+                http_status=exc.status_code, **stage_timings(),
                 time_to_first_token_ms=progress.ttft_ms, token_stream_ms=progress.token_stream_ms,
                 error_code=analytics_error_code(exc, exc.status_code), **answer_so_far(),
             )
@@ -614,13 +628,37 @@ def run_turn(
             )
             raise
         except Exception as exc:
-            logger.exception("Streaming chat failed")
-            yield TurnEvent(ERROR, {"detail": str(exc)})
+            logger.exception("Chat failed")
+            yield TurnEvent(ERROR, {"detail": str(exc)}, 500)
             report(
                 started, turn_fields, "error",
-                **stage_timings(),
+                http_status=500, **stage_timings(),
                 time_to_first_token_ms=progress.ttft_ms, token_stream_ms=progress.token_stream_ms,
                 error_code=analytics_error_code(exc), **answer_so_far(),
             )
 
     return (replay() if cached is not None else generate()), quota_headers
+
+
+def collect_turn(events: Iterator[TurnEvent]) -> dict[str, object]:
+    """Read a turn to its end and return its response, the ``done`` payload.
+
+    For a caller that answers at once instead of streaming. A turn that ends
+    with ``error`` raises it as an ``HTTPException``.
+    """
+
+    response: dict[str, object] | None = None
+    error: TurnEvent | None = None
+    # Read to the end even after the last event of interest: the turn writes
+    # its analytics record once that event has been taken.
+    with closing(events):
+        for event in events:
+            if event.kind == DONE:
+                response = event.payload
+            elif event.kind == ERROR:
+                error = event
+    if error is not None:
+        raise HTTPException(status_code=error.http_status or 500, detail=error.payload["detail"])
+    if response is None:
+        raise RuntimeError("The turn ended without a response.")
+    return response

@@ -34,7 +34,7 @@ from app.chat.answer_cache import (
 )
 from app.chat import answer_cache, cache_warming
 from app.chat.analytics_fields import key_source as turn_key_source, turn_fields
-from app.chat.turn import TurnDeps, TurnEvent, run_turn
+from app.chat.turn import TurnDeps, TurnEvent, collect_turn, run_turn
 from app.chat.policy import (
     enforce_msearch_collection_policy,
     enforce_retrieval_backend_policy,
@@ -64,12 +64,9 @@ from app.analytics import (
     AnalyticsWriter,
     bind_context,
     configure as configure_analytics,
-    endpoint_host,
     error_code as analytics_error_code,
-    estimated_tokens,
     ms,
     request_context,
-    text_lengths,
 )
 from app.logging_config import configure_logging
 from app.models import (
@@ -132,7 +129,6 @@ from app.chat.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
 )
-from app.chat.token_budget import PromptBudgetError
 from app.rag.wp_config import (
     InstanceConfigError,
     builtin_prompt_names,
@@ -1449,98 +1445,19 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
-    placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
-    length = output_budget_length(placeholder_defs, selections)
-    started = time.perf_counter()
-    context = request_context(http_request, settings.analytics_instance_id)
-    resolved_provider = request.llm_provider
-    resolved_model = request.model
-    resolved_api_key = None
-    resolved_base_url = request.llm_base_url
-    fields = _turn_fields(
-        request,
-        operation="chat",
-        mode="blocking",
-        provider=resolved_provider,
-        requested_model=resolved_model,
-        base_url=resolved_base_url,
-        key_source="browser" if request.llm_api_key and request.llm_api_key.strip() else "none",
-    )
-    try:
-        if request.retrieval_query is not None and not clean_transformed_query(request.retrieval_query):
-            raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
-        resolved_provider, resolved_model, resolved_api_key, resolved_base_url = _resolve_llm_request(request)
-        key_source = turn_key_source(request, resolved_api_key)
-        fields.update(provider=resolved_provider, requested_model=resolved_model, endpoint_host=endpoint_host(resolved_base_url), key_source=key_source)
-        # With retrieval off no collection content reaches the provider, so the
-        # per-WP provider restriction does not apply.
-        if _retrieval_enabled(request):
-            _enforce_msearch_collection_policy(
-                request.wp_id,
-                request.msearch_collection or settings.msearch_collection,
-                resolved_provider,
-                resolved_base_url,
-            )
-            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
-        with bind_context(context, provider=resolved_provider, key_source=key_source, purpose="answer"):
-            response = pipeline.chat(
-                question=request.question,
-            length=length,
-            placeholder_defs=placeholder_defs,
-            selections=selections,
-            system_prompt=request.system_prompt,
-            user_prompt_template=request.user_prompt_template,
-            conversation_history=request.conversation_history,
-            conversation_summary=request.conversation_summary,
-            retrieval=retrieval_params(request),
-            model=resolved_model,
-            llm_api_key=resolved_api_key,
-            llm_base_url=resolved_base_url,
-            context_window_tokens=request.context_window_tokens,
-            output_token_budget_short=request.output_token_budget_short,
-            output_token_budget_medium=request.output_token_budget_medium,
-            output_token_budget_long=request.output_token_budget_long,
-            min_prompt_chunks=request.min_prompt_chunks,
-            token_budget_safety_margin=request.token_budget_safety_margin,
-            conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
-            rewrite_query_for_retrieval=request.rewrite_query_for_retrieval,
-            retrieval_query_override=request.retrieval_query,
-                use_retrieval_query_for_answer=request.use_retrieval_query_for_answer,
-                reasoning=_reasoning_payload(resolved_model, resolved_provider, request.reasoning_effort),
-                use_sources=request.use_sources,
-            )
-        # A pydantic model, not a mapping — analytics splats it as kwargs.
-        budget = response.token_budget.model_dump() if response.token_budget else {}
-        event_fields = {
-            **fields,
-            "retrieval_query_was_rewritten": response.retrieval_query_was_rewritten,
-            "retrieval_query_rewrite_attempted": response.retrieval_query_rewrite_attempted,
-            "retrieval_query_rewrite_skip_reason": response.retrieval_query_rewrite_skip_reason,
-            "upstream_model": response.upstream_model,
-        }
-        analytics.event(
-            "turn", context, **event_fields, status="ok", duration_ms=ms(time.perf_counter() - started),
-            total_ms=ms(time.perf_counter() - started),
-            retrieval_ms=ms(response.retrieval_time_seconds) if response.retrieval_time_seconds is not None else None,
-            rerank_ms=ms(response.rerank_time_seconds) if response.rerank_time_seconds is not None else None,
-            prompt_prepare_ms=ms(response.prompt_prepare_time_seconds) if response.prompt_prepare_time_seconds is not None else None,
-            generation_ms=ms(response.generation_time_seconds) if response.generation_time_seconds is not None else None,
-            http_status=200, error_code=None,
-            **text_lengths(response.answer, "answer"), answer_tokens_estimated=estimated_tokens(response.answer),
-            warning_count=len(response.chunk_budget_warnings), **budget,
-        )
-        return response
-    except PromptBudgetError as exc:
-        analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), http_status=400, error_code="token_budget")
-        raise HTTPException(status_code=400, detail=exc.to_payload()) from exc
-    except HTTPException as exc:
-        analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), http_status=exc.status_code, error_code=analytics_error_code(exc, exc.status_code))
-        # Intended 4xx from policy/model enforcement must keep its status, not become 500.
-        raise
-    except Exception as exc:
-        analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), http_status=500, error_code=analytics_error_code(exc))
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+def chat(request: ChatRequest, http_request: Request, http_response: Response) -> dict[str, object]:
+    response, quota_headers = answer_chat(request, http_request)
+    http_response.headers.update(quota_headers)
+    return response
+
+
+def answer_chat(request: ChatRequest, http_request: Request | None = None) -> tuple[dict[str, object], dict[str, str]]:
+    """The whole answer of one turn at once, and its quota headers: /chat, and
+    the scripts that answer in-process (they pass no HTTP request). A failed
+    turn raises ``HTTPException``."""
+
+    events, quota_headers = _turn_events(request, http_request or _LOCAL_HTTP_REQUEST, mode="blocking")
+    return collect_turn(events), quota_headers
 
 
 _answer_cache: AnswerCache | None = None
@@ -1620,18 +1537,20 @@ def _turn_deps() -> TurnDeps:
     )
 
 
-def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[str], dict[str, str]]:
-    """The SSE events of /chat/stream and its quota headers; warming the
-    cache consumes them in-process. A request over the daily limit raises."""
+def _turn_events(
+    request: ChatRequest, http_request: Request, *, mode: str
+) -> tuple[Iterator[TurnEvent], dict[str, str]]:
+    """One turn for this request: its events and its quota headers. ``mode``
+    is "streaming" or "blocking". A request over the daily limit raises."""
 
-    events, quota_headers = run_turn(
+    return run_turn(
         request,
         deps=_turn_deps(),
         analytics_context=request_context(http_request, settings.analytics_instance_id),
         fields=_turn_fields(
             request,
             operation="chat",
-            mode="streaming",
+            mode=mode,
             provider=request.llm_provider,
             requested_model=request.model,
             base_url=request.llm_base_url,
@@ -1640,7 +1559,15 @@ def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[
         # "Neukládat": a cached answer may still be replayed, but nothing is stored.
         # Warming always stores: that is its whole point, whatever the admin chose.
         store_in_cache=http_request is _WARM_HTTP_REQUEST or not history_storage_off(),
+        streamed=mode == "streaming",
     )
+
+
+def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[str], dict[str, str]]:
+    """The SSE events of /chat/stream and its quota headers; warming the
+    cache consumes them in-process."""
+
+    events, quota_headers = _turn_events(request, http_request, mode="streaming")
     return _sse_stream(events), quota_headers
 
 
@@ -1762,6 +1689,8 @@ _warm_run: cache_warming.WarmRun | None = None
 _warm_lock = threading.Lock()
 # Warming requests carry no browser headers, so analytics sees them as "api".
 _WARM_HTTP_REQUEST = Request({"type": "http", "method": "POST", "path": "/chat/stream", "headers": []})
+# Stands in for the HTTP request of a turn answered in-process (scripts).
+_LOCAL_HTTP_REQUEST = Request({"type": "http", "method": "POST", "path": "/chat", "headers": []})
 
 
 def _warm_fetch(path: str, params: dict[str, str]) -> object:

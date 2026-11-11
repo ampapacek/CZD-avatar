@@ -386,10 +386,14 @@ class ChatResponse(BaseModel):
     model: str
     upstream_model: str | None = None
     response_time_seconds: float
-    retrieval_time_seconds: float | None = None
-    prompt_prepare_time_seconds: float | None = None
     rerank_time_seconds: float | None = None
     generation_time_seconds: float | None = None
+    # Why the provider ended the answer; anything but "stop" means it was cut.
+    finish_reason: str | None = None
+    # Whether the answer came from the answer cache, and the key it has there
+    # (None when this request's answer is not cached at all).
+    cache_hit: bool = False
+    cache_key: str | None = None
 
 
 class HealthResponse(BaseModel):

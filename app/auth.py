@@ -59,9 +59,9 @@ PUBLIC_PATHS = {
 }
 PUBLIC_PREFIXES = ("/static/", "/auth/")
 # The endpoints that cost an LLM or mSearch call, one per user action.
-# /chat/stream counts itself (count_request below), because an answer from the
-# answer cache costs nothing and is not counted.
-COUNTED_PATHS = {"/chat", "/retrieve", "/retrieve/stream", "/query-transform"}
+# /chat and /chat/stream count themselves (count_request below), because an
+# answer from the answer cache costs nothing and is not counted.
+COUNTED_PATHS = {"/retrieve", "/retrieve/stream", "/query-transform"}
 QUOTA_HEADER = "X-Daily-Requests-Remaining"
 
 # Generous enough for a room full of people signing up from one conference

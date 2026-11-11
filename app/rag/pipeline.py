@@ -116,6 +116,10 @@ class RAGPipeline:
             )
         return self._llm
 
+    @llm.setter
+    def llm(self, client: OpenAICompatibleLLM) -> None:
+        self._llm = client
+
     def retrieve_with_baseline(
         self,
         question: str,
