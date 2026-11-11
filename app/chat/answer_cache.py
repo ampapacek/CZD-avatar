@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -23,6 +24,14 @@ import zlib
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
+
+from app.config import Settings
+from app.models import ChatRequest
+from app.rag.prompts import default_system_prompt_template, default_user_prompt_template, substitute_value
+from app.rag.token_budget import PromptBudgetConfig
+from app.rag.wp_config import resolve_wp_id
+
+logger = logging.getLogger(__name__)
 
 # Bump to invalidate every entry when the key input or payload shape changes.
 CACHE_VERSION = 3
@@ -105,6 +114,187 @@ def replay_pieces(answer: str) -> tuple[list[str], float]:
         return [], 0.0
     total = min(max(len(answer) / REPLAY_CHARS_PER_SECOND, REPLAY_MIN_SECONDS), REPLAY_MAX_SECONDS)
     return pieces, total / len(pieces)
+
+
+# The parts of the pipeline, each with its request fields and the settings a
+# field falls back to when unset or that shape the step without a field. The
+# settings are part of the cache key, so changing one in .env does not serve
+# answers made under the old value. A part's fields and settings are in the
+# key only when it runs for the request: the reranker model does not matter
+# for an answer made without reranking, nor mSearch for one without sources.
+KEY_PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "budget": ((), (
+        "context_window_tokens",
+        "output_token_budget_short",
+        "output_token_budget_medium",
+        "output_token_budget_long",
+        "min_prompt_chunks",
+        "token_budget_safety_margin",
+    )),
+    "retrieval": (
+        ("retrieval_backend", "top_k", "min_score", "min_relative_score"),
+        ("retrieval_backend", "top_k", "min_score", "min_relative_score"),
+    ),
+    "msearch": (
+        ("msearch_collection", "msearch_mode", "msearch_min_confidence", "msearch_rescore"),
+        (
+            "msearch_base_url",
+            "msearch_collection",
+            "msearch_max_results",
+            "msearch_mode",
+            "msearch_min_confidence",
+            "msearch_rescore",
+        ),
+    ),
+    "local": (("dense_weight", "bm25_weight"), ("qdrant_collection", "embedding_model")),
+    "rerank": (
+        ("rerank_enabled", "rerank_weight", "rerank_candidates"),
+        ("reranker_enabled", "reranker_model", "reranker_weight", "reranker_candidates", "reranker_max_length"),
+    ),
+}
+# Everything of the "sources" event that the stored "done" payload carries too.
+CACHED_SOURCES_FIELDS = (
+    "original_question",
+    "retrieval_query",
+    "answer_question",
+    "retrieval_query_was_rewritten",
+    "retrieval_query_rewrite_attempted",
+    "retrieval_query_rewrite_skip_reason",
+    "used_chunks",
+    "omitted_chunks",
+    "baseline_chunks",
+    "sources",
+    "token_budget",
+    "chunk_budget_warnings",
+    "conversation_summary",
+    "conversation_folded_message_count",
+)
+
+
+def chat_key_input(
+    request: ChatRequest,
+    placeholder_defs: dict,
+    selections: dict[str, str],
+    length: str,
+    provider: str,
+    model: str,
+    base_url: str | None,
+    *,
+    settings: Settings,
+    retrieval_enabled: bool,
+) -> dict[str, Any]:
+    """The key input with every value as the pipeline will use it.
+
+    An omitted field and the default it stands for give the same key, so a
+    request from scripts/warm_cache.py, which leaves most fields out, hits the
+    entry of a browser request that sends the defaults explicitly.
+    """
+
+    budget = PromptBudgetConfig.from_settings(
+        settings,
+        context_window_tokens=request.context_window_tokens,
+        output_token_budget_short=request.output_token_budget_short,
+        output_token_budget_medium=request.output_token_budget_medium,
+        output_token_budget_long=request.output_token_budget_long,
+        min_prompt_chunks=request.min_prompt_chunks,
+        token_budget_safety_margin=request.token_budget_safety_margin,
+        conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
+    )
+
+    def resolved(value: object, default: object) -> object:
+        return default if value is None else value
+
+    parts = key_parts(request, settings, retrieval_enabled)
+    resolved_input = key_input(
+        request,
+        llm_provider=provider,
+        model=model,
+        llm_base_url=(base_url or "").rstrip("/"),
+        wp_id=resolve_wp_id(request.wp_id),
+        system_prompt=(request.system_prompt or "").strip() or default_system_prompt_template(),
+        user_prompt_template=(request.user_prompt_template or "").strip() or default_user_prompt_template(),
+        # The text each placeholder renders, not its def and selection: a
+        # missing selection and its default render the same.
+        placeholder_defs=None,
+        selections=None,
+        placeholder_values={
+            name: substitute_value(definition, selections.get(name)) for name, definition in placeholder_defs.items()
+        },
+        output_length=length,
+        reasoning_effort=(request.reasoning_effort or "").strip() or None,
+        top_k=resolved(request.top_k, settings.top_k),
+        retrieval_backend=request.retrieval_backend or settings.retrieval_backend,
+        msearch_collection=request.msearch_collection or settings.msearch_collection,
+        msearch_mode=request.msearch_mode or settings.msearch_mode,
+        msearch_min_confidence=resolved(request.msearch_min_confidence, settings.msearch_min_confidence),
+        msearch_rescore=resolved(request.msearch_rescore, settings.msearch_rescore),
+        min_score=resolved(request.min_score, settings.min_score),
+        min_relative_score=resolved(request.min_relative_score, settings.min_relative_score),
+        rerank_enabled=resolved(request.rerank_enabled, settings.reranker_enabled),
+        rerank_weight=resolved(request.rerank_weight, settings.reranker_weight),
+        rerank_candidates=resolved(request.rerank_candidates, settings.reranker_candidates),
+        context_window_tokens=budget.context_window_tokens,
+        output_token_budget_short=budget.output_token_budget_short,
+        output_token_budget_medium=budget.output_token_budget_medium,
+        output_token_budget_long=budget.output_token_budget_long,
+        min_prompt_chunks=budget.min_prompt_chunks,
+        token_budget_safety_margin=budget.token_budget_safety_margin,
+        conversation_summary_trigger_tokens=budget.conversation_summary_trigger_tokens,
+        # "Bez zdrojů" and top_k=0 are the same request.
+        use_sources="retrieval" in parts,
+        server=server_settings(parts, settings),
+    )
+    for part, (fields, _) in KEY_PARTS.items():
+        if part not in parts:
+            for name in fields:
+                resolved_input.pop(name, None)
+    return resolved_input
+
+
+def key_parts(request: ChatRequest, settings: Settings, retrieval_enabled: bool) -> set[str]:
+    """The parts of the pipeline that run for this request (see KEY_PARTS)."""
+
+    parts = {"budget"}
+    if not retrieval_enabled:
+        return parts
+    parts |= {"retrieval", request.retrieval_backend or settings.retrieval_backend}
+    rerank_weight = settings.reranker_weight if request.rerank_weight is None else request.rerank_weight
+    rerank_enabled = settings.reranker_enabled if request.rerank_enabled is None else request.rerank_enabled
+    if rerank_enabled and rerank_weight > 0:
+        parts.add("rerank")
+    return parts
+
+
+def server_settings(parts: set[str], settings: Settings) -> dict[str, object]:
+    return {
+        name: getattr(settings, name)
+        for part, (_, names) in KEY_PARTS.items()
+        if part in parts
+        for name in names
+    }
+
+
+def cached_answer(cache: AnswerCache, key: str) -> dict[str, object] | None:
+    # A broken cache must not break the chat: it only costs a fresh answer.
+    try:
+        return cache.get(key)
+    except Exception:
+        logger.exception("Answer cache lookup failed")
+        return None
+
+
+def truncated_answer_warning(finish_reason: str | None) -> str:
+    reason = f"„{finish_reason}“" if finish_reason else "žádný"
+    return f"Odpověď nebyla dokončena (důvod {reason}), proto se neuložila do cache."
+
+
+def store_answer(cache: AnswerCache, key: str, key_input: dict[str, object], response: dict[str, object], request: ChatRequest) -> None:
+    # retrieved_chunks repeats used_chunks; the replay restores it.
+    payload = {name: value for name, value in response.items() if name != "retrieved_chunks"}
+    try:
+        cache.put(key, key_input, payload, meta={"prompt_preset_id": request.prompt_preset_id})
+    except Exception:
+        logger.exception("Answer cache store failed")
 
 
 def _encode(value: Any) -> bytes:
