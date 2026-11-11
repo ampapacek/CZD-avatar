@@ -24,7 +24,7 @@ A WP collection names its retriever. A request says where and how to retrieve in
 
 Each type describes its per-request options (`OptionSpec` in `app/retrieval/base.py`: name, label, kind, range or choices, whether the browser shows it, a note or a warning). An option's default is the field of the same name in the retriever's config, so a server sets it in the instance config. `/settings` serves `retrieval.retrievers`, each retriever with its options and this server's defaults, and the browser draws the shown options of the selected collection's retriever (`frontend/retrieval-options.js`); options that are not shown are still accepted from the API. A request's option the type does not declare, or a value out of range, is a 422.
 
-To add a retriever type, implement the interface, give it a config dataclass with `parse_config` and its `OPTIONS` (each a field of the config), and add it to `RETRIEVER_TYPES` with the modules it needs, the extra that brings them and the config fields that do not change an answer (`key_ignored`, for the answer-cache key). Nothing in `app/main.py`, the chat turn or the browser needs to change.
+To add a retriever type, implement the interface, give it a config dataclass with `parse_config` and its `OPTIONS` (each a field of the config), and add it to `RETRIEVER_TYPES` with the modules it needs, the extra that brings them and the config fields that do not change an answer (`key_ignored`, for the answer-cache key). Nothing in `app/api/`, the chat turn or the browser needs to change.
 
 ## Retrieval Controls
 

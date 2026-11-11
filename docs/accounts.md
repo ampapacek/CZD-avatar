@@ -47,7 +47,7 @@ Settings:
 - A login only gets a session if, after the password check, the account is still active and its password is still the one that was checked (one SQL statement). A password reset or block during the check therefore wins.
 - At most 4 password hashes or checks run at once (Argon2 takes tens of MB each); further registrations and logins wait for a slot instead of exhausting memory.
 - Registration: at most 100 new accounts per 10 minutes for the whole server (enough for a room signing up from one WiFi, no per-IP limit for that reason), and in approval mode at most 200 accounts waiting for approval. Both answer 429 and are checked before the password is hashed; the pending cap is checked once more in the INSERT, so parallel registrations cannot exceed it. The numbers are constants in `app/auth.py`.
-- `app/auth.py`: `AuthMiddleware` resolves the cookie, guards non-public paths and counts the endpoints above before they run (check and increment are one SQL statement); the `/auth/*` and `/admin/*` endpoints. The middleware puts the user in a context variable that `_admin_authorized` in `app/main.py` reads.
+- `app/auth.py`: `AuthMiddleware` resolves the cookie, guards non-public paths and counts the endpoints above before they run (check and increment are one SQL statement); the current user, shared-item ownership. The `/auth/*`, `/admin/*` and `/me/*` endpoints are in `app/api/accounts.py`. The middleware puts the user in a context variable that `admin_authorized` in `app/api/deps.py` reads.
 - Cookie path is the ASGI `root_path` when the proxy sets one, otherwise `/`.
 - Cross-site requests: SameSite=Lax keeps the cookie off cross-site POSTs, and every state-changing endpoint takes JSON or uses PUT/PATCH/DELETE, which need a CORS preflight the app never grants.
 - Frontend: `app/static/login.html` + `login.js` (login and registration), the `Účet` button and dialog in `index.html`/`app.js`, shared helpers in `frontend/account.js`. A 401 from any API call sends the browser back to the login page.
@@ -77,7 +77,7 @@ Without accounts, a shared history item, prompt or placeholder belongs to the ra
 - New items are stored with the account's owner id, `user:<id>`, so they are the user's from every browser.
 - Each browser owner id a logged-in user sends is linked to their account (`owner_links`), the first time and to the first account only. Items shared from that browser before accounts, or before the user logged in there, become theirs on every device. On a computer several people used before accounts, the first to log in gets the old items; nobody else can claim them.
 - An id starting with `user:` is never linked, so nobody can claim an account's items by sending its id.
-- `requester_owner_ids` and `new_owner_id` in `app/auth.py` do this; `_owned_by` in `app/main.py` accepts any of the requester's ids. The browser still only learns `mine`, never an owner id.
+- `requester_owner_ids` and `new_owner_id` in `app/auth.py` do this; `owned_by` in `app/api/deps.py` accepts any of the requester's ids. The browser still only learns `mine`, never an owner id.
 
 The sharing name (`Sdílím jako`) is `user_prefs.author_name`. Until the user sets one, it is the name typed in that browser before accounts (saved to the account on the next load) or the part of the email before the `@`. The email itself is never shown to others.
 
