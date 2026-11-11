@@ -86,3 +86,13 @@ def _normalize_actions(value: Any) -> list[dict[str, Any]]:
         seen.add(action_id)
         result.append(action)
     return result
+
+
+def clean_transformed_query(value: str) -> str:
+    query = " ".join((value or "").split()).strip()
+    if len(query) >= 2 and query[0] == query[-1] and query[0] in {'"', "'", "`"}:
+        query = query[1:-1].strip()
+    for prefix in ("Dotaz:", "Query:", "Search query:", "Vyhledávací dotaz:"):
+        if query.lower().startswith(prefix.lower()):
+            query = query[len(prefix) :].strip()
+    return query

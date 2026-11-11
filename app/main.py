@@ -14,7 +14,6 @@ import threading
 import time
 import httpx
 from collections import Counter
-from dataclasses import replace
 from collections.abc import Iterator
 from html import escape
 from pathlib import Path
@@ -32,9 +31,10 @@ from app.chat.answer_cache import (
     AnswerCache,
     cache_key as answer_cache_key,
     is_cacheable as answer_is_cacheable,
-    replay_pieces,
 )
 from app.chat import answer_cache, cache_warming
+from app.chat.analytics_fields import key_source as turn_key_source, turn_fields
+from app.chat.turn import TurnDeps, TurnEvent, run_turn
 from app.chat.policy import (
     enforce_msearch_collection_policy,
     enforce_retrieval_backend_policy,
@@ -68,7 +68,6 @@ from app.analytics import (
     error_code as analytics_error_code,
     estimated_tokens,
     ms,
-    question_metadata,
     request_context,
     text_lengths,
 )
@@ -96,7 +95,6 @@ from app.models import (
     UnlockRequest,
     UnlockResponse,
 )
-from app.rag.answer_cleanup import strip_model_source_list
 from app.rag.model_metadata import (
     ReasoningSupport,
     load_model_metadata,
@@ -113,7 +111,7 @@ from app.rag.prompt_presets import (
     save_prompt_preset,
 )
 from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore, new_item as new_shared_item
-from app.rag.query_transforms import render_query_transform_prompt, valid_lindat_model
+from app.rag.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
 from app.rag.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
@@ -129,12 +127,12 @@ from app.rag.llm_providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.rag.llm import REASONING, llm_timeout
+from app.rag.llm import llm_timeout
 from app.rag.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
 )
-from app.rag.token_budget import PromptBudgetConfig, PromptBudgetError
+from app.rag.token_budget import PromptBudgetError
 from app.rag.wp_config import (
     InstanceConfigError,
     builtin_prompt_names,
@@ -757,63 +755,8 @@ def _questions_for_analytics(wp_id: str | None) -> list[str]:
         return []
 
 
-def _prompt_kind(prompt_id: str | None) -> str:
-    clean = (prompt_id or "").strip()
-    if clean in builtin_prompt_names():
-        return "builtin"
-    if clean.startswith(("local-", "draft-")) or not clean:
-        return "custom"
-    return "shared"
-
-
-def _key_source(request: ChatRequest, resolved_api_key: str | None) -> str:
-    if request.llm_api_key and request.llm_api_key.strip():
-        return "browser"
-    return "server" if resolved_api_key else "none"
-
-
-def _turn_fields(
-    body: ChatRequest | RetrieveRequest,
-    *,
-    operation: str,
-    mode: str,
-    provider: str | None = None,
-    requested_model: str | None = None,
-    base_url: str | None = None,
-    key_source: str = "none",
-) -> dict[str, object]:
-    backend = body.retrieval_backend or settings.retrieval_backend
-    use_sources = getattr(body, "use_sources", True)
-    return {
-        **question_metadata(body.question, _questions_for_analytics(body.wp_id)),
-        "wp_id": resolve_wp_id(body.wp_id),
-        "operation": operation,
-        "mode": mode,
-        "provider": provider,
-        "requested_model": requested_model,
-        "upstream_model": None,
-        "endpoint_host": endpoint_host(base_url),
-        "key_source": key_source,
-        "prompt_kind": _prompt_kind(body.prompt_preset_id),
-        "prompt_id": body.prompt_preset_id,
-        "retrieval_backend": backend,
-        "use_sources": use_sources,
-        "msearch_collection": body.msearch_collection if backend == "msearch" and use_sources else None,
-        "msearch_mode": body.msearch_mode if backend == "msearch" else None,
-        "msearch_rescore": body.msearch_rescore if backend == "msearch" else None,
-        "msearch_min_confidence": body.msearch_min_confidence if backend == "msearch" else None,
-        "top_k": body.top_k,
-        "dense_weight": body.dense_weight,
-        "bm25_weight": body.bm25_weight,
-        "min_score": body.min_score,
-        "min_relative_score": body.min_relative_score,
-        "rerank_enabled": body.rerank_enabled,
-        "rerank_weight": body.rerank_weight,
-        "rerank_candidates": body.rerank_candidates,
-        "query_transform_ms": body.query_transform_ms,
-        "query_transform_kind": body.query_transform_kind,
-        "retrieval_query_was_rewritten": None,
-    }
+def _turn_fields(body: ChatRequest | RetrieveRequest, **fields: object) -> dict[str, object]:
+    return turn_fields(body, settings=settings, known_questions=_questions_for_analytics(body.wp_id), **fields)
 
 
 @app.get("/questions/random")
@@ -1125,16 +1068,6 @@ def _resolved_query_transform_action(request: QueryTransformRequest) -> dict[str
     return action
 
 
-def _clean_transformed_query(value: str) -> str:
-    query = " ".join((value or "").split()).strip()
-    if len(query) >= 2 and query[0] == query[-1] and query[0] in {'"', "'", "`"}:
-        query = query[1:-1].strip()
-    for prefix in ("Dotaz:", "Query:", "Search query:", "Vyhledávací dotaz:"):
-        if query.lower().startswith(prefix.lower()):
-            query = query[len(prefix) :].strip()
-    return query
-
-
 @app.post("/query-transform", response_model=QueryTransformResponse)
 def transform_query(request: QueryTransformRequest, http_request: Request) -> QueryTransformResponse:
     context = request_context(http_request, settings.analytics_instance_id)
@@ -1170,7 +1103,7 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
             with bind_context(
                 context,
                 provider=resolved_provider,
-                key_source=_key_source(request, resolved_api_key),
+                key_source=turn_key_source(request, resolved_api_key),
                 purpose="query_transform",
             ):
                 generation = pipeline.llm.generate(
@@ -1179,7 +1112,7 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
                     api_key=resolved_api_key,
                     base_url=resolved_base_url,
                 )
-            transformed = _clean_transformed_query(generation.answer)
+            transformed = clean_transformed_query(generation.answer)
             logger.info(
                 "Transformed query with provider=%s model=%s action=%s",
                 resolved_provider,
@@ -1535,10 +1468,10 @@ def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         key_source="browser" if request.llm_api_key and request.llm_api_key.strip() else "none",
     )
     try:
-        if request.retrieval_query is not None and not _clean_transformed_query(request.retrieval_query):
+        if request.retrieval_query is not None and not clean_transformed_query(request.retrieval_query):
             raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
         resolved_provider, resolved_model, resolved_api_key, resolved_base_url = _resolve_llm_request(request)
-        key_source = _key_source(request, resolved_api_key)
+        key_source = turn_key_source(request, resolved_api_key)
         fields.update(provider=resolved_provider, requested_model=resolved_model, endpoint_host=endpoint_host(resolved_base_url), key_source=key_source)
         # With retrieval off no collection content reaches the provider, so the
         # per-WP provider restriction does not apply.
@@ -1670,491 +1603,53 @@ def chat_stream(request: ChatRequest, http_request: Request) -> StreamingRespons
     )
 
 
+def _turn_deps() -> TurnDeps:
+    """What a chat turn uses from this module, as it is now."""
+
+    return TurnDeps(
+        settings=settings,
+        pipeline=pipeline,
+        analytics=analytics,
+        resolve_llm=_resolve_llm_request,
+        enforce_collection_policy=_enforce_msearch_collection_policy,
+        enforce_backend_policy=enforce_retrieval_backend_policy,
+        reasoning_payload=_reasoning_payload,
+        answer_cache=_get_answer_cache,
+        count_request=count_request,
+        replay_sleep=lambda seconds: _replay_sleep(seconds),
+    )
+
+
 def _chat_events(request: ChatRequest, http_request: Request) -> tuple[Iterator[str], dict[str, str]]:
     """The SSE events of /chat/stream and its quota headers; warming the
     cache consumes them in-process. A request over the daily limit raises."""
 
-    placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
-    length = output_budget_length(placeholder_defs, selections)
-    context = request_context(http_request, settings.analytics_instance_id)
-    initial_fields = _turn_fields(
+    events, quota_headers = run_turn(
         request,
-        operation="chat",
-        mode="streaming",
-        provider=request.llm_provider,
-        requested_model=request.model,
-        base_url=request.llm_base_url,
-        key_source="browser" if request.llm_api_key and request.llm_api_key.strip() else "none",
-    )
-    initial_fields["cache_hit"] = False
-    # Resolved before the stream starts, because the cache key needs the
-    # resolved model; an error is reported from inside the stream as before.
-    resolved_llm: tuple[str, str, str | None, str | None] | None = None
-    resolve_error: HTTPException | None = None
-    try:
-        resolved_llm = _resolve_llm_request(request)
-    except HTTPException as exc:
-        resolve_error = exc
-    cache = _get_answer_cache() if resolved_llm is not None and answer_is_cacheable(request) else None
-    # "Neukládat": a cached answer may still be replayed, but nothing is stored.
-    # Warming always stores: that is its whole point, whatever the admin chose.
-    store_in_cache = http_request is _WARM_HTTP_REQUEST or not history_storage_off()
-    cache_input: dict[str, object] | None = None
-    cache_key: str | None = None
-    cached: dict[str, object] | None = None
-    if cache is not None:
-        provider, model, _, base_url = resolved_llm
-        cache_input = answer_cache.chat_key_input(
+        deps=_turn_deps(),
+        analytics_context=request_context(http_request, settings.analytics_instance_id),
+        fields=_turn_fields(
             request,
-            placeholder_defs,
-            selections,
-            length,
-            provider,
-            model,
-            base_url,
-            settings=settings,
-            retrieval_enabled=_retrieval_enabled(request),
-        )
-        cache_key = answer_cache_key(cache_input)
-        if not request.bypass_cache:
-            cached = answer_cache.cached_answer(cache, cache_key)
-    # Only an answer that costs an LLM call counts against the daily limit.
-    quota_headers = {} if cached is not None else count_request()
+            operation="chat",
+            mode="streaming",
+            provider=request.llm_provider,
+            requested_model=request.model,
+            base_url=request.llm_base_url,
+            key_source="browser" if request.llm_api_key and request.llm_api_key.strip() else "none",
+        ),
+        # "Neukládat": a cached answer may still be replayed, but nothing is stored.
+        # Warming always stores: that is its whole point, whatever the admin chose.
+        store_in_cache=http_request is _WARM_HTTP_REQUEST or not history_storage_off(),
+    )
+    return _sse_stream(events), quota_headers
 
-    def cached_event_stream():
-        started = time.perf_counter()
-        resolved_provider, resolved_model, resolved_api_key, resolved_base_url = resolved_llm
-        fields = {
-            **initial_fields,
-            "provider": resolved_provider,
-            "requested_model": resolved_model,
-            "endpoint_host": endpoint_host(resolved_base_url),
-            "key_source": _key_source(request, resolved_api_key),
-            "upstream_model": cached.get("upstream_model"),
-            "cache_hit": True,
-        }
-        answer = str(cached.get("answer") or "")
-        try:
-            # The policy may have changed since the answer was stored.
-            _enforce_msearch_collection_policy(
-                request.wp_id,
-                request.msearch_collection or settings.msearch_collection,
-                resolved_provider,
-                resolved_base_url,
-            )
-            enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
-            sources = {name: cached.get(name) for name in answer_cache.CACHED_SOURCES_FIELDS}
-            yield _sse_event(
-                "sources",
-                {
-                    "question": request.question,
-                    **sources,
-                    "retrieved_chunks": cached.get("used_chunks"),
-                    "cache_hit": True,
-                    "cache_key": cache_key,
-                },
-            )
-            if cached.get("reasoning"):
-                yield _sse_event("reasoning", {"text": cached["reasoning"]})
-            # Streamed at a steady pace rather than all at once, so it reads
-            # like (and an avatar can speak it like) a generated answer.
-            pieces, pause = replay_pieces(answer)
-            for index, piece in enumerate(pieces):
-                if index:
-                    _replay_sleep(pause)
-                yield _sse_event("token", {"text": piece})
-            yield _sse_event(
-                "done",
-                {
-                    **cached,
-                    "retrieved_chunks": cached.get("used_chunks"),
-                    "response_time_seconds": round(time.perf_counter() - started, 3),
-                    "rerank_time_seconds": None,
-                    "generation_time_seconds": None,
-                    "cache_hit": True,
-                    "cache_key": cache_key,
-                },
-            )
-            analytics.event(
-                "turn", context, **fields, status="ok",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                http_status=200, error_code=None,
-                **text_lengths(answer, "answer"), answer_tokens_estimated=estimated_tokens(answer),
-            )
-        except HTTPException as exc:
-            logger.info("Streaming chat rejected: %s", exc.detail)
-            yield _sse_event("error", {"detail": exc.detail})
-            analytics.event(
-                "turn", context, **fields, status="error",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                http_status=200, error_code=analytics_error_code(exc, exc.status_code),
-            )
-        except GeneratorExit:
-            analytics.event(
-                "turn", context, **fields, status="cancelled",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                http_status=200, error_code="client_cancelled",
-            )
-            raise
 
-    def event_stream():
-        started = time.perf_counter()
-        fields = dict(initial_fields)
-        retrieval_ms = rerank_ms = prompt_prepare_ms = None
-        preliminary_ms = final_sources_ms = None
-        ttft_ms = token_stream_ms = None
-        budget = None
-        answer = ""
-        try:
-            if resolve_error is not None:
-                raise resolve_error
-            resolved_provider, resolved_model, resolved_api_key, resolved_base_url = resolved_llm
-            key_source = _key_source(request, resolved_api_key)
-            fields.update(
-                provider=resolved_provider,
-                requested_model=resolved_model,
-                endpoint_host=endpoint_host(resolved_base_url),
-                key_source=key_source,
-            )
-            use_sources = _retrieval_enabled(request)
-            if use_sources:
-                _enforce_msearch_collection_policy(
-                    request.wp_id,
-                    request.msearch_collection or settings.msearch_collection,
-                    resolved_provider,
-                    resolved_base_url,
-                )
-                enforce_retrieval_backend_policy(request.wp_id, request.retrieval_backend)
-            budget_config = PromptBudgetConfig.from_settings(
-                settings,
-                context_window_tokens=request.context_window_tokens,
-                output_token_budget_short=request.output_token_budget_short,
-                output_token_budget_medium=request.output_token_budget_medium,
-                output_token_budget_long=request.output_token_budget_long,
-                min_prompt_chunks=request.min_prompt_chunks,
-                token_budget_safety_margin=request.token_budget_safety_margin,
-                conversation_summary_trigger_tokens=request.conversation_summary_trigger_tokens,
-            )
-            preflight_question = (
-                request.retrieval_query
-                if request.use_retrieval_query_for_answer and request.retrieval_query is not None
-                else request.question
-            )
-            if not request.use_retrieval_query_for_answer or request.retrieval_query is not None:
-                pipeline.preflight_chat_prompt(
-                    question=preflight_question,
-                    length=length,
-                    model=resolved_model,
-                    budget_config=budget_config,
-                    placeholder_defs=placeholder_defs,
-                    selections=selections,
-                    system_prompt=request.system_prompt,
-                    user_prompt_template=request.user_prompt_template,
-                )
-            if request.retrieval_query is None:
-                rewrite_attempted = pipeline.should_rewrite_query_for_retrieval(
-                    request.question,
-                    conversation_history=request.conversation_history,
-                    enabled=request.rewrite_query_for_retrieval,
-                    model=resolved_model,
-                    use_sources=use_sources,
-                )
-                rewrite_skip_reason = (
-                    None
-                    if rewrite_attempted
-                    else pipeline.query_rewrite_skip_reason(
-                        request.question,
-                        conversation_history=request.conversation_history,
-                        enabled=request.rewrite_query_for_retrieval,
-                        model=resolved_model,
-                        use_sources=use_sources,
-                    )
-                )
-                if rewrite_attempted:
-                    yield _sse_event("status", {"phase": "query_rewrite"})
-                with bind_context(context, provider=resolved_provider, key_source=key_source, purpose="query_rewrite"):
-                    retrieval_query = pipeline.rewrite_query_for_retrieval(
-                        request.question,
-                        conversation_history=request.conversation_history,
-                        conversation_summary=request.conversation_summary,
-                        enabled=request.rewrite_query_for_retrieval,
-                        model=resolved_model,
-                        api_key=resolved_api_key,
-                        base_url=resolved_base_url,
-                        use_sources=use_sources,
-                    )
-                if use_sources:
-                    yield _sse_event("status", {"phase": "retrieval"})
-            else:
-                rewrite_attempted = False
-                rewrite_skip_reason = None
-                retrieval_query = _clean_transformed_query(request.retrieval_query)
-                if not retrieval_query:
-                    raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
-            answer_question = (
-                retrieval_query
-                if request.use_retrieval_query_for_answer
-                else request.question
-            )
-            retrieval_started = time.perf_counter()
-            retrieval = retrieval_params(request)
-            candidates = pipeline.retrieve_candidates(
-                retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
-            )
-            retrieval_ms = ms(time.perf_counter() - retrieval_started)
-            baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
-            # When reranking is active, show the first-stage hits immediately so the
-            # user is not staring at an empty panel while the cross-encoder runs;
-            # the final "sources" event below replaces them with the reranked order.
-            if candidates.rerank_active and candidates.baseline:
-                preliminary_ms = ms(time.perf_counter() - started)
-                yield _sse_event(
-                    "preliminary_sources",
-                    {
-                        "question": request.question,
-                        "original_question": request.question,
-                        "retrieval_query": retrieval_query,
-                        "answer_question": answer_question,
-                        "retrieval_query_was_rewritten": retrieval_query != request.question,
-                        "retrieval_query_rewrite_attempted": rewrite_attempted,
-                        "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-                        "retrieved_chunks": baseline_payload,
-                        "sources": [chunk.as_source() for chunk in candidates.baseline],
-                    },
-                )
-            retrieved: list = []
-            rerank_seconds = 0.0
-            for event in pipeline.apply_rerank_iter(retrieval_query, candidates):
-                kind = event[0]
-                if kind == "eta":
-                    # Up-front estimate from past runs; None on the first ever run.
-                    yield _sse_event("rerank_progress", {"done": 0, "total": 0, "eta_seconds": event[1]})
-                elif kind == "progress":
-                    _, done, total, elapsed = event
-                    # Refine the ETA per batch from observed per-pair cost.
-                    eta = round(elapsed / done * (total - done), 2) if done else None
-                    yield _sse_event(
-                        "rerank_progress",
-                        {"done": done, "total": total, "elapsed": round(elapsed, 3), "eta_seconds": eta},
-                    )
-                else:  # "result"
-                    retrieved, rerank_seconds = event[1], event[2]
-            rerank_ms = ms(rerank_seconds) if candidates.rerank_active else None
-            prompt_started = time.perf_counter()
-            if pipeline.conversation_compaction_needed(
-                request.conversation_history,
-                model=resolved_model,
-                length=length,
-                budget_config=budget_config,
-            ):
-                yield _sse_event("status", {"phase": "conversation_compaction"})
-            with bind_context(context, provider=resolved_provider, key_source=key_source, purpose="conversation_summary"):
-                budget, conversation = pipeline.build_chat_prompt(
-                    question=answer_question,
-                retrieved=retrieved,
-                length=length,
-                model=resolved_model,
-                placeholder_defs=placeholder_defs,
-                selections=selections,
-                system_prompt=request.system_prompt,
-                user_prompt_template=request.user_prompt_template,
-                conversation_history=request.conversation_history,
-                conversation_summary=request.conversation_summary,
-                llm_api_key=resolved_api_key,
-                llm_base_url=resolved_base_url,
-                    budget_config=budget_config,
-                )
-            prompt_prepare_ms = ms(time.perf_counter() - prompt_started)
-            final_sources_ms = ms(time.perf_counter() - started)
-            yield _sse_event(
-                "sources",
-                {
-                    "question": request.question,
-                    "original_question": request.question,
-                    "retrieval_query": retrieval_query,
-                    "answer_question": answer_question,
-                    "retrieval_query_was_rewritten": retrieval_query != request.question,
-                    "retrieval_query_rewrite_attempted": rewrite_attempted,
-                    "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-                    "retrieved_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
-                    "used_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
-                    "omitted_chunks": [chunk.as_chunk() for chunk in budget.omitted_chunks],
-                    "baseline_chunks": baseline_payload,
-                    "sources": [chunk.as_source() for chunk in budget.used_chunks],
-                    "token_budget": budget.metadata(),
-                    "chunk_budget_warnings": budget.warnings,
-                    "conversation_summary": conversation.summary,
-                    "conversation_folded_message_count": conversation.folded_message_count,
-                    "cache_hit": False,
-                    "cache_key": cache_key,
-                },
-            )
-            answer_parts: list[str] = []
-            generation_started = time.perf_counter()
-            first_token_at = None
-            with bind_context(context, provider=resolved_provider, key_source=key_source, purpose="answer"):
-                stream = pipeline.llm.stream_generate(
-                    budget.messages,
-                    model=resolved_model,
-                    api_key=resolved_api_key,
-                    base_url=resolved_base_url,
-                    reasoning=_reasoning_payload(resolved_model, resolved_provider, request.reasoning_effort),
-                )
-            # Starlette advances sync response iterators in a worker thread and
-            # may resume each yield in a different copied Context.  The stream
-            # captures the analytics context above, so do not keep a ContextVar
-            # token open while yielding SSE events.
-            for kind, text in stream:
-                if kind == REASONING:
-                    # A separate event, so the trace can be shown as it is
-                    # written without ever being mistaken for the answer. Note
-                    # that it deliberately does not start the TTFT clock: a
-                    # reasoning model sends its whole trace first, and counting
-                    # that as "time to first token" would report a model as
-                    # faster the longer it thinks.
-                    yield _sse_event("reasoning", {"text": text})
-                    continue
-                if first_token_at is None and text:
-                    first_token_at = time.perf_counter()
-                    ttft_ms = ms(first_token_at - generation_started)
-                answer_parts.append(text)
-                answer += text
-                yield _sse_event("token", {"text": text})
-
-            generation_seconds = time.perf_counter() - generation_started
-            # Tokens went out raw so the client could render them as they
-            # arrived; the stored/replayed answer is the cleaned one.
-            answer = strip_model_source_list(answer)
-            # The whole trace, for history and for a client that missed the
-            # deltas (a reconnect, or one that does not handle the event).
-            reasoning_text = (getattr(stream, "reasoning_text", "") or "").strip()
-            if first_token_at is not None:
-                token_stream_ms = ms(time.perf_counter() - first_token_at)
-            elapsed = time.perf_counter() - started
-            upstream_model = getattr(stream, "upstream_model", None) or resolved_model
-            # A stream that ends without "stop" was cut (a token or context
-            # limit at the provider): shown with a warning, but never cached.
-            finish_reason = getattr(stream, "finish_reason", "stop")
-            answer_complete = finish_reason == "stop"
-            warnings = list(budget.warnings)
-            if not answer_complete:
-                warnings.append(answer_cache.truncated_answer_warning(finish_reason))
-            response = {
-                "answer": answer,
-                "reasoning": reasoning_text,
-                "original_question": request.question,
-                "retrieval_query": retrieval_query,
-                "answer_question": answer_question,
-                "retrieval_query_was_rewritten": retrieval_query != request.question,
-                "retrieval_query_rewrite_attempted": rewrite_attempted,
-                "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-                "sources": [chunk.as_source() for chunk in budget.used_chunks],
-                "retrieved_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
-                "used_chunks": [chunk.as_chunk() for chunk in budget.used_chunks],
-                "omitted_chunks": [chunk.as_chunk() for chunk in budget.omitted_chunks],
-                "baseline_chunks": baseline_payload,
-                "token_budget": budget.metadata(),
-                "chunk_budget_warnings": warnings,
-                "conversation_summary": conversation.summary,
-                "conversation_folded_message_count": conversation.folded_message_count,
-                "model": resolved_model,
-                "upstream_model": upstream_model,
-                "response_time_seconds": round(elapsed, 3),
-                "rerank_time_seconds": round(rerank_seconds, 3) if candidates.rerank_active else None,
-                "generation_time_seconds": round(generation_seconds, 3),
-                "finish_reason": finish_reason,
-                "cache_hit": False,
-                "cache_key": cache_key,
-            }
-            logger.info(
-                "Streamed answer length=%s model=%s response_time=%.2fs rerank=%.2fs generation=%.2fs answer_chars=%s finish_reason=%s",
-                length,
-                resolved_model,
-                elapsed,
-                rerank_seconds,
-                generation_seconds,
-                len(answer),
-                finish_reason,
-            )
-            # Only a finished answer: an aborted or failed stream never gets here.
-            # Stored before "done", so the entry exists once a client sees it
-            # (scripts/warm_cache.py pins it then).
-            if cache_key is not None and store_in_cache and answer.strip() and answer_complete:
-                answer_cache.store_answer(cache, cache_key, cache_input, response, request)
-            yield _sse_event("done", response)
-            event_fields = {
-                **fields,
-                "upstream_model": upstream_model,
-                "retrieval_query_was_rewritten": retrieval_query != request.question,
-                "retrieval_query_rewrite_attempted": rewrite_attempted,
-                "retrieval_query_rewrite_skip_reason": rewrite_skip_reason,
-            }
-            analytics.event(
-                "turn",
-                context,
-                **event_fields,
-                status="ok",
-                duration_ms=ms(time.perf_counter() - started),
-                total_ms=ms(time.perf_counter() - started),
-                retrieval_ms=retrieval_ms,
-                rerank_ms=rerank_ms,
-                prompt_prepare_ms=prompt_prepare_ms,
-                time_to_first_token_ms=ttft_ms,
-                token_stream_ms=token_stream_ms,
-                generation_ms=None,
-                time_to_preliminary_sources_ms=preliminary_ms,
-                time_to_final_sources_ms=final_sources_ms,
-                http_status=200,
-                error_code=None,
-                **text_lengths(answer, "answer"),
-                answer_tokens_estimated=estimated_tokens(answer),
-                warning_count=len(warnings),
-                finish_reason=finish_reason,
-                **budget.metadata(),
-            )
-        except PromptBudgetError as exc:
-            logger.info("Streaming chat rejected by token budget: %s", exc)
-            yield _sse_event("error", {"detail": exc.to_payload()})
-            analytics.event(
-                "turn", context, **fields, status="error",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, prompt_prepare_ms=prompt_prepare_ms,
-                http_status=200, error_code="token_budget",
-            )
-        except HTTPException as exc:
-            logger.info("Streaming chat rejected: %s", exc.detail)
-            yield _sse_event("error", {"detail": exc.detail})
-            analytics.event(
-                "turn", context, **fields, status="error",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, prompt_prepare_ms=prompt_prepare_ms,
-                time_to_first_token_ms=ttft_ms, token_stream_ms=token_stream_ms,
-                http_status=200, error_code=analytics_error_code(exc, exc.status_code),
-                **text_lengths(answer, "answer"), answer_tokens_estimated=estimated_tokens(answer),
-            )
-        except GeneratorExit:
-            analytics.event(
-                "turn", context, **fields, status="cancelled",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, prompt_prepare_ms=prompt_prepare_ms,
-                time_to_first_token_ms=ttft_ms, token_stream_ms=token_stream_ms,
-                http_status=200, error_code="client_cancelled", **text_lengths(answer, "answer"),
-                answer_tokens_estimated=estimated_tokens(answer),
-            )
-            raise
-        except Exception as exc:
-            logger.exception("Streaming chat failed")
-            yield _sse_event("error", {"detail": str(exc)})
-            analytics.event(
-                "turn", context, **fields, status="error",
-                duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started),
-                retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, prompt_prepare_ms=prompt_prepare_ms,
-                time_to_first_token_ms=ttft_ms, token_stream_ms=token_stream_ms,
-                http_status=200, error_code=analytics_error_code(exc), **text_lengths(answer, "answer"),
-                answer_tokens_estimated=estimated_tokens(answer),
-            )
-
-    return (cached_event_stream() if cached is not None else event_stream()), quota_headers
+def _sse_stream(events: Iterator[TurnEvent]) -> Iterator[str]:
+    # Closing this stream (the client went away) must reach the turn, which
+    # then records the turn as cancelled.
+    with closing(events):
+        for event in events:
+            yield _sse_event(event.kind, event.payload)
 
 
 # Admin Cache dialog -----------------------------------------------------------
