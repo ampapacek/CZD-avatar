@@ -1,6 +1,9 @@
 """/chat: the same turn as /chat/stream, answered at once."""
 
+import contextlib
+import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -249,6 +252,58 @@ class BlockingChatQuotaTests(BlockingChatTestCase):
         over = self.ask(question="Jiná otázka?")
         self.assertEqual(over.status_code, 429)
         self.assertEqual(over.headers[auth.QUOTA_HEADER], "0")
+
+
+class ScriptTests(BlockingChatTestCase):
+    """The scripts answer in-process, through the same turn as /chat."""
+
+    def run_script(self, module, *argv: str) -> str:
+        output = io.StringIO()
+        with patch.object(sys, "argv", [module.__name__, *argv]), contextlib.redirect_stdout(output):
+            module.main()
+        return output.getvalue()
+
+    def test_ask_prints_the_answer_and_its_sources(self) -> None:
+        from scripts import ask
+
+        output = self.run_script(ask, "Kdo byl Jan Hus?", "--top-k", "1")
+
+        self.assertIn("Jan Hus byl kazatel [1].", output)
+        self.assertIn("- [Z1] Dokument 1", output)
+        self.assertNotIn("Dokument 2", output)
+        self.assertEqual(self.retriever.calls[0]["limit"], 1)
+
+    def test_ask_without_sources_does_not_retrieve(self) -> None:
+        from scripts import ask
+
+        output = self.run_script(ask, "Kdo byl Jan Hus?", "--no-sources")
+
+        self.assertNotIn("Zdroje:", output)
+        self.assertEqual(self.retriever.calls, [])
+
+    def test_ask_reports_a_rejected_turn(self) -> None:
+        from scripts import ask
+
+        self.llm.error = RuntimeError("upstream died")
+        with self.assertRaises(SystemExit) as raised:
+            self.run_script(ask, "Kdo byl Jan Hus?")
+
+        self.assertEqual(str(raised.exception), "Error: upstream died")
+
+    def test_batch_answers_writes_every_answer(self) -> None:
+        from scripts import batch_answers
+
+        questions = Path(self.tmp.name) / "questions.txt"
+        questions.write_text("Kdo byl Jan Hus?\n\nKdo byl Jan Žižka?\n", encoding="utf-8")
+        output = Path(self.tmp.name) / "answers.txt"
+
+        self.run_script(batch_answers, "--questions", str(questions), "--output", str(output), "--length", "short")
+
+        text = output.read_text(encoding="utf-8")
+        self.assertIn("Q1: Kdo byl Jan Hus?\nA1: Jan Hus byl kazatel [1].", text)
+        self.assertIn("Q2: Kdo byl Jan Žižka?", text)
+        self.assertIn("- [Z1] Dokument 1", text)
+        self.assertEqual(len(self.llm.calls), 2)
 
 
 if __name__ == "__main__":

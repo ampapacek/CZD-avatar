@@ -1,5 +1,4 @@
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -9,7 +8,7 @@ from app.config import Settings
 from app.config import get_settings
 from app.rag.llm import LLMGeneration
 from app.rag.pipeline import RAGPipeline, RetrievalCandidates
-from app.chat.token_budget import PromptBudgetError
+from tests.fake_llm import FakeLLM, fake_llm
 
 
 class _FakeLLM:
@@ -76,64 +75,46 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         self.assertEqual(query, "This long standalone prompt already contains its own context.")
         self.assertEqual(llm.calls, [])
 
+    def _chat(self, llm: FakeLLM | None = None, **body):
+        """One /chat turn with a fake LLM; the retriever the app asked is ``self.retriever``."""
+
+        from app import main
+
+        self.retriever = main.pipeline.retrievers.get("msearch")
+        with fake_llm(llm) as used:
+            response = TestClient(main.app).post("/chat", json=body)
+        return response, used
+
     def test_long_message_is_still_sent_to_retrieval(self) -> None:
-        settings = Settings(_env_file=None, CONVERSATION_QUERY_REWRITE_MAX_TOKENS=1)
-        pipeline, _llm = self._pipeline(answer="generated answer", settings=settings)
-        retrieved_queries: list[str] = []
-        pipeline.retrieve_with_baseline = lambda query, *args, **kwargs: (
-            retrieved_queries.append(query) or [],
-            [],
-        )
-        budget = SimpleNamespace(
-            messages=[{"role": "user", "content": "original"}],
-            used_chunks=[],
-            omitted_chunks=[],
-            warnings=[],
-            conversation_summary_used=False,
-            metadata=lambda: None,
-        )
-        with patch("app.rag.pipeline.prepare_prompt_budget", return_value=budget):
-            pipeline.chat(
-                "A long self-contained message",
-                "medium",
+        from app import main
+
+        with patch.object(main.settings, "conversation_query_rewrite_max_tokens", 1):
+            response, llm = self._chat(
+                question="A long self-contained message",
                 conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
                 rewrite_query_for_retrieval=True,
-                model="selected-model",
             )
 
-        self.assertEqual(retrieved_queries, ["A long self-contained message"])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([call["query"] for call in self.retriever.calls], ["A long self-contained message"])
+        self.assertEqual(llm.utility_calls, [])
+        self.assertEqual(response.json()["retrieval_query_rewrite_skip_reason"], "question_too_long")
 
     def test_oversized_current_prompt_stops_before_remote_work(self) -> None:
-        pipeline, llm = self._pipeline(answer="must not be used")
-        with (
-            patch.object(
-                pipeline,
-                "_resolve_conversation_context",
-                side_effect=AssertionError("conversation summarisation must not run"),
-            ),
-            patch.object(
-                pipeline,
-                "rewrite_query_for_retrieval",
-                side_effect=AssertionError("query rewriting must not run"),
-            ),
-            patch.object(
-                pipeline,
-                "retrieve_with_baseline",
-                side_effect=AssertionError("retrieval must not run"),
-            ),
-            self.assertRaises(PromptBudgetError),
-        ):
-            pipeline.chat(
-                "x" * 10000,
-                "short",
-                conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
-                rewrite_query_for_retrieval=True,
-                model="selected-model",
-                context_window_tokens=1024,
-                output_token_budget_short=384,
-            )
+        response, llm = self._chat(
+            question="x" * 10000,
+            selections={"length": "short"},
+            conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
+            rewrite_query_for_retrieval=True,
+            context_window_tokens=1024,
+            output_token_budget_short=384,
+        )
 
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("over_by_tokens", response.json()["detail"])
+        # No summarisation, no query rewrite, no retrieval, no answer.
         self.assertEqual(llm.calls, [])
+        self.assertEqual(self.retriever.calls, [])
 
     def test_first_conversation_message_returns_original_question(self) -> None:
         pipeline, llm = self._pipeline()
@@ -201,60 +182,34 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         self.assertIn("A jaký měl vliv?", prompt)
 
     def test_explicit_retrieval_query_bypasses_conversation_rewrite(self) -> None:
-        pipeline, llm = self._pipeline("generated answer")
-        retrieved_queries: list[str] = []
-        pipeline.rewrite_query_for_retrieval = lambda *args, **kwargs: self.fail(
-            "Explicit retrieval query must bypass conversation rewriting"
+        response, llm = self._chat(
+            question="Původní dotaz",
+            retrieval_query="Translated retrieval query",
+            conversation_history=[{"role": "assistant", "content": "Earlier answer"}],
+            rewrite_query_for_retrieval=True,
+            user_prompt_template="{question}",
         )
-        pipeline.retrieve_with_baseline = lambda query, *args, **kwargs: (
-            retrieved_queries.append(query) or [],
-            [],
-        )
-        budget = SimpleNamespace(
-            messages=[{"role": "user", "content": "original"}],
-            used_chunks=[],
-            omitted_chunks=[],
-            warnings=[],
-            conversation_summary_used=False,
-            metadata=lambda: None,
-        )
-        with patch("app.rag.pipeline.prepare_prompt_budget", return_value=budget) as prepare:
-            response = pipeline.chat(
-                "Původní dotaz",
-                "medium",
-                model="selected-model",
-                retrieval_query_override="Translated retrieval query",
-            )
 
-        self.assertEqual(retrieved_queries, ["Translated retrieval query"])
-        self.assertEqual(prepare.call_args.kwargs["question"], "Původní dotaz")
-        self.assertEqual(response.original_question, "Původní dotaz")
-        self.assertEqual(response.retrieval_query, "Translated retrieval query")
-        self.assertEqual(response.answer_question, "Původní dotaz")
+        body = response.json()
+        self.assertEqual([call["query"] for call in self.retriever.calls], ["Translated retrieval query"])
+        self.assertEqual(body["original_question"], "Původní dotaz")
+        self.assertEqual(body["retrieval_query"], "Translated retrieval query")
+        self.assertEqual(body["answer_question"], "Původní dotaz")
+        self.assertFalse(body["retrieval_query_rewrite_attempted"])
+        # Only the answer call, and it answers the original question.
         self.assertEqual(len(llm.calls), 1)
+        self.assertEqual(llm.calls[0]["messages"][-1]["content"], "Původní dotaz")
 
     def test_explicit_retrieval_query_can_also_drive_answer_generation(self) -> None:
-        pipeline, _llm = self._pipeline("generated answer")
-        pipeline.retrieve_with_baseline = lambda *args, **kwargs: ([], [])
-        budget = SimpleNamespace(
-            messages=[{"role": "user", "content": "translated"}],
-            used_chunks=[],
-            omitted_chunks=[],
-            warnings=[],
-            conversation_summary_used=False,
-            metadata=lambda: None,
+        response, llm = self._chat(
+            question="Původní dotaz",
+            retrieval_query="Translated retrieval query",
+            use_retrieval_query_for_answer=True,
+            user_prompt_template="{question}",
         )
-        with patch("app.rag.pipeline.prepare_prompt_budget", return_value=budget) as prepare:
-            response = pipeline.chat(
-                "Původní dotaz",
-                "medium",
-                model="selected-model",
-                retrieval_query_override="Translated retrieval query",
-                use_retrieval_query_for_answer=True,
-            )
 
-        self.assertEqual(prepare.call_args.kwargs["question"], "Translated retrieval query")
-        self.assertEqual(response.answer_question, "Translated retrieval query")
+        self.assertEqual(response.json()["answer_question"], "Translated retrieval query")
+        self.assertEqual(llm.calls[0]["messages"][-1]["content"], "Translated retrieval query")
 
     def test_pipeline_uses_configured_timeout_for_all_llm_calls(self) -> None:
         settings = Settings(_env_file=None, LLM_TIMEOUT_SECONDS=123)

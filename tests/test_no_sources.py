@@ -7,24 +7,9 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from app.config import get_settings
-from app.rag.llm import LLMGeneration
-from app.rag.pipeline import RAGPipeline
 from app.chat.prompts import NO_SOURCES_CONTEXT, build_messages
 from app.rag.wp_config import restricted_msearch_collection_ids
-from app.retrieval.base import RetrievalParams
-from tests.fake_retriever import FakeRetriever, fake_retrievers
-
-
-class _FakeLLM:
-    model = "fake-model"
-
-    def __init__(self) -> None:
-        self.calls = []
-
-    def generate(self, messages, model=None, api_key=None, base_url=None, reasoning=None):
-        self.calls.append(messages)
-        return LLMGeneration(answer="answer", model=model)
+from tests.fake_llm import FakeLLM, fake_llm
 
 
 class NoSourcesMessagesTests(unittest.TestCase):
@@ -41,61 +26,52 @@ class NoSourcesMessagesTests(unittest.TestCase):
         self.assertIn(NO_SOURCES_CONTEXT, messages[-1]["content"])
 
 
-class NoSourcesPipelineTests(unittest.TestCase):
-    def _pipeline(self) -> tuple[RAGPipeline, _FakeLLM]:
-        self.retriever = FakeRetriever()
-        pipeline = RAGPipeline(get_settings(), retrievers=fake_retrievers(msearch=self.retriever))
-        llm = _FakeLLM()
-        pipeline._llm = llm
-        return pipeline, llm
+class NoSourcesChatTests(unittest.TestCase):
+    def _chat(self, **body) -> tuple[dict, FakeLLM]:
+        from app import main
 
-    def _chat_with_history(self, pipeline: RAGPipeline, **kwargs):
-        return pipeline.chat(
-            "A co potom?",
-            "medium",
-            conversation_history=[
-                {"role": "user", "content": "Kdo byl Jan Hus?"},
-                {"role": "assistant", "content": "Reformátor."},
-            ],
-            model="selected-model",
-            rewrite_query_for_retrieval=True,
-            **kwargs,
-        )
+        with fake_llm() as llm:
+            response = TestClient(main.app).post("/chat", json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.retriever = main.pipeline.retrievers.get("msearch")
+        return response.json(), llm
 
     def test_no_sources_and_top_k_zero_skip_retrieval_and_the_rewrite_alike(self) -> None:
         for top_k, use_sources in ((10, False), (0, True)):
             with self.subTest(top_k=top_k, use_sources=use_sources):
-                pipeline, llm = self._pipeline()
-
-                response = self._chat_with_history(
-                    pipeline, retrieval=RetrievalParams(top_k=top_k), use_sources=use_sources
+                response, llm = self._chat(
+                    question="A co potom?",
+                    conversation_history=[
+                        {"role": "user", "content": "Kdo byl Jan Hus?"},
+                        {"role": "assistant", "content": "Reformátor."},
+                    ],
+                    rewrite_query_for_retrieval=True,
+                    top_k=top_k,
+                    use_sources=use_sources,
                 )
 
                 # Only the answer call: no query rewrite, no retrieval.
                 self.assertEqual(self.retriever.calls, [])
                 self.assertEqual(len(llm.calls), 1)
-                self.assertEqual(llm.calls[0][0]["role"], "system")
-                self.assertIn(NO_SOURCES_CONTEXT, llm.calls[0][-1]["content"])
-                self.assertEqual(response.sources, [])
-                self.assertFalse(response.retrieval_query_rewrite_attempted)
-                self.assertEqual(response.retrieval_query_rewrite_skip_reason, "no_sources")
+                messages = llm.calls[0]["messages"]
+                self.assertEqual(messages[0]["role"], "system")
+                self.assertIn(NO_SOURCES_CONTEXT, messages[-1]["content"])
+                self.assertEqual(response["sources"], [])
+                self.assertFalse(response["retrieval_query_rewrite_attempted"])
+                self.assertEqual(response["retrieval_query_rewrite_skip_reason"], "no_sources")
 
     def test_a_query_transform_can_still_drive_the_answer(self) -> None:
-        pipeline, llm = self._pipeline()
-
-        response = pipeline.chat(
-            "Původní dotaz",
-            "medium",
-            retrieval=RetrievalParams(top_k=10),
-            model="selected-model",
-            retrieval_query_override="Translated question",
+        response, llm = self._chat(
+            question="Původní dotaz",
+            top_k=10,
+            retrieval_query="Translated question",
             use_retrieval_query_for_answer=True,
             use_sources=False,
             user_prompt_template="{question}",
         )
 
-        self.assertEqual(response.answer_question, "Translated question")
-        self.assertEqual(llm.calls[0][-1]["content"], "Translated question")
+        self.assertEqual(response["answer_question"], "Translated question")
+        self.assertEqual(llm.calls[0]["messages"][-1]["content"], "Translated question")
 
 
 class NoSourcesEndpointTests(unittest.TestCase):

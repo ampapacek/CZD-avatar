@@ -7,21 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.config import get_settings  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+
 from app.logging_config import configure_logging  # noqa: E402
-from app.rag.pipeline import RAGPipeline  # noqa: E402
-from app.retrieval.base import RetrievalParams  # noqa: E402
-from app.rag.placeholders import (  # noqa: E402
-    DEFAULT_PLACEHOLDERS,
-    load_placeholders,
-    placeholder_defs_from_records,
-)
-from app.chat.prompts import (  # noqa: E402
-    default_system_prompt_template,
-    default_user_prompt_template,
-    resolve_placeholder_defs,
-    template_placeholder_names,
-)
+from app.models import ChatRequest, ChatResponse  # noqa: E402
 
 
 def _parse_selection(raw: str) -> tuple[str, str]:
@@ -35,7 +24,7 @@ def _parse_selection(raw: str) -> tuple[str, str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ask one question against the local RAG index.")
+    parser = argparse.ArgumentParser(description="Ask one question, answered as the server's /chat would answer it.")
     parser.add_argument("question", help="Question to answer.")
     parser.add_argument(
         "--selection",
@@ -59,41 +48,36 @@ def main() -> None:
         action="store_true",
         help="Answer without retrieval (same as --top-k 0); the prompt stays the default one.",
     )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Generate a new answer even when the answer cache holds one (the new one replaces it).",
+    )
     args = parser.parse_args()
 
     configure_logging("ask")
-    settings = get_settings()
+    # Imported here: loading the app reads the instance config and the providers.
+    from app import main as server
 
     selections: dict[str, str] = dict(args.selection)
     if args.length is not None:
         selections["length"] = args.length
 
-    # Resolve placeholder defs the same way the server does: shared overlay over
-    # the DEFAULT_PLACEHOLDERS code floor, for the tokens the default prompts use.
-    system_template = default_system_prompt_template()
-    user_template = default_user_prompt_template()
-    names = template_placeholder_names(system_template) | template_placeholder_names(user_template)
-    shared_global = placeholder_defs_from_records(load_placeholders(settings.placeholders_path))
-    placeholder_defs = resolve_placeholder_defs(
-        names,
-        shared_global_defs=shared_global,
-        code_default_defs=DEFAULT_PLACEHOLDERS,
-    )
-
-    # Output-token budget keys on short/medium/long; mirror main.chat's derivation.
-    length_def = placeholder_defs.get("length")
-    length = selections.get("length") or (length_def.default if length_def else "medium") or "medium"
-
-    response = RAGPipeline(settings).chat(
-        question=args.question,
-        length=length,
-        placeholder_defs=placeholder_defs,
-        selections=selections,
-        system_prompt=system_template,
-        user_prompt_template=user_template,
-        retrieval=RetrievalParams(top_k=args.top_k),
-        use_sources=not args.no_sources,
-    )
+    try:
+        payload, _ = server.answer_chat(
+            ChatRequest(
+                question=args.question,
+                selections=selections,
+                top_k=args.top_k,
+                use_sources=not args.no_sources,
+                bypass_cache=args.no_cache,
+            )
+        )
+    except HTTPException as exc:
+        raise SystemExit(f"Error: {exc.detail}") from None
+    finally:
+        server.pipeline.close()
+    response = ChatResponse(**payload)
     print(response.answer)
     if not response.sources:
         return
