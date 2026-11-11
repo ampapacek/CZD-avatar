@@ -8,21 +8,31 @@ Every retriever implements one interface (`Retriever` in `app/retrieval/base.py`
 
 The retrievers are declared in the instance config (`[[retrievers]]`, see `instance.example.toml`): each has an `id`, a `type` and the type's own settings. `app/retrieval/registry.py` holds the types (`msearch`, `local`); each type reads its table into a typed config (`MSearchConfig`, `LocalConfig`) without importing anything heavy, and the registry builds each configured retriever on first use. Whatever a type needs is imported when it is built, so a server that only uses mSearch never loads Qdrant, BM25 or the embedding model.
 
-A WP collection names its retriever. The request still carries the old fields `retrieval_backend` (a type name) and `msearch_collection` (a remote collection id); `app/retrieval/legacy.py` maps them onto a configured retriever: another type than the WP's default picks the WP's first collection of that type, a configured `remote_id` picks its collection's retriever, a live collection the retriever that listed it, and no collection the WP's default collection. That module also gives `/settings` and the answer-cache key their old shape; it goes away when the request gets its own `retrieval` object.
+A WP collection names its retriever. A request says where and how to retrieve in one object:
 
-To add a retriever type, implement the interface, give it a config dataclass with `parse_config`, add it to `RETRIEVER_TYPES` with the modules it needs and the extra that brings them, and allow its name in `RetrievalBackend` (`app/models.py`).
+```json
+"retrieval": {
+  "retriever": "msearch",
+  "collection": "64d6f521-…",
+  "top_k": 10,
+  "options": {"min_relative_score": 0.3, "rescore": false},
+  "rerank": {"enabled": false}
+}
+```
+
+`retriever` is the id of a `[[retrievers]]` entry and `collection` that retriever's own collection id (none for a retriever that is one corpus, such as a local index). Everything may be left out: no retriever means the WP's default collection's, no collection the WP's first collection on that retriever, no `top_k` the `[retrieval]` default, and every option the request leaves out the retriever's configured default (`app/retrieval/resolve.py`). A retriever the WP does not offer is refused (400): a WP offers the retrievers of its collections and, with a `collection_prefix`, every retriever that lists collections. Unknown fields are refused (422), in the request and in `retrieval`.
+
+Each type describes its per-request options (`OptionSpec` in `app/retrieval/base.py`: name, label, kind, range or choices, whether the browser shows it, a note or a warning). An option's default is the field of the same name in the retriever's config, so a server sets it in the instance config. `/settings` serves `retrieval.retrievers`, each retriever with its options and this server's defaults, and the browser draws the shown options of the selected collection's retriever (`frontend/retrieval-options.js`); options that are not shown are still accepted from the API. A request's option the type does not declare, or a value out of range, is a 422.
+
+To add a retriever type, implement the interface, give it a config dataclass with `parse_config` and its `OPTIONS` (each a field of the config), and add it to `RETRIEVER_TYPES` with the modules it needs, the extra that brings them and the config fields that do not change an answer (`key_ignored`, for the answer-cache key). Nothing in `app/main.py`, the chat turn or the browser needs to change.
 
 ## Retrieval Controls
 
 The web UI lets you tune retrieval while testing:
 
+- the collection, and with it the retriever (a WP's local index, when it has one, is a collection too)
 - `top-k` from 0 to 50 (`0` disables retrieval entirely)
-- embedding vs. BM25 weighting
-- minimum combined score
-- minimum score relative to the best retrieved chunk
-- cross-encoder reranker weight (0 disables it; moving the slider above 0 enables reranking and warns that it slows retrieval)
-- retrieval backend: `msearch` or `local`
-- mSearch collection, mode, and optional confidence floor
+- the shown options of the collection's retriever: for mSearch the score relative to the best result, the confidence floor and mSearch's own rescoring; for a local index the relative score. The other options (mSearch's mode, the minimum score, the local dense/BM25 weights) and the `[reranker]` stage are only set through the API.
 - retrieve-only mode, which shows chunks without calling the LLM
 - LLM model preset or custom model id
 - context-window size, with known model defaults from `data/models.json`
@@ -100,7 +110,7 @@ The local Qdrant + BM25 implementation and ingestion scripts remain as reference
    ```
 
 3. Put your `.txt`, `.md`, or `.pdf` files under the `source_dir`.
-4. Build the index, then run the app (requests choose it with `retrieval_backend: "local"`):
+4. Build the index, then run the app (the WP's collection on it appears in Kolekce; API requests name it with `"retrieval": {"retriever": "local-index"}`):
 
    ```bash
    uv run python scripts/ingest.py --retriever local-index      # --path <dir> overrides source_dir

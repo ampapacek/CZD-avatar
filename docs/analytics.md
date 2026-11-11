@@ -32,6 +32,12 @@ The report skips malformed or unknown-schema lines and prints how many it
 skipped. It supports filters for event, WP, operation, provider, model, endpoint,
 collection, prompt, key source, status, error code, date range, and browser ID.
 
+A turn records the retrieval the request asked for: `retriever`, `collection`
+(only with sources), `retrieval_options` and `top_k` as sent, and the
+`rerank_*` values; an omitted one is the server default. Records written before
+the retrievers were configured have `retrieval_backend` and `msearch_*` fields
+instead; the collection filter and count read `msearch_collection` from those.
+
 `/chat` (`mode: "blocking"`) and `/chat/stream` (`mode: "streaming"`) record a
 turn with the same fields, because they run the same turn; only `http_status`
 differs on a failure (a stream has already answered 200). `generation_ms` is
