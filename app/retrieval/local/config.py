@@ -11,11 +11,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.retrieval.base import MIN_RELATIVE_SCORE_OPTION, MIN_SCORE_OPTION, OptionSpec
 from app.retrieval.config import RetrieverConfigError, read_config
 
 # What building a local retriever imports: comes with the ``local`` extra.
 REQUIRES = ("qdrant_client", "sentence_transformers", "rank_bm25", "pypdf", "numpy")
 EXTRA = "local"
+
+# The per-request options, in the order the browser draws them.
+OPTIONS = (
+    MIN_RELATIVE_SCORE_OPTION,
+    OptionSpec("dense_weight", "Váha embeddingů", "number", 0.0, 1.0, 0.05, shown=False),
+    OptionSpec("bm25_weight", "Váha BM25", "number", 0.0, 1.0, 0.05, shown=False),
+    MIN_SCORE_OPTION,
+)
+# Config fields that do not change an answer, left out of the answer-cache key.
+KEY_IGNORED = frozenset({"source_dir"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +45,9 @@ class LocalConfig:
     source_dir: Path | None = None
     min_score: float = 0.2
     min_relative_score: float = 0.3
+    # How much the dense and the BM25 score count in the hybrid score.
+    dense_weight: float = 0.7
+    bm25_weight: float = 0.3
 
 
 def parse_config(raw: Mapping[str, Any]) -> LocalConfig:

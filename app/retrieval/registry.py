@@ -8,7 +8,7 @@ from typing import Any
 
 from app.retrieval import msearch
 from app.retrieval import reranker as reranker_module
-from app.retrieval.base import Retriever
+from app.retrieval.base import OptionSpec, Retriever
 from app.retrieval.local import config as local_config
 
 
@@ -33,6 +33,11 @@ class RetrieverType:
     needs_remote_id: bool = False
     requires: tuple[str, ...] = ()
     extra: str = ""
+    # The per-request options; each defaults to the config field of its name.
+    options: tuple[OptionSpec, ...] = ()
+    # Config fields that do not change an answer (credentials, timeouts): left
+    # out of the answer-cache key.
+    key_ignored: frozenset[str] = frozenset()
 
 
 def missing_modules(modules: Sequence[str]) -> list[str]:
@@ -77,6 +82,8 @@ RETRIEVER_TYPES: Mapping[str, RetrieverType] = {
         label="mSearch",
         discovers_collections=True,
         needs_remote_id=True,
+        options=msearch.OPTIONS,
+        key_ignored=msearch.KEY_IGNORED,
     ),
     "local": RetrieverType(
         _build_local,
@@ -84,6 +91,8 @@ RETRIEVER_TYPES: Mapping[str, RetrieverType] = {
         label="Local",
         requires=local_config.REQUIRES,
         extra=local_config.EXTRA,
+        options=local_config.OPTIONS,
+        key_ignored=local_config.KEY_IGNORED,
     ),
 }
 

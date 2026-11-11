@@ -97,6 +97,91 @@ class RetrievalParams:
     rerank_candidates: int | None = None
 
 
+class OptionError(ValueError):
+    """A request's retrieval option is unknown or out of range."""
+
+
+@dataclass(frozen=True, slots=True)
+class OptionSpec:
+    """One per-request option of a retriever type, as ``/settings`` describes it
+    and the browser renders it.
+
+    Its default is the field of the same name in the retriever's config, so a
+    server sets it in the instance config. ``shown`` False: accepted from the
+    API, not drawn by the browser.
+    """
+
+    name: str
+    label: str
+    # "number", "boolean" or "choice".
+    kind: str
+    minimum: float | None = None
+    maximum: float | None = None
+    step: float | None = None
+    choices: tuple[str, ...] = ()
+    # A number option whose default may be None (nothing sent, the service's own default).
+    nullable: bool = False
+    shown: bool = True
+    # Shown under the control.
+    note: str = ""
+    # A boolean option: shown while it is on.
+    warning: str = ""
+
+    def check(self, value: Any) -> Any:
+        """``value`` as the retriever gets it; raise OptionError."""
+
+        if value is None:
+            if self.nullable:
+                return None
+            raise OptionError(f"Option '{self.name}' must not be null.")
+        if self.kind == "boolean":
+            if isinstance(value, bool):
+                return value
+            raise OptionError(f"Option '{self.name}' must be true or false.")
+        if self.kind == "choice":
+            if value in self.choices:
+                return value
+            raise OptionError(f"Option '{self.name}' must be one of {', '.join(self.choices)}.")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise OptionError(f"Option '{self.name}' must be a number.")
+        if (self.minimum is not None and value < self.minimum) or (self.maximum is not None and value > self.maximum):
+            raise OptionError(f"Option '{self.name}' must be between {self.minimum} and {self.maximum}.")
+        return float(value)
+
+    def payload(self, default: Any) -> dict[str, Any]:
+        """The descriptor ``/settings`` serves, with this retriever's default."""
+
+        described = {
+            "name": self.name,
+            "label": self.label,
+            "kind": self.kind,
+            "default": default,
+            "shown": self.shown,
+        }
+        if self.kind == "number":
+            described.update(minimum=self.minimum, maximum=self.maximum, step=self.step, nullable=self.nullable)
+        if self.choices:
+            described["choices"] = list(self.choices)
+        if self.note:
+            described["note"] = self.note
+        if self.warning:
+            described["warning"] = self.warning
+        return described
+
+
+# The score thresholds of filter_by_thresholds, shared by the types that use it.
+MIN_SCORE_OPTION = OptionSpec("min_score", "Min. skóre", "number", 0.0, 1.0, 0.05, shown=False)
+MIN_RELATIVE_SCORE_OPTION = OptionSpec(
+    "min_relative_score",
+    "Min. vůči nejlepšímu",
+    "number",
+    0.0,
+    1.0,
+    0.05,
+    note="Ponechá jen výsledky dostatečně blízké nejlepšímu nalezenému dokumentu.",
+)
+
+
 def option(options: Mapping[str, Any], name: str, default: Any) -> Any:
     value = options.get(name)
     return default if value is None else value

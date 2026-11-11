@@ -41,4 +41,6 @@ def build_retriever(config: LocalConfig, embeddings: EmbeddingProvider | None = 
         config.catalog_path,
         min_score=config.min_score,
         min_relative_score=config.min_relative_score,
+        dense_weight=config.dense_weight,
+        bm25_weight=config.bm25_weight,
     )

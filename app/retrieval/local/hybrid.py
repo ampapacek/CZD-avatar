@@ -28,12 +28,16 @@ class HybridRetriever:
         *,
         min_score: float | None = None,
         min_relative_score: float | None = None,
+        dense_weight: float = 0.7,
+        bm25_weight: float = 0.3,
     ) -> None:
         self.embeddings = embeddings
         self.vector_store = vector_store
         self.catalog_path = catalog_path
         self.min_score = min_score
         self.min_relative_score = min_relative_score
+        self.dense_weight = dense_weight
+        self.bm25_weight = bm25_weight
         self._catalog: list[dict[str, Any]] | None = None
         self._bm25: BM25Okapi | None = None
 
@@ -52,7 +56,7 @@ class HybridRetriever:
             return []
 
         dense_weight, bm25_weight = _normalize_weights(
-            option(options, "dense_weight", 0.7), option(options, "bm25_weight", 0.3)
+            option(options, "dense_weight", self.dense_weight), option(options, "bm25_weight", self.bm25_weight)
         )
         dense_limit = limit * 3
         dense = self.vector_store.search(self.embeddings.embed_query(query), limit=dense_limit)

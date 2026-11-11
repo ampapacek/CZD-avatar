@@ -8,12 +8,47 @@ from typing import Any
 
 import httpx
 
-from app.retrieval.base import Snippet, filter_by_thresholds, option
+from app.retrieval.base import (
+    MIN_RELATIVE_SCORE_OPTION,
+    MIN_SCORE_OPTION,
+    OptionSpec,
+    Snippet,
+    filter_by_thresholds,
+    option,
+)
 from app.retrieval.config import RetrieverConfigError, env_value, read_config
 
 
 _MIN_FALLBACK_UNIQUE_WORDS = 10
 MODES = ("hybrid", "semantic", "keyword")
+
+# The per-request options, in the order the browser draws them.
+OPTIONS = (
+    MIN_RELATIVE_SCORE_OPTION,
+    OptionSpec(
+        "min_confidence",
+        "Min. confidence",
+        "number",
+        0.0,
+        1.0,
+        0.05,
+        nullable=True,
+        note="Filtruje výsledky podle confidence vrácené mSearchem.",
+    ),
+    OptionSpec(
+        "rescore",
+        "Re-ranking – zpřesní pořadí dokumentů (cross-encoder).",
+        "boolean",
+        warning=(
+            "Pozor: při re-rankingu přes mSearch jsou skóre na jiné škále a bývají nižší. "
+            "Zkontroluj hodnotu Min. vůči nejlepšímu, ať nevyfiltruje příliš mnoho výsledků."
+        ),
+    ),
+    OptionSpec("mode", "Režim vyhledávání", "choice", choices=MODES, shown=False),
+    MIN_SCORE_OPTION,
+)
+# Config fields that do not change an answer, left out of the answer-cache key.
+KEY_IGNORED = frozenset({"username_env", "password_env", "timeout", "collections_cache_ttl_seconds"})
 
 
 @dataclass(frozen=True, slots=True)
