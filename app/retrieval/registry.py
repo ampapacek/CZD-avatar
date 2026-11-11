@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.config import Settings
 from app.retrieval import msearch
 from app.retrieval.base import Retriever
 from app.retrieval.local import config as local_config
@@ -58,68 +57,53 @@ RETRIEVER_TYPES: Mapping[str, RetrieverType] = {
 }
 
 
-def _configs_from_settings(settings: Settings) -> dict[str, Any]:
-    """Until the instance config declares the retrievers: one per type, from ``.env``."""
+@dataclass(frozen=True, slots=True)
+class RetrieverEntry:
+    """A ``[[retrievers]]`` table: its id, its type and the type's own config object."""
 
-    return {
-        "msearch": msearch.MSearchConfig(
-            base_url=settings.msearch_base_url,
-            username_env="MSEARCH_USERNAME",
-            password_env="MSEARCH_PASSWORD",
-            mode=settings.msearch_mode,
-            min_confidence=settings.msearch_min_confidence,
-            rescore=settings.msearch_rescore,
-            min_score=settings.min_score,
-            min_relative_score=settings.min_relative_score,
-            timeout=settings.msearch_timeout,
-            collections_cache_ttl_seconds=settings.msearch_collections_cache_ttl_seconds,
-        ),
-        "local": local_config.LocalConfig(
-            qdrant_collection=settings.qdrant_collection,
-            catalog_path=settings.chunk_catalog_path,
-            embedding_model=settings.embedding_model,
-            qdrant_path=settings.qdrant_path,
-            qdrant_url=settings.qdrant_url,
-            chunk_size=settings.chunk_size,
-            chunk_overlap=settings.chunk_overlap,
-            source_dir=settings.raw_data_dir,
-            min_score=settings.min_score,
-            min_relative_score=settings.min_relative_score,
-        ),
-    }
+    id: str
+    type: str
+    config: Any = None
 
 
 class Retrievers:
-    """The configured retrievers by id, each built on first use.
+    """The configured retrievers by id, each built on first use."""
 
-    Until retrievers are declared in the instance config there is one per type,
-    and its id is the type's name.
-    """
-
-    def __init__(self, settings: Settings, types: Mapping[str, RetrieverType] = RETRIEVER_TYPES) -> None:
-        self._configs = _configs_from_settings(settings)
+    def __init__(self, entries: Sequence[RetrieverEntry], types: Mapping[str, RetrieverType] = RETRIEVER_TYPES) -> None:
+        self._entries = {entry.id: entry for entry in entries}
         self._types = types
         self._built: dict[str, Retriever] = {}
         self._lock = threading.Lock()
 
     def ids(self) -> list[str]:
-        return list(self._types)
+        return list(self._entries)
+
+    def type_names(self) -> list[str]:
+        """The types of the configured retrievers, each once, in config order."""
+
+        return list(dict.fromkeys(entry.type for entry in self._entries.values()))
+
+    def discovering_ids(self) -> list[str]:
+        """The retrievers that can list their collections."""
+
+        return [entry.id for entry in self._entries.values() if self._type(entry).discovers_collections]
 
     def get(self, retriever_id: str) -> Retriever:
         with self._lock:
             if retriever_id not in self._built:
-                if retriever_id not in self._types:
+                entry = self._entries.get(retriever_id)
+                if entry is None:
                     raise RuntimeError(f"Unknown retrieval backend: {retriever_id}")
-                self._built[retriever_id] = self._types[retriever_id].build(self._configs.get(retriever_id))
+                self._built[retriever_id] = self._type(entry).build(entry.config)
             return self._built[retriever_id]
 
     def list_collections(self, force_refresh: bool = False) -> list[dict[str, str]]:
-        """The collections of every retriever that can list them."""
+        """The collections of every retriever that can list them, each with the
+        id of the retriever that listed it under ``retriever``."""
 
         return [
-            collection
-            for retriever_id, retriever_type in self._types.items()
-            if retriever_type.discovers_collections
+            {**collection, "retriever": retriever_id}
+            for retriever_id in self.discovering_ids()
             for collection in self.get(retriever_id).list_collections(force_refresh)
         ]
 
@@ -130,3 +114,6 @@ class Retrievers:
             close = getattr(retriever, "close", None)
             if callable(close):
                 close()
+
+    def _type(self, entry: RetrieverEntry) -> RetrieverType:
+        return self._types[entry.type]

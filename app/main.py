@@ -36,7 +36,7 @@ from app.chat import answer_cache, cache_warming
 from app.chat.analytics_fields import key_source as turn_key_source, turn_fields
 from app.chat.turn import TurnDeps, TurnEvent, collect_turn, run_turn
 from app.chat.policy import (
-    enforce_msearch_collection_policy,
+    enforce_collection_policy,
     enforce_retrieval_backend_policy,
     require_known_wp,
 )
@@ -390,7 +390,7 @@ async def _prewarm_discovery() -> None:
         "Startup",
         (
             ("provider discovery", _refresh_provider_state),
-            ("mSearch collection discovery", pipeline.retrievers.list_collections),
+            ("collection discovery", pipeline.retrievers.list_collections),
         ),
     )
 
@@ -414,7 +414,7 @@ async def _discovery_loop(interval_seconds: float) -> None:
             (
                 ("provider discovery", _refresh_provider_state_in_background),
                 (
-                    "mSearch collection discovery",
+                    "collection discovery",
                     functools.partial(pipeline.retrievers.list_collections, force_refresh=True),
                 ),
             ),
@@ -460,8 +460,8 @@ static_dir = Path(__file__).parent / "static"
 ufal_logo_path = static_dir / "logo_ufal_110u.png"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
-def _restricted_msearch_collection_ids() -> dict[str, list[str]]:
-    """mSearch collection id -> allowed provider ids: the live collections of
+def _restricted_collection_ids() -> dict[str, list[str]]:
+    """Remote collection id -> allowed provider ids: the live collections of
     every provider-restricted WP, plus its configured ids for when the live list
     is unavailable."""
 
@@ -485,19 +485,19 @@ def _live_collections_by_prefix(force_refresh: bool = False) -> dict[str, list[d
     return group_collections_by_prefix(pipeline.retrievers.list_collections(force_refresh), wp_collection_prefixes())
 
 
-def _enforce_msearch_collection_policy(
+def _enforce_collection_policy(
     wp_id: str | None,
-    msearch_collection: str | None,
+    collection: str | None,
     llm_provider: str | None,
     llm_base_url: str | None,
 ) -> None:
-    enforce_msearch_collection_policy(
+    enforce_collection_policy(
         wp_id,
-        msearch_collection,
+        collection,
         llm_provider,
         llm_base_url,
         providers=provider_presets,
-        restricted_collections=_restricted_msearch_collection_ids(),
+        restricted_collections=_restricted_collection_ids(),
     )
 
 
@@ -600,7 +600,7 @@ def get_public_settings(request: Request, owner_id: str | None = None) -> dict[s
         **_llm_settings_payload(),
         "collection": settings.qdrant_collection,
         "retrieval_backend": settings.retrieval_backend,
-        "retrieval_backends": pipeline.retrievers.ids(),
+        "retrieval_backends": pipeline.retrievers.type_names(),
         "retrieval_defaults": {
             "dense_weight": 0.7,
             "bm25_weight": 0.3,
@@ -1332,7 +1332,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         retrieval_timings: dict[str, float | None] = {}
         chunks, baseline_chunks = pipeline.retrieve_with_baseline(
             retrieval_query,
-            retrieval_params(request),
+            retrieval_params(request, pipeline.retrievers),
             timings=retrieval_timings,
         )
         retrieval_ms = ms(retrieval_timings.get("retrieval_seconds") or 0.0)
@@ -1377,7 +1377,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             if not retrieval_query:
                 raise HTTPException(status_code=400, detail="Vyhledávací dotaz nesmí být prázdný.")
             retrieval_started = time.perf_counter()
-            candidates = pipeline.retrieve_candidates(retrieval_query, retrieval_params(request))
+            candidates = pipeline.retrieve_candidates(retrieval_query, retrieval_params(request, pipeline.retrievers))
             retrieval_ms = ms(time.perf_counter() - retrieval_started)
             baseline_payload = [chunk.as_chunk() for chunk in candidates.baseline]
             if candidates.rerank_active and candidates.baseline:
@@ -1531,7 +1531,7 @@ def _turn_deps() -> TurnDeps:
         pipeline=pipeline,
         analytics=analytics,
         resolve_llm=_resolve_llm_request,
-        enforce_collection_policy=_enforce_msearch_collection_policy,
+        enforce_collection_policy=_enforce_collection_policy,
         enforce_backend_policy=enforce_retrieval_backend_policy,
         reasoning_payload=_reasoning_payload,
         answer_cache=_get_answer_cache,

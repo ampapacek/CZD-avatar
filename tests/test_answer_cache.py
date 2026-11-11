@@ -173,7 +173,7 @@ class EndpointTestCase(unittest.TestCase):
             patch.object(main, "_resolve_llm_request", return_value=(
                 "test", "test-model", "test-key", "https://llm.test.invalid/v1"
             )),
-            patch.object(main, "_enforce_msearch_collection_policy"),
+            patch.object(main, "_enforce_collection_policy"),
             patch.object(main, "enforce_retrieval_backend_policy"),
         ]
         for item in self.patches:
@@ -315,7 +315,7 @@ class EndpointTests(EndpointTestCase):
         self.ask()
         with patch.object(
             main,
-            "_enforce_msearch_collection_policy",
+            "_enforce_collection_policy",
             side_effect=HTTPException(status_code=400, detail="Not allowed."),
         ):
             events = self.ask()

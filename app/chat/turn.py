@@ -47,6 +47,7 @@ from app.rag.llm import REASONING as LLM_REASONING
 from app.rag.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
+from app.retrieval.legacy import policy_collection
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +221,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         "retrieval_query_rewrite_skip_reason": rewrite_skip,
     }
     retrieval_started = time.perf_counter()
-    retrieval = retrieval_params(request)
+    retrieval = retrieval_params(request, pipeline.retrievers)
     candidates = pipeline.retrieve_candidates(
         retrieval_query, retrieval if use_sources else replace(retrieval, top_k=0)
     )
@@ -445,7 +446,7 @@ def run_turn(
     def enforce_policy() -> None:
         deps.enforce_collection_policy(
             request.wp_id,
-            request.msearch_collection or settings.msearch_collection,
+            policy_collection(request.wp_id, request.msearch_collection),
             llm.provider,
             llm.base_url,
         )

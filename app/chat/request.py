@@ -26,12 +26,20 @@ from app.chat.prompts import (
     template_placeholder_names,
 )
 from app.retrieval.base import RetrievalParams
+from app.retrieval.legacy import RetrievalRefused, resolve
+from app.retrieval.registry import Retrievers
 
 
-def retrieval_params(request: ChatRequest | RetrieveRequest) -> RetrievalParams:
+def retrieval_params(request: ChatRequest | RetrieveRequest, retrievers: Retrievers) -> RetrievalParams:
+    """The request's retrieval fields, sent to the retriever its collection is on."""
+
+    try:
+        resolution = resolve(request.wp_id, request.retrieval_backend, request.msearch_collection, retrievers)
+    except RetrievalRefused as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return RetrievalParams(
-        retriever=request.retrieval_backend,
-        collection=request.msearch_collection,
+        retriever=resolution.retriever,
+        collection=resolution.collection,
         top_k=request.top_k,
         options={
             "mode": request.msearch_mode,

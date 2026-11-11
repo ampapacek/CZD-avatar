@@ -6,9 +6,8 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from app.config import get_settings
 from app.retrieval.base import Snippet, filter_by_thresholds
-from app.retrieval.registry import Retrievers, RetrieverType
+from app.retrieval.registry import RetrieverEntry, Retrievers, RetrieverType
 
 
 class FakeRetriever:
@@ -45,9 +44,9 @@ def fake_retrievers(**retrievers: FakeRetriever) -> Retrievers:
     """A registry holding the given retrievers under the given ids."""
 
     return Retrievers(
-        get_settings(),
+        [RetrieverEntry(retriever_id, type=retriever_id) for retriever_id in retrievers],
         {
-            retriever_id: RetrieverType(lambda _settings, retriever=retriever: retriever, discovers_collections=True)
+            retriever_id: RetrieverType(lambda _config, retriever=retriever: retriever, discovers_collections=True)
             for retriever_id, retriever in retrievers.items()
         },
     )

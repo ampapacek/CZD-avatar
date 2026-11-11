@@ -10,10 +10,30 @@ which replaces the request with a ``retrieval`` object, can delete this module.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
-from app.instance import get_wp_config, instance_config, load_wp_configs, resolve_wp_id
-from app.retrieval.registry import RETRIEVER_TYPES
+from app.instance import default_collection, get_wp_config, instance_config, load_wp_configs, resolve_wp_id
+from app.retrieval.registry import RETRIEVER_TYPES, Retrievers
+
+
+# The provider policy's refusal, worded as the browser has always shown it.
+COLLECTION_RESTRICTED_DETAIL = "This mSearch collection is available only with the provider(s): {providers}."
+
+
+class RetrievalRefused(ValueError):
+    """The request names a retriever type its WP does not offer."""
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """Which configured retriever a request goes to, and the collection id sent to it."""
+
+    retriever: str
+    # The retriever's type name, as ``retrieval_backend`` names it.
+    type: str
+    # The retriever's own collection id; None for a retriever that is one corpus.
+    collection: str | None
 
 
 def _type_label(type_name: str) -> str:
@@ -29,9 +49,82 @@ def collection_type(collection: Any) -> str:
 def default_type(wp_id: str | None) -> str:
     """The type of the WP's default collection's retriever."""
 
-    wp = get_wp_config(resolve_wp_id(wp_id))
-    default = next((item for item in wp.collections if item.id == wp.default_collection_id), wp.collections[0])
-    return collection_type(default)
+    return collection_type(default_collection(wp_id))
+
+
+def resolve(
+    wp_id: str | None,
+    retrieval_backend: str | None,
+    collection: str | None,
+    retrievers: Retrievers,
+) -> Resolution:
+    """The retriever and collection for the old request fields.
+
+    In this order:
+    1. ``retrieval_backend`` names a type other than the WP's default one: the
+       collection the request names when it is on a retriever of that type,
+       otherwise the WP's first collection on one. None: RetrievalRefused.
+    2. ``collection`` is the ``remote_id`` of a configured collection (this
+       WP's first, then any WP's): that collection's retriever.
+    3. It is a live collection of another retriever than the default one:
+       the retriever that listed it.
+    4. An id nobody knows: the WP default collection's retriever, with the id
+       passed through.
+    5. No collection: the WP's default collection.
+    A ``retrieval_backend`` that is no known type is passed through as the
+    retriever id, so retrieval fails with "Unknown retrieval backend".
+    """
+
+    instance = instance_config()
+    resolved_wp_id = resolve_wp_id(wp_id)
+    wp = get_wp_config(resolved_wp_id)
+    default = default_collection(resolved_wp_id)
+    default_kind = collection_type(default)
+    backend = (retrieval_backend or "").strip()
+    requested = (collection or "").strip()
+
+    def of(item: Any) -> Resolution:
+        return Resolution(item.retriever, collection_type(item), item.remote_id or None)
+
+    configured = [item for item in wp.collections if item.remote_id == requested] + [
+        item for other in instance.wps if other.id != wp.id for item in other.collections if item.remote_id == requested
+    ] if requested else []
+
+    if backend and backend != default_kind:
+        if backend not in RETRIEVER_TYPES:
+            return Resolution(backend, backend, requested or None)
+        named = next((item for item in configured if collection_type(item) == backend), None)
+        if named is not None:
+            return of(named)
+        offered = next((item for item in wp.collections if collection_type(item) == backend), None)
+        if offered is None:
+            raise RetrievalRefused(backend_refusal(resolved_wp_id, backend))
+        return of(offered)
+    if not requested:
+        return of(default)
+    if configured:
+        return of(configured[0])
+    others = [retriever_id for retriever_id in retrievers.discovering_ids() if retriever_id != default.retriever]
+    if others:
+        listed = next(
+            (
+                item["retriever"]
+                for item in retrievers.list_collections()
+                if item["collection_id"] == requested and item["retriever"] in others
+            ),
+            None,
+        )
+        if listed is not None:
+            entry = instance.retriever(listed)
+            return Resolution(listed, entry.type if entry else "", requested)
+    return Resolution(default.retriever, default_kind, requested)
+
+
+def policy_collection(wp_id: str | None, collection: str | None) -> str:
+    """The collection the provider policy checks: the requested one, else the
+    WP's default."""
+
+    return (collection or "").strip() or default_collection(wp_id).remote_id
 
 
 def wp_offers_type(wp: Any, type_name: str) -> bool:

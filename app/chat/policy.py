@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from app.instance import is_valid_wp_id, wp_allowed_providers
-from app.retrieval.legacy import backend_refusal
+from app.retrieval.legacy import COLLECTION_RESTRICTED_DETAIL, backend_refusal
 
 
 def provider_is(
@@ -21,9 +21,9 @@ def provider_is(
     return bool(configured) and (llm_base_url or "").strip().rstrip("/") == configured
 
 
-def enforce_msearch_collection_policy(
+def enforce_collection_policy(
     wp_id: str | None,
-    msearch_collection: str | None,
+    collection: str | None,
     llm_provider: str | None,
     llm_base_url: str | None,
     *,
@@ -36,7 +36,7 @@ def enforce_msearch_collection_policy(
         allowed
         for allowed in (
             wp_allowed_providers(wp_id),
-            restricted_collections.get((msearch_collection or "").strip()),
+            restricted_collections.get((collection or "").strip()),
         )
         if allowed is not None
     ]
@@ -49,7 +49,7 @@ def enforce_msearch_collection_policy(
     allowed_names = sorted({names.get(provider_id, provider_id) for allowed in restrictions for provider_id in allowed})
     raise HTTPException(
         status_code=400,
-        detail=f"This mSearch collection is available only with the provider(s): {', '.join(allowed_names)}.",
+        detail=COLLECTION_RESTRICTED_DETAIL.format(providers=", ".join(allowed_names)),
     )
 
 

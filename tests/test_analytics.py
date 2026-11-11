@@ -181,7 +181,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
             patch("app.main._resolve_llm_request", return_value=(
                 "provider-1", "requested-model", "server-key", "https://provider.example/v1"
             )),
-            patch("app.main._enforce_msearch_collection_policy"),
+            patch("app.main._enforce_collection_policy"),
             patch("app.main.enforce_retrieval_backend_policy"),
             patch("app.rag.llm.httpx.Client", return_value=real_client),
         ):
@@ -218,7 +218,7 @@ class AnalyticsEndpointTests(unittest.TestCase):
                 "openrouter", "requested-model", "server-key", "https://openrouter.ai/api/v1"
             )),
             patch(
-                "app.main._enforce_msearch_collection_policy",
+                "app.main._enforce_collection_policy",
                 side_effect=HTTPException(status_code=400, detail="Provider is not allowed for this WP."),
             ),
         ):

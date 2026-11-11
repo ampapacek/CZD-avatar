@@ -24,7 +24,7 @@ from typing import Any
 from app.chat.prompts import OptionDef, PlaceholderDef
 from app.retrieval import reranker as reranker_config
 from app.retrieval.config import RetrieverConfigError
-from app.retrieval.registry import RETRIEVER_TYPES, RetrieverType
+from app.retrieval.registry import RETRIEVER_TYPES, RetrieverEntry, RetrieverType
 
 
 INSTANCE_CONFIG_HELP = (
@@ -100,15 +100,6 @@ class LinkRewrite:
 
     from_prefix: str
     to_prefix: str
-
-
-@dataclass(frozen=True)
-class RetrieverEntry:
-    """A ``[[retrievers]]`` table: its id, its type and the type's own config object."""
-
-    id: str
-    type: str
-    config: Any = None
 
 
 @dataclass(frozen=True)
@@ -556,6 +547,13 @@ def restricted_remote_collection_ids() -> dict[str, list[str]]:
         for collection in wp.collections
         if collection.remote_id
     }
+
+
+def default_collection(wp_id: str | None = None) -> WPCollection:
+    """The default collection of the WP (of the default WP for an unknown id)."""
+
+    wp = get_wp_config(resolve_wp_id(wp_id))
+    return next((item for item in wp.collections if item.id == wp.default_collection_id), wp.collections[0])
 
 
 def retrieval_top_k() -> int:

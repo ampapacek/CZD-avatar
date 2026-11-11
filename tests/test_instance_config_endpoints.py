@@ -31,7 +31,7 @@ class ProviderRestrictionTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def _check(self, wp_id: str | None, collection: str, provider: str, base_url: str) -> None:
-        main._enforce_msearch_collection_policy(wp_id, collection, provider, base_url)
+        main._enforce_collection_policy(wp_id, collection, provider, base_url)
 
     def test_allowed_provider_passes(self) -> None:
         self._check("WP2-média", RESTRICTED_COLLECTION, "test", "https://llm.test.invalid/v1/")

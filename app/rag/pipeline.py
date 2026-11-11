@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from app.config import Settings
+from app.instance import default_collection, instance_config
 from app.retrieval.links import rewrite_chunk_links
 from app.rag.llm import OpenAICompatibleLLM
 from app.rag.llm_providers import (
@@ -48,7 +49,7 @@ class RAGPipeline:
         reranker: CrossEncoderReranker | None = None,
     ) -> None:
         self.settings = settings
-        self.retrievers = retrievers or Retrievers(settings)
+        self.retrievers = retrievers or Retrievers(instance_config().retrievers)
         self._reranker = reranker
         self._rerank_eta = RerankEtaEstimator()
         self._llm: OpenAICompatibleLLM | None = None
@@ -130,10 +131,10 @@ class RAGPipeline:
         # reorder, then truncate back to top_k after blending.
         candidate_k = max(top_k, rerank_candidates) if rerank_active else top_k
 
-        retriever_id = params.retriever or self.settings.retrieval_backend
-        collection = params.collection
-        if collection is None and retriever_id == "msearch":
-            collection = self.settings.msearch_collection
+        retriever_id, collection = params.retriever, params.collection
+        if retriever_id is None:
+            default = default_collection()
+            retriever_id, collection = default.retriever, collection or default.remote_id or None
         chunks = self.retrievers.get(retriever_id).retrieve(
             question,
             collection=collection,

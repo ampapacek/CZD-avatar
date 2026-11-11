@@ -11,7 +11,7 @@ from app import main
 from app.config import get_settings
 from app.rag.pipeline import RAGPipeline
 from app.retrieval.base import RetrievalParams, Snippet
-from app.retrieval.registry import Retrievers, RetrieverType
+from app.retrieval.registry import RetrieverEntry, Retrievers, RetrieverType
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,12 +25,17 @@ class RetrieversTests(unittest.TestCase):
             built.append(config)
             return FakeRetriever()
 
-        retrievers = Retrievers(get_settings(), {"one": RetrieverType(build), "two": RetrieverType(build)})
+        retrievers = Retrievers(
+            [RetrieverEntry("one", "kind", config="first"), RetrieverEntry("two", "kind", config="second")],
+            {"kind": RetrieverType(build)},
+        )
 
         self.assertEqual(retrievers.ids(), ["one", "two"])
+        self.assertEqual(retrievers.type_names(), ["kind"])
         self.assertEqual(built, [])
         self.assertIs(retrievers.get("one"), retrievers.get("one"))
-        self.assertEqual(len(built), 1)
+        # Built from its own entry's config.
+        self.assertEqual(built, ["first"])
 
     def test_an_unknown_id_is_refused(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "Unknown retrieval backend: other"):
@@ -39,16 +44,17 @@ class RetrieversTests(unittest.TestCase):
     def test_collections_come_from_the_types_that_list_them_without_building_the_rest(self) -> None:
         lister = FakeRetriever(collections=[{"collection_id": "c1", "collection_name": "first", "last_modified": ""}])
         retrievers = Retrievers(
-            get_settings(),
+            [RetrieverEntry("lister", "listing"), RetrieverEntry("plain", "plain")],
             {
-                "lister": RetrieverType(lambda _: lister, discovers_collections=True),
+                "listing": RetrieverType(lambda _: lister, discovers_collections=True),
                 "plain": RetrieverType(lambda _: self.fail("built a retriever that lists nothing")),
             },
         )
 
         collections = retrievers.list_collections(force_refresh=True)
 
-        self.assertEqual([collection["collection_id"] for collection in collections], ["c1"])
+        # Each collection says which retriever listed it.
+        self.assertEqual(collections, [{"collection_id": "c1", "collection_name": "first", "last_modified": "", "retriever": "lister"}])
         self.assertEqual(lister.collection_refreshes, [True])
 
     def test_close_closes_only_what_was_built(self) -> None:
@@ -130,7 +136,7 @@ class RequestToRetrieverTests(unittest.TestCase):
     def test_settings_offer_the_registered_retrievers(self) -> None:
         payload = TestClient(main.app).get("/settings").json()
 
-        self.assertEqual(payload["retrieval_backends"], main.pipeline.retrievers.ids())
+        self.assertEqual(payload["retrieval_backends"], ["msearch", "local"])
 
     def test_every_retrieval_field_is_passed_on(self) -> None:
         call, payload = self.retrieve(
@@ -171,7 +177,8 @@ class RequestToRetrieverTests(unittest.TestCase):
     def test_omitted_fields_leave_the_defaults_to_the_retriever(self) -> None:
         call, _ = self.retrieve({})
 
-        self.assertEqual((call["collection"], call["limit"]), (get_settings().msearch_collection, get_settings().top_k))
+        # The WP's default collection (the default WP here).
+        self.assertEqual((call["collection"], call["limit"]), ("00000000-0000-4000-8000-000000000001", get_settings().top_k))
         self.assertEqual(
             call["options"],
             {
