@@ -164,6 +164,46 @@ def wp_collections_payload(collections: list[dict[str, Any]]) -> list[dict[str, 
     ]
 
 
+
+def use_live_collections(wp: dict[str, Any], live: list[dict[str, str]]) -> None:
+    """Replace a WP payload's collections with the live list (newest first).
+
+    The default is the configured default when the live list has it (by label
+    or remote id), otherwise the newest live collection.
+    """
+
+    configured_default = next(
+        (collection for collection in wp["collections"] if collection["id"] == wp["default_collection_id"]),
+        None,
+    )
+    wp["collections"] = [
+        {
+            "id": entry["collection_id"],
+            "label": entry["collection_name"],
+            "msearch_collection_id": entry["collection_id"],
+        }
+        for entry in live
+    ]
+    default_live = _configured_default_live_collection(configured_default, live)
+    wp["default_collection_id"] = (default_live or live[0])["collection_id"]
+
+
+def _configured_default_live_collection(
+    configured: object,
+    live: list[dict[str, str]],
+) -> dict[str, str] | None:
+    if not isinstance(configured, dict):
+        return None
+
+    configured_label = str(configured.get("label") or "").strip()
+    configured_msearch_id = str(configured.get("msearch_collection_id") or "").strip()
+    for entry in live:
+        if configured_label and entry["collection_name"] == configured_label:
+            return entry
+        if configured_msearch_id and entry["collection_id"] == configured_msearch_id:
+            return entry
+    return None
+
 # --- the answer-cache key ------------------------------------------------------
 #
 # The key holds the request fields and the server settings each part of the

@@ -99,7 +99,7 @@ from app.rag.model_metadata import (
     resolve_reasoning_support,
 )
 from app.rag.pipeline import RAGPipeline
-from app.retrieval.legacy import settings_retrieval_payload, wp_collections_payload
+from app.retrieval.legacy import settings_retrieval_payload, use_live_collections, wp_collections_payload
 from app.retrieval.registry import missing_extras
 from app.retrieval.reranker import RerankerConfig, build_reranker, reranker_model_available
 from app.rag.prompt_presets import (
@@ -406,7 +406,7 @@ async def _discovery_loop(interval_seconds: float) -> None:
     """Startup discovery, then a forced re-fetch every `interval_seconds`.
 
     Keeping the caches fresh here means a request never has to fetch: their
-    TTLs (`LLM_MODELS_CACHE_TTL_SECONDS`, `MSEARCH_COLLECTIONS_CACHE_TTL_SECONDS`)
+    TTLs (`LLM_MODELS_CACHE_TTL_SECONDS`, a retriever's `collections_cache_ttl_seconds`)
     are set longer than the interval, so they only expire if this refresh has
     been failing for a while. Each uvicorn worker runs its own loop.
     """
@@ -663,51 +663,13 @@ def _wps_payload_with_live_collections(force_refresh: bool = False) -> list[dict
             if override is not None:
                 prompt["query_transform"] = override["query_transform"]
         live = grouped.get(wp["collection_prefix"], []) if wp["collection_prefix"] else []
-        if not live:
-            continue
-        static_collections = wp["collections"]
-        configured_default = next(
-            (
-                collection
-                for collection in static_collections
-                if collection["id"] == wp["default_collection_id"]
-            ),
-            None,
-        )
-        wp["collections"] = [
-            {
-                "id": entry["collection_id"],
-                "label": entry["collection_name"],
-                "msearch_collection_id": entry["collection_id"],
-            }
-            for entry in live
-        ]
-        default_live = _configured_default_live_collection(configured_default, live)
-        # Prefer the configured default when it is present in the live list;
-        # otherwise default to the newest live version.
-        wp["default_collection_id"] = (default_live or live[0])["collection_id"]
+        if live:
+            use_live_collections(wp, live)
     return payload
 
 
-def _configured_default_live_collection(
-    configured: object,
-    live: list[dict[str, str]],
-) -> dict[str, str] | None:
-    if not isinstance(configured, dict):
-        return None
-
-    configured_label = str(configured.get("label") or "").strip()
-    configured_msearch_id = str(configured.get("msearch_collection_id") or "").strip()
-    for entry in live:
-        if configured_label and entry["collection_name"] == configured_label:
-            return entry
-        if configured_msearch_id and entry["collection_id"] == configured_msearch_id:
-            return entry
-    return None
-
-
 # Anyone can press the refresh button, so a forced refresh of the provider model
-# lists and mSearch collections runs at most this often for the whole server.
+# lists and live collections runs at most this often for the whole server.
 PROVIDER_REFRESH_COOLDOWN_SECONDS = 60.0
 _provider_refresh_lock = threading.Lock()
 _last_forced_provider_refresh = float("-inf")
