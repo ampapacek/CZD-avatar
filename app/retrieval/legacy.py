@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.instance import default_collection, get_wp_config, instance_config, load_wp_configs, resolve_wp_id
+from app.retrieval.base import RetrievalParams
 from app.retrieval.msearch import MODES as MSEARCH_MODES
 from app.retrieval.registry import RETRIEVER_TYPES, Retrievers
 from app.retrieval.reranker import RerankerConfig
@@ -120,6 +121,42 @@ def resolve(
             entry = instance.retriever(listed)
             return Resolution(listed, entry.type if entry else "", requested)
     return Resolution(default.retriever, default_kind, requested)
+
+
+def retrieval_params(request: Any, retrievers: Retrievers) -> RetrievalParams:
+    """The request's flat retrieval fields as one ``RetrievalParams`` for the
+    retriever they resolve to; raises RetrievalRefused."""
+
+    resolution = resolve(request.wp_id, request.retrieval_backend, request.msearch_collection, retrievers)
+    return RetrievalParams(
+        retriever=resolution.retriever,
+        collection=resolution.collection,
+        top_k=request.top_k,
+        options={
+            "mode": request.msearch_mode,
+            "min_confidence": request.msearch_min_confidence,
+            "rescore": request.msearch_rescore,
+            "min_score": request.min_score,
+            "min_relative_score": request.min_relative_score,
+            "dense_weight": request.dense_weight,
+            "bm25_weight": request.bm25_weight,
+        },
+        rerank_enabled=request.rerank_enabled,
+        rerank_weight=request.rerank_weight,
+        rerank_candidates=request.rerank_candidates,
+    )
+
+
+def analytics_retrieval_fields(body: Any, backend: str, use_sources: bool) -> dict[str, object]:
+    """The mSearch fields of an analytics turn record; None for another type."""
+
+    msearch = backend == "msearch"
+    return {
+        "msearch_collection": body.msearch_collection if msearch and use_sources else None,
+        "msearch_mode": body.msearch_mode if msearch else None,
+        "msearch_rescore": body.msearch_rescore if msearch else None,
+        "msearch_min_confidence": body.msearch_min_confidence if msearch else None,
+    }
 
 
 def policy_collection(wp_id: str | None, collection: str | None) -> str:

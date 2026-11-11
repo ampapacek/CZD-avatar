@@ -25,8 +25,8 @@ from app.chat.prompts import (
     resolve_placeholder_defs,
     template_placeholder_names,
 )
+from app.retrieval import legacy
 from app.retrieval.base import RetrievalParams
-from app.retrieval.legacy import RetrievalRefused, resolve
 from app.retrieval.registry import Retrievers
 
 
@@ -34,26 +34,9 @@ def retrieval_params(request: ChatRequest | RetrieveRequest, retrievers: Retriev
     """The request's retrieval fields, sent to the retriever its collection is on."""
 
     try:
-        resolution = resolve(request.wp_id, request.retrieval_backend, request.msearch_collection, retrievers)
-    except RetrievalRefused as exc:
+        return legacy.retrieval_params(request, retrievers)
+    except legacy.RetrievalRefused as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    return RetrievalParams(
-        retriever=resolution.retriever,
-        collection=resolution.collection,
-        top_k=request.top_k,
-        options={
-            "mode": request.msearch_mode,
-            "min_confidence": request.msearch_min_confidence,
-            "rescore": request.msearch_rescore,
-            "min_score": request.min_score,
-            "min_relative_score": request.min_relative_score,
-            "dense_weight": request.dense_weight,
-            "bm25_weight": request.bm25_weight,
-        },
-        rerank_enabled=request.rerank_enabled,
-        rerank_weight=request.rerank_weight,
-        rerank_candidates=request.rerank_candidates,
-    )
 
 
 def retrieval_enabled(request: ChatRequest) -> bool:

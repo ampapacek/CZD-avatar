@@ -6,7 +6,7 @@ from app.analytics import endpoint_host, question_metadata
 from app.config import Settings
 from app.models import ChatRequest, RetrieveRequest
 from app.instance import builtin_prompt_names, resolve_wp_id
-from app.retrieval.legacy import default_type
+from app.retrieval.legacy import analytics_retrieval_fields, default_type
 
 
 def prompt_kind(prompt_id: str | None) -> str:
@@ -52,10 +52,7 @@ def turn_fields(
         "prompt_id": body.prompt_preset_id,
         "retrieval_backend": backend,
         "use_sources": use_sources,
-        "msearch_collection": body.msearch_collection if backend == "msearch" and use_sources else None,
-        "msearch_mode": body.msearch_mode if backend == "msearch" else None,
-        "msearch_rescore": body.msearch_rescore if backend == "msearch" else None,
-        "msearch_min_confidence": body.msearch_min_confidence if backend == "msearch" else None,
+        **analytics_retrieval_fields(body, backend, use_sources),
         "top_k": body.top_k,
         "dense_weight": body.dense_weight,
         "bm25_weight": body.bm25_weight,
