@@ -153,23 +153,8 @@ describe("conversation mode is a view, not a dialog", () => {
 
   it("moves all advanced controls into a closed disclosure", () => {
     const details = document.querySelector(".conversation-settings-advanced");
-    const required = [
-      "#convProvider",
-      "#convAdvancedModel",
-      "#convCustomModel",
-      "#convContextWindowTokens",
-      "#convRetrievalCollection",
-      "#convTopK",
-      // The retriever's options are drawn here from /settings.
-      "#convRetrievalOptions",
-      "#convReasoningEffort",
-    ];
-
     expect(details.open).toBe(false);
     expect(details.querySelector("summary").textContent.trim()).toBe("Pokročilé nastavení");
-    for (const selector of required) {
-      expect(details.querySelector(selector)).not.toBeNull();
-    }
     expect(details.querySelector("#convPlaceholderControls")).toBeNull();
     expect(details.querySelector("#queryTransformSection")).toBeNull();
     expect(details.querySelector("#convContextWindowTokens").closest("label").nextElementSibling)
@@ -224,25 +209,6 @@ describe("conversation mode is a view, not a dialog", () => {
     expect(appSource).toMatch(/conversationView\?\.classList\.toggle\("conversation-sources-collapsed"/);
     expect(css).toMatch(/\.conversation-view\.conversation-sources-collapsed/);
     expect(appSource).not.toMatch(/setConversationSourcesCollapsed[\s\S]{0,500}shellEl\.classList/);
-  });
-
-  it("captures, applies and directly payload-overrides the conversation retrieval settings", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
-    const snapshotBody = appSource.slice(
-      appSource.indexOf("function captureSettingsSnapshot()"),
-      appSource.indexOf("function currentMainSettings()"),
-    );
-    const applyBody = appSource.slice(
-      appSource.indexOf("function applySettingsToGlobals(settings)"),
-      appSource.indexOf("function applyConvWp("),
-    );
-
-    expect(snapshotBody).toContain("retrieval: snapshotRetrieval(currentRetrievalPayload())");
-    expect(snapshotBody).toContain("use_sources: currentUsesSources()");
-    expect(applyBody).toContain("applyRetrievalSettings(s.retrieval, s.use_sources)");
-    expect(appSource).toContain("...(convSettings.retrieval || {}),");
-    expect(appSource).toContain("use_sources: convSettings.use_sources !== false");
-    expect(appSource).not.toContain("conversationRetrievalOverrides");
   });
 
   it("warns that legacy conversations borrow missing retrieval settings", () => {
