@@ -1,6 +1,7 @@
+import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # The browser's id for the shared items it saved ("owner-" + a UUID). It is
@@ -193,17 +194,54 @@ class SharedHistoryItem(BaseModel):
     note_edited_at: str | None = None
 
 
+_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.\-]*:")
+_SOURCE_URL_KEYS = ("url", "document_url", "source_url")
+_PAGE_RE = re.compile(r"[\w.\-\u2013, ]{1,32}")
+SHARED_LIST_MAX_ITEMS = 500
+
+
+def _is_web_url(value: Any) -> bool:
+    """True for http(s) and scheme-less (relative) URLs; false for javascript:, data: ..."""
+
+    if not isinstance(value, str):
+        return False
+    # Browsers ignore whitespace and control characters inside a scheme.
+    compact = "".join(ch for ch in value if ord(ch) > 32).lower()
+    return not _SCHEME_RE.match(compact) or compact.startswith(("http:", "https:"))
+
+
+def sanitize_source_fields(entry: Any) -> Any:
+    """Drop unsafe link and page values from a shared source or chunk metadata.
+
+    Other fields, including unknown ones, are kept verbatim; the browser escapes
+    them, but links and page numbers end up in markup attributes and text.
+    """
+
+    if not isinstance(entry, dict):
+        return entry
+    cleaned = dict(entry)
+    for key in _SOURCE_URL_KEYS:
+        if key in cleaned and cleaned[key] is not None and not _is_web_url(cleaned[key]):
+            cleaned[key] = None
+    page = cleaned.get("page_number")
+    if page is not None and not isinstance(page, (int, float)) and not (
+        isinstance(page, str) and _PAGE_RE.fullmatch(page)
+    ):
+        cleaned["page_number"] = None
+    return cleaned
+
+
 class SharedHistorySaveRequest(BaseModel):
     owner_id: str = Field(default="", max_length=OWNER_ID_MAX_LENGTH)
-    author_name: str = ""
+    author_name: str = Field(default="", max_length=200)
     note: str = ""
     question: str = ""
     answer: str = ""
     reasoning: str = ""
-    mode: str = ""
+    mode: str = Field(default="", max_length=32)
     settings: dict[str, Any] = Field(default_factory=dict)
-    sources: list[Any] = Field(default_factory=list)
-    retrieved_chunks: list[Any] = Field(default_factory=list)
+    sources: list[Any] = Field(default_factory=list, max_length=SHARED_LIST_MAX_ITEMS)
+    retrieved_chunks: list[Any] = Field(default_factory=list, max_length=SHARED_LIST_MAX_ITEMS)
     source_count: int = 0
     created_at: str = ""
     model_used: str | None = None
@@ -211,6 +249,21 @@ class SharedHistorySaveRequest(BaseModel):
     response_time_seconds: float | None = None
     token_budget: dict[str, Any] | None = None
     visibility: Literal["listed", "link"] = "listed"
+
+    @field_validator("sources")
+    @classmethod
+    def _clean_sources(cls, value: list[Any]) -> list[Any]:
+        return [sanitize_source_fields(entry) for entry in value]
+
+    @field_validator("retrieved_chunks")
+    @classmethod
+    def _clean_chunks(cls, value: list[Any]) -> list[Any]:
+        cleaned = []
+        for chunk in value:
+            if isinstance(chunk, dict) and isinstance(chunk.get("metadata"), dict):
+                chunk = {**chunk, "metadata": sanitize_source_fields(chunk["metadata"])}
+            cleaned.append(chunk)
+        return cleaned
 
 
 class SharedHistoryUpdateRequest(BaseModel):

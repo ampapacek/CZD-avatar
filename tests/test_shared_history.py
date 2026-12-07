@@ -121,6 +121,39 @@ class SharedHistoryEndpointTests(unittest.TestCase):
         self.assertEqual(stored["settings"]["nested"], {"a": 1, "list": [1, 2, 3]})
         self.assertEqual(stored["sources"][0]["meta"], {"page": 3})
 
+    def test_unsafe_links_and_page_numbers_in_sources_are_dropped(self) -> None:
+        self._create(
+            "Hostile",
+            owner_id="owner-a",
+            sources=[
+                {
+                    "title": "S",
+                    "document_url": "javascript:alert(1)",
+                    "source_url": " JaVa\tScRiPt:alert(1)",
+                    "url": "https://example.org/doc",
+                    "page_number": "<img src=x onerror=alert(1)>",
+                    "meta": {"keep": 1},
+                },
+                {"title": "Ok", "document_url": "/docs/a.pdf", "page_number": 12},
+            ],
+            retrieved_chunks=[{"text": "t", "metadata": {"source_url": "data:text/html,x", "page_number": "3-4"}}],
+        )
+        stored = self.client.get("/shared-history").json()[0]
+        hostile, fine = stored["sources"]
+        self.assertIsNone(hostile["document_url"])
+        self.assertIsNone(hostile["source_url"])
+        self.assertIsNone(hostile["page_number"])
+        self.assertEqual(hostile["url"], "https://example.org/doc")
+        self.assertEqual(hostile["meta"], {"keep": 1})
+        self.assertEqual((fine["document_url"], fine["page_number"]), ("/docs/a.pdf", 12))
+        metadata = stored["retrieved_chunks"][0]["metadata"]
+        self.assertIsNone(metadata["source_url"])
+        self.assertEqual(metadata["page_number"], "3-4")
+
+    def test_oversized_source_lists_are_rejected(self) -> None:
+        response = self.client.post("/shared-history", json={"sources": [{}] * 501})
+        self.assertEqual(response.status_code, 422)
+
     def test_owner_can_delete_without_password(self) -> None:
         created = self._create("Mine", owner_id="owner-a")
         deleted = self.client.delete(
