@@ -5,6 +5,7 @@ from app.chat.prompts import (
     OptionDef,
     PlaceholderDef,
     build_messages,
+    template_placeholder_names,
     resolve_placeholder_defs,
 )
 
@@ -104,6 +105,38 @@ class PlaceholderEngineTests(unittest.TestCase):
         self.assertIn("Délka: Buď stručný.", messages[0]["content"])
         self.assertIn("{avatar_name}", messages[0]["content"])
         self.assertIn("{audience}", messages[-1]["content"])
+
+    def _render(self, system: str) -> str:
+        messages = build_messages(
+            question="Q",
+            retrieved_chunks=[],
+            placeholder_defs={"a": CUSTOM_DEF},
+            selections={},
+            system_prompt=system,
+            user_prompt_template="{question}",
+        )
+        return messages[0]["content"]
+
+    def test_attribute_index_spec_and_conversion_are_not_evaluated(self) -> None:
+        for template in (
+            "{x.__class__}",
+            "{x[0]}",
+            "{a.b}",
+            "{a.__class__}",
+            "{a[0]}",
+            "{a:>999999}",
+            "{a!r}",
+            "{question.__init__.__globals__}",
+        ):
+            self.assertEqual(template, self._render(template), template)
+
+    def test_normal_placeholders_and_brace_escapes_still_work(self) -> None:
+        self.assertEqual("Žádné. a {a} a {question}", self._render("{a} a {{a}} a {question}"))
+        self.assertEqual("{ a }", self._render("{ a }"))
+
+    def test_template_placeholder_names_matches_renderer(self) -> None:
+        names = template_placeholder_names("{a} {{b}} {c.d} {e[0]} {f!r} {g:>3} {_h1}")
+        self.assertEqual({"a", "_h1"}, names)
 
 
 class ResolutionTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import string
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -202,23 +202,11 @@ def build_messages(
     return messages
 
 
-class _UnknownPlaceholder(str):
-    def __new__(cls, key: str) -> "_UnknownPlaceholder":
-        value = super().__new__(cls, f"{{{key}}}")
-        value.key = key
-        return value
-
-    def __format__(self, format_spec: str) -> str:
-        if not format_spec:
-            return str(self)
-        return f"{{{self.key}:{format_spec}}}"
-
-
-class _PromptTemplateValues(dict):
-    def __missing__(self, key: str) -> _UnknownPlaceholder:
-        # An undeclared placeholder (a token with no def anywhere and not a
-        # system placeholder) renders literally; it is never an error.
-        return _UnknownPlaceholder(key)
+# A template token is ``{name}`` with a plain identifier; ``{{`` and ``}}`` are
+# escaped braces. Everything else (attribute access, indexing, format specs,
+# conversions, stray braces) is literal text. Templates are user-controlled, so
+# they must never go through str.format machinery.
+_TEMPLATE_TOKEN_RE = re.compile(r"\{\{|\}\}|\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 def _render_prompt_template(
@@ -231,25 +219,26 @@ def _render_prompt_template(
     values.update(system_values)
     for name, definition in placeholder_defs.items():
         values[name] = substitute_value(definition, selections.get(name))
-    try:
-        formatter = string.Formatter()
-        return formatter.vformat(template, (), _PromptTemplateValues(values)).strip()
-    except (IndexError, ValueError):
-        return template.strip()
+
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token == "{{":
+            return "{"
+        if token == "}}":
+            return "}"
+        return values.get(match.group(1), token)
+
+    return _TEMPLATE_TOKEN_RE.sub(replace, template).strip()
 
 
 def template_placeholder_names(template: str) -> set[str]:
     """Return the set of ``{name}`` tokens referenced by a template."""
 
-    names: set[str] = set()
-    formatter = string.Formatter()
-    try:
-        for _literal, field_name, _format_spec, _conversion in formatter.parse(template):
-            if field_name:
-                names.add(field_name.split(".")[0].split("[")[0])
-    except (IndexError, ValueError):
-        return names
-    return names
+    return {
+        match.group(1)
+        for match in _TEMPLATE_TOKEN_RE.finditer(template)
+        if match.group(1)
+    }
 
 
 def format_context(chunks: list[Snippet]) -> str:
