@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app.chat.prompts import OptionDef, PlaceholderDef
+from app.stores.files import atomic_write_text, file_lock
 
 
 VALID_KINDS = {"select", "text"}
@@ -137,6 +138,20 @@ def save_placeholder(
     options: list[dict[str, str]] | None = None,
     owner_id: str | None = None,
 ) -> dict[str, Any]:
+    with file_lock(path):
+        return _save_placeholder_locked(path, name, label, kind, help, default, options, owner_id)
+
+
+def _save_placeholder_locked(
+    path: Path,
+    name: str,
+    label: str,
+    kind: str,
+    help: str | None,
+    default: str,
+    options: list[dict[str, str]] | None,
+    owner_id: str | None,
+) -> dict[str, Any]:
     placeholders = load_placeholders(path)
     resolved_name = _slugify(name)
     existing = next((item for item in placeholders if item["name"] == resolved_name), None)
@@ -163,6 +178,11 @@ def save_placeholder(
 
 
 def delete_placeholder(path: Path, name: str) -> bool:
+    with file_lock(path):
+        return _delete_placeholder_locked(path, name)
+
+
+def _delete_placeholder_locked(path: Path, name: str) -> bool:
     placeholders = load_placeholders(path)
     next_items = [item for item in placeholders if item["name"] != name]
     if len(next_items) == len(placeholders):
@@ -172,10 +192,9 @@ def delete_placeholder(path: Path, name: str) -> bool:
 
 
 def _write_placeholders(path: Path, placeholders: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    atomic_write_text(
+        path,
         json.dumps({"placeholders": placeholders}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
     )
 
 

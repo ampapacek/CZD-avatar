@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.chat.query_transforms import normalize_query_transform
+from app.stores.files import atomic_write_text, file_lock
 from app.instance import builtin_prompt_names, default_wp_id
 
 
@@ -35,6 +36,33 @@ def load_builtin_prompt_overrides(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def save_prompt_preset(
+    path: Path,
+    name: str,
+    system_prompt: str,
+    user_prompt_template: str,
+    wp_id: str | None = None,
+    note: str = "",
+    placeholders: dict[str, Any] | None = None,
+    query_transform: dict[str, Any] | None = None,
+    preset_id: str | None = None,
+    owner_id: str | None = None,
+) -> dict[str, Any]:
+    with file_lock(path):
+        return _save_prompt_preset_locked(
+            path,
+            name,
+            system_prompt,
+            user_prompt_template,
+            wp_id,
+            note,
+            placeholders,
+            query_transform,
+            preset_id,
+            owner_id,
+        )
+
+
+def _save_prompt_preset_locked(
     path: Path,
     name: str,
     system_prompt: str,
@@ -83,6 +111,11 @@ def save_prompt_preset(
 
 
 def delete_prompt_preset(path: Path, preset_id: str) -> bool:
+    with file_lock(path):
+        return _delete_prompt_preset_locked(path, preset_id)
+
+
+def _delete_prompt_preset_locked(path: Path, preset_id: str) -> bool:
     presets = load_prompt_presets(path)
     next_presets = [preset for preset in presets if preset["id"] != preset_id]
     if len(next_presets) == len(presets):
@@ -99,20 +132,22 @@ def save_builtin_prompt_override(
     normalized = normalize_query_transform(query_transform)
     if normalized is None:
         raise ValueError("A query transformation is required.")
-    overrides = load_builtin_prompt_overrides(path)
-    record = {"query_transform": normalized}
-    overrides[prompt_id] = record
-    _write_document(path, load_prompt_presets(path), overrides)
+    with file_lock(path):
+        overrides = load_builtin_prompt_overrides(path)
+        record = {"query_transform": normalized}
+        overrides[prompt_id] = record
+        _write_document(path, load_prompt_presets(path), overrides)
     return record
 
 
 def delete_builtin_prompt_override(path: Path, prompt_id: str) -> bool:
-    overrides = load_builtin_prompt_overrides(path)
-    if prompt_id not in overrides:
-        return False
-    del overrides[prompt_id]
-    _write_document(path, load_prompt_presets(path), overrides)
-    return True
+    with file_lock(path):
+        overrides = load_builtin_prompt_overrides(path)
+        if prompt_id not in overrides:
+            return False
+        del overrides[prompt_id]
+        _write_document(path, load_prompt_presets(path), overrides)
+        return True
 
 
 def _write_presets(path: Path, presets: list[dict[str, Any]]) -> None:
@@ -124,15 +159,14 @@ def _write_document(
     presets: list[dict[str, Any]],
     builtin_overrides: dict[str, dict[str, Any]],
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    atomic_write_text(
+        path,
         json.dumps(
             {"presets": presets, "builtin_overrides": builtin_overrides},
             ensure_ascii=False,
             indent=2,
         )
         + "\n",
-        encoding="utf-8",
     )
 
 
