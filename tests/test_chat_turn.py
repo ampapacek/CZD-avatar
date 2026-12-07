@@ -120,7 +120,9 @@ class RunTurnTest(unittest.TestCase):
         events = list(events)
 
         self.assertEqual([event.kind for event in events], [STATUS, ERROR])
-        self.assertEqual(events[1].payload, {"detail": "upstream exploded"})
+        detail = events[1].payload["detail"]
+        self.assertNotIn("upstream exploded", detail)
+        self.assertIn("kód ", detail)
         self.assertEqual(self.analytics.records[0]["status"], "error")
 
     def test_an_unresolved_model_is_reported_inside_the_stream(self) -> None:

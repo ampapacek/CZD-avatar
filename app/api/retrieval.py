@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from app.analytics import error_code as analytics_error_code, ms, request_context
 from app.api import deps
+from app.chat.errors import public_error
 from app.api.streaming import iterate_and_close
 from app.chat.request import resolve_retrieval
 from app.models import RetrieveRequest, RetrieveResponse
@@ -52,7 +53,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         raise
     except Exception as exc:
         deps.analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), http_status=500, error_code="retrieval_error")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=public_error(exc, context="Retrieve")) from exc
     deps.analytics.event("turn", context, **fields, status="ok", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, http_status=200, error_code=None)
     return RetrieveResponse(
         question=request.question,
@@ -146,7 +147,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             raise
         except Exception as exc:
             logger.exception("Streaming retrieve failed")
-            yield deps.sse_event("error", {"detail": str(exc)})
+            yield deps.sse_event("error", {"detail": public_error(exc, context="Streaming retrieve")})
             deps.analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, http_status=200, error_code="retrieval_error")
 
     return StreamingResponse(

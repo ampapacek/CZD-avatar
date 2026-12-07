@@ -35,6 +35,7 @@ from app.analytics import (
     text_lengths,
 )
 from app.chat import answer_cache
+from app.chat.errors import public_error
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.answer_cache import AnswerCache, replay_pieces
 from app.chat.conversation import conversation_compaction_needed, resolve_conversation_context
@@ -651,7 +652,7 @@ def run_turn(
             raise
         except Exception as exc:
             logger.exception("Chat failed")
-            yield TurnEvent(ERROR, {"detail": str(exc)}, 500)
+            yield TurnEvent(ERROR, {"detail": public_error(exc, context="Chat")}, 500)
             report(
                 started, turn_fields, "error",
                 http_status=500, **stage_timings(),

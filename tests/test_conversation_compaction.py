@@ -198,7 +198,8 @@ class ConversationCompactionTests(unittest.TestCase):
         self.assertEqual(result.history, messages)
         self.assertIsNone(result.summary)
         self.assertEqual(result.folded_message_count, 0)
-        self.assertIn("The read operation timed out", result.warning)
+        self.assertIn("raw recent history was used", result.warning)
+        self.assertNotIn("timed out", result.warning)
 
     def test_summariser_failure_keeps_the_previous_summary(self) -> None:
         self.llm.error = RuntimeError("boom")

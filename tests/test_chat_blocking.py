@@ -168,7 +168,8 @@ class BlockingChatErrorTests(BlockingChatTestCase):
         response = self.ask()
 
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()["detail"], "upstream died")
+        self.assertNotIn("upstream died", response.json()["detail"])
+        self.assertIn("kód ", response.json()["detail"])
         self.assertEqual(self.cache.count(), 0)
 
 
@@ -291,7 +292,8 @@ class ScriptTests(BlockingChatTestCase):
         with self.assertRaises(SystemExit) as raised:
             self.run_script(ask, "Kdo byl Jan Hus?")
 
-        self.assertEqual(str(raised.exception), "Error: upstream died")
+        self.assertTrue(str(raised.exception).startswith("Error: Interní chyba"))
+        self.assertNotIn("upstream died", str(raised.exception))
 
     def test_batch_answers_writes_every_answer(self) -> None:
         from scripts import batch_answers

@@ -3,12 +3,15 @@ rolling summary of what was folded out of it."""
 
 from __future__ import annotations
 
+import logging
 from contextlib import nullcontext
 from dataclasses import dataclass
 
 from app.analytics import bind_context, current_context
 from app.chat.token_budget import PromptBudgetConfig, conversation_history_tokens, truncate_text_to_token_limit
 from app.llm.client import LLMClient
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,7 @@ def resolve_conversation_context(
             base_url=base_url,
         )
     except Exception as exc:
+        logger.warning("Conversation compression failed: %r", exc)
         # Compaction is an optimisation: on failure fall back to sending the
         # tail as it is rather than losing the turn.
         if clean_summary:
@@ -75,13 +79,13 @@ def resolve_conversation_context(
                 summary=clean_summary,
                 warning=(
                     "Conversation compression failed; the previous compressed summary "
-                    f"was used instead: {exc}"
+                    "was used instead."
                 ),
             )
         return ConversationContext(
             history=clean_history,
             summary=None,
-            warning=f"Conversation compression failed; raw recent history was used instead: {exc}",
+            warning="Conversation compression failed; raw recent history was used instead.",
         )
 
     return ConversationContext(
