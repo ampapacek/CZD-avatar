@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from app.analytics import request_context
 from app.api import deps
+from app.api.streaming import iterate_and_close
 from app.auth import count_request, history_storage_off
 from app.chat import answer_cache
 from app.chat.answer_cache import cache_key as answer_cache_key, is_cacheable as answer_is_cacheable
@@ -86,7 +87,7 @@ def chat_cache_key(request: ChatRequest) -> str | None:
 def chat_stream(request: ChatRequest, http_request: Request) -> StreamingResponse:
     events, quota_headers = chat_events(request, http_request)
     return StreamingResponse(
-        events,
+        iterate_and_close(events),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

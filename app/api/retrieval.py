@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from app.analytics import error_code as analytics_error_code, ms, request_context
 from app.api import deps
+from app.api.streaming import iterate_and_close
 from app.chat.request import resolve_retrieval
 from app.models import RetrieveRequest, RetrieveResponse
 
@@ -149,7 +150,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
             deps.analytics.event("turn", context, **fields, status="error", duration_ms=ms(time.perf_counter() - started), total_ms=ms(time.perf_counter() - started), retrieval_ms=retrieval_ms, rerank_ms=rerank_ms, http_status=200, error_code="retrieval_error")
 
     return StreamingResponse(
-        event_stream(),
+        iterate_and_close(event_stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
