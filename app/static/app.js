@@ -7545,18 +7545,26 @@ function conversationRewriteEnabled(conversation) {
   return conversation?.rewrite_query_for_retrieval !== false;
 }
 
-function updateConversation(updatedConversation) {
+function updateConversation(updatedConversation, { select = true } = {}) {
   const conversations = getConversationEntries();
   const nextConversations = conversations.map((entry) =>
     entry.id === updatedConversation.id ? updatedConversation : entry,
   );
   nextConversations.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const savedConversations = setConversationEntries(nextConversations);
-  selectedConversationId = updatedConversation.id;
+  if (select) {
+    selectedConversationId = updatedConversation.id;
+  }
   if (!savedConversations.some((entry) => entry.id === selectedConversationId)) {
     selectedConversationId = savedConversations[0]?.id ?? null;
   }
   return storageSaveSucceeded.get(CONVERSATION_STORAGE_KEY) === true;
+}
+
+// Updates from a streaming turn must not pull the view back to its thread when
+// the reader has opened another one meanwhile.
+function updateStreamingConversation(updatedConversation) {
+  return updateConversation(updatedConversation, { select: false });
 }
 
 // Deleting is a per-item action in the list, so it names the thread it is about
@@ -8801,7 +8809,7 @@ async function submitConversationTurn() {
         createdAt: new Date().toISOString(),
       });
     }
-    updateConversation({
+    updateStreamingConversation({
       ...liveConversation,
       rewrite_query_for_retrieval: rewriteQueryForRetrieval,
       updatedAt: new Date().toISOString(),
@@ -8817,7 +8825,7 @@ async function submitConversationTurn() {
     }
     const messages = [...liveConversation.messages];
     messages[messages.length - 1] = { ...lastMessage, reasoning_streaming: false };
-    updateConversation({ ...liveConversation, messages });
+    updateStreamingConversation({ ...liveConversation, messages });
     renderConversationWorkspace();
   };
   let latestSources = [];
@@ -8895,7 +8903,7 @@ async function submitConversationTurn() {
           createdAt: new Date().toISOString(),
         });
       }
-      updateConversation({
+      updateStreamingConversation({
         ...liveConversation,
         rewrite_query_for_retrieval: rewriteQueryForRetrieval,
         updatedAt: new Date().toISOString(),
@@ -8964,7 +8972,7 @@ async function submitConversationTurn() {
         // The server folded this many of the messages we uploaded, so stop
         // uploading them. The marker only ever moves forward.
         const foldedNow = Number(data.conversation_folded_message_count) || 0;
-        updateConversation({
+        updateStreamingConversation({
           ...liveConversation,
           conversation_summary: data.conversation_summary || liveConversation.conversation_summary || "",
           conversation_compacted_through: compactedThrough + foldedNow,
@@ -8983,7 +8991,7 @@ async function submitConversationTurn() {
     const failedConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id) || workingConversation;
     const tokenBudgetRejected = Avatar.isTokenBudgetErrorDetail(error.detail);
     if (tokenBudgetRejected) {
-      updateConversation({
+      updateStreamingConversation({
         ...failedConversation,
         title: conversation.messages.length ? failedConversation.title : conversation.title,
         updatedAt: new Date().toISOString(),
@@ -8994,7 +9002,7 @@ async function submitConversationTurn() {
         conversationQuestion.value = prompt;
       }
     } else {
-      updateConversation({
+      updateStreamingConversation({
         ...failedConversation,
         updatedAt: new Date().toISOString(),
         rewrite_query_for_retrieval: rewriteQueryForRetrieval,
