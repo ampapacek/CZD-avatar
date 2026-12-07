@@ -136,7 +136,7 @@
 
           <label class="field question-field">
             <span>Otázka</span>
-            <textarea id="question" rows="3" required></textarea>
+            <textarea id="question" rows="3" maxlength="20000" required></textarea>
           </label>
           <div id="answerWelcomeExamples" class="answer-welcome-examples" hidden>
             <p class="answer-welcome-label">Zkus například</p>
@@ -425,7 +425,7 @@
                   </svg>
                 </span>
               </button>
-              <textarea id="conversationQuestion" rows="1" placeholder="Zeptej se navazující otázku." required></textarea>
+              <textarea id="conversationQuestion" rows="1" maxlength="20000" placeholder="Zeptej se navazující otázku." required></textarea>
               <div class="conversation-composer-actions">
                 <span class="conversation-hint">Odeslat: <kbd id="conversationSubmitShortcut">⌘</kbd> + <kbd>Enter</kbd></span>
                 <button id="conversationSubmitButton" class="primary" type="submit">Odeslat</button>

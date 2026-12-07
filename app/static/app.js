@@ -1247,9 +1247,14 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   if (activeQueryController) {
     return;
   }
+  // Whitespace only is no question; the textarea's `required` accepts it.
+  if (!question.value.trim()) {
+    question.focus();
+    return;
+  }
   const controller = new AbortController();
   // The question as asked now: the box can be edited while the answer streams.
-  const askedQuestion = question.value;
+  const askedQuestion = question.value.trim();
   const turnId = activeQueryTransformTurnId() || newAnalyticsId();
   activeQueryController = controller;
   submitButton.disabled = true;

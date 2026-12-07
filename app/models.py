@@ -7,6 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 # The browser's id for the shared items it saved ("owner-" + a UUID). It is
 # stored with every item, so its length is bounded like the rest of the item.
 OWNER_ID_MAX_LENGTH = 128
+# Generous limits for what a person types or edits; a request over them is a 422.
+QUESTION_MAX_LENGTH = 20_000
+PROMPT_MAX_LENGTH = 32_000
+HISTORY_CONTENT_MAX_LENGTH = 32_000
 
 
 class RerankRequest(BaseModel):
@@ -43,7 +47,7 @@ class RetrieveRequest(BaseModel):
     # old client's retrieval fields would otherwise fall back to the defaults.
     model_config = ConfigDict(extra="forbid")
 
-    question: str
+    question: str = Field(max_length=QUESTION_MAX_LENGTH)
     retrieval_query: str | None = None
     wp_id: str | None = None
     retrieval: RetrievalRequest = Field(default_factory=RetrievalRequest)
@@ -54,11 +58,17 @@ class RetrieveRequest(BaseModel):
     query_transform_kind: Literal["llm", "other"] | None = None
 
 
+def _nonblank_question(value: str) -> str:
+    if not value.strip():
+        raise ValueError("The question must not be empty.")
+    return value
+
+
 class ChatRequest(BaseModel):
     # As RetrieveRequest: unknown fields are refused.
     model_config = ConfigDict(extra="forbid")
 
-    question: str
+    question: str = Field(max_length=QUESTION_MAX_LENGTH)
     retrieval_query: str | None = None
     use_retrieval_query_for_answer: bool = False
     wp_id: str | None = None
@@ -72,8 +82,8 @@ class ChatRequest(BaseModel):
     # highest-precedence source in resolution. Populated by the frontend from the
     # selected prompt's inline ``placeholders`` map.
     placeholder_defs: dict[str, Any] | None = None
-    system_prompt: str | None = None
-    user_prompt_template: str | None = None
+    system_prompt: str | None = Field(default=None, max_length=PROMPT_MAX_LENGTH)
+    user_prompt_template: str | None = Field(default=None, max_length=PROMPT_MAX_LENGTH)
     conversation_history: list[dict[str, str]] = Field(default_factory=list)
     conversation_summary: str | None = None
     admin_password: str | None = None
@@ -100,6 +110,19 @@ class ChatRequest(BaseModel):
     # Generate a fresh answer even when the answer cache has one ("Vygenerovat
     # znovu"); the new answer replaces the cached one.
     bypass_cache: bool = False
+
+    @field_validator("question")
+    @classmethod
+    def _question_not_blank(cls, value: str) -> str:
+        return _nonblank_question(value)
+
+    @field_validator("conversation_history")
+    @classmethod
+    def _history_not_oversized(cls, value: list[dict[str, str]]) -> list[dict[str, str]]:
+        for turn in value:
+            if len(turn.get("content") or "") > HISTORY_CONTENT_MAX_LENGTH:
+                raise ValueError("A conversation message is too long.")
+        return value
 
 
 class OptionDef(BaseModel):
