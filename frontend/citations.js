@@ -1,3 +1,5 @@
+import { safeHttpUrl } from "./safe-url.js";
+
 const CITATION_PATTERN = /^\[\^([A-Z]{1,3}\d+)\]|^\[([A-Z]{1,3}\d+)\]/;
 const FOOTNOTE_DEFINITION_PATTERN = /^\[\^[A-Z]{1,3}\d+\]:/;
 const SOURCES_HEADING_PATTERN = /^(?:#{1,6}\s*)?Použité zdroje:?\s*$/i;
@@ -77,7 +79,7 @@ export function renderCitationOverview(orderedCitationIds, citationMap, escapeHt
     if (!source) return "";
     const title = escapeHtml(source.title || citationId);
     const page = source.page_number ? `, str. ${escapeHtml(source.page_number)}` : "";
-    const targetUrl = source.document_url || source.source_url || source.url;
+    const targetUrl = safeHttpUrl(source.document_url) || safeHttpUrl(source.source_url) || safeHttpUrl(source.url);
     const titleHtml = targetUrl
       ? `<a href="${escapeHtml(targetUrl)}" target="_blank" rel="noreferrer">${title}</a>`
       : title;

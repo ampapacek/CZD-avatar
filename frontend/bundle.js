@@ -20,3 +20,4 @@ export * from "./source-mode.js";
 export * from "./answer-cache.js";
 export * from "./history-store.js";
 export * from "./retrieval-options.js";
+export * from "./safe-url.js";

@@ -6871,11 +6871,11 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
         source.source_kind === "msearch"
           ? ""
           : escapeHtml(source.source_path_display || trimSourcePath(source.source_path || ""));
-      const page = source.page_number ? `str. ${source.page_number}` : "";
+      const page = source.page_number ? `str. ${escapeHtml(source.page_number)}` : "";
       const citationText = source.source_citation || chunk?.metadata?.source_citation || "";
       const citationLine = citationText ? `<p class="source-citation">${escapeHtml(citationText)}</p>` : "";
-      const documentUrl = source.document_url || source.url;
-      const sourceUrl = source.source_url && source.source_url !== documentUrl ? source.source_url : null;
+      const documentUrl = Avatar.safeHttpUrl(source.document_url) || Avatar.safeHttpUrl(source.url);
+      const sourceUrl = source.source_url && source.source_url !== documentUrl ? Avatar.safeHttpUrl(source.source_url) : "";
       const url = documentUrl ? `<a href="${escapeHtml(documentUrl)}" target="_blank" rel="noreferrer">Dokument</a>` : "";
       const metaUrl = sourceUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noreferrer">Zdroj</a>` : "";
       const locationLine = [path, page, url, metaUrl].filter(Boolean).join(" · ");
