@@ -1242,7 +1242,14 @@ function runQueryStatusText(retrieveOnlyMode) {
 
 // `bypassCache`: "Vygenerovat znovu" after an answer from the answer cache.
 async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
+  // A second submit (Ctrl+Enter bypasses the disabled button) must not start a
+  // second stream while one is running.
+  if (activeQueryController) {
+    return;
+  }
   const controller = new AbortController();
+  // The question as asked now: the box can be edited while the answer streams.
+  const askedQuestion = question.value;
   const turnId = activeQueryTransformTurnId() || newAnalyticsId();
   activeQueryController = controller;
   submitButton.disabled = true;
@@ -1258,7 +1265,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   streamedAnswerText = "";
   currentAnswerSources = [];
   currentRetrievedChunks = [];
-  currentRetrievalQuery = question.value;
+  currentRetrievalQuery = askedQuestion;
   currentAnswerQuestion = "";
   currentOmittedChunks = [];
   currentBaselineChunks = [];
@@ -1294,7 +1301,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
     await prepareAutomaticQueryTransform(controller.signal, turnId);
     statusEl.textContent = runQueryStatusText(retrieveOnlyMode);
     if (retrieveOnlyMode) {
-      const payload = buildRetrievePayload();
+      const payload = buildRetrievePayload({ question: askedQuestion });
       currentRetrievalQuery = payload.retrieval_query || payload.question;
       const data = await streamRetrieveWithHandlers(payload, {
         onPreliminarySources(prelimData) {
@@ -1327,7 +1334,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       currentAnswerSources = data.sources || chunksToSources(currentRetrievedChunks);
       completeMainSources(currentAnswerSources, currentRetrievedChunks, "");
       currentAnswerHistoryId = saveHistoryEntry({
-        question: question.value,
+        question: askedQuestion,
         mode: "retrieve",
         answer: "Zobrazuji pouze nalezené dokumenty. Generování odpovědi bylo vypnuté.",
         sourceCount: currentRetrievedChunks.length,
@@ -1338,7 +1345,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       });
       renderAnswerShare();
     } else {
-      const payload = buildRequestPayload();
+      const payload = buildRequestPayload({ question: askedQuestion });
       currentRetrievalQuery = payload.retrieval_query || payload.question;
       // Record the verbatim prompt actually used so history/sharing can always
       // show it. The payload sends null when the prompt equals the built-in
@@ -1431,7 +1438,6 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       currentReasoning = data.reasoning || currentReasoning;
       renderReasoning(currentReasoning);
       completeMainSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
-      const askedQuestion = question.value;
       currentAnswerContinuation = {
         title: shortenText(askedQuestion, 64),
         question: askedQuestion,
@@ -1457,7 +1463,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       };
       updateAnswerActions();
       currentAnswerHistoryId = saveHistoryEntry({
-        question: question.value,
+        question: askedQuestion,
         mode: "chat",
         answer: data.answer || streamedAnswerText,
         sourceCount: data.retrieved_chunks?.length || 0,
@@ -7382,6 +7388,10 @@ function maybeSubmitOnCommandEnter(event, targetForm) {
     return;
   }
   event.preventDefault();
+  // requestSubmit skips the disabled state of the button, so mirror it here.
+  if (targetForm.querySelector('[type="submit"]')?.disabled) {
+    return;
+  }
   targetForm.requestSubmit();
 }
 
@@ -8688,6 +8698,9 @@ function setConversationRequestStatus(message, { error = false } = {}) {
 }
 
 async function submitConversationTurn() {
+  if (activeConversationController) {
+    return;
+  }
   const prompt = conversationQuestion.value.trim();
   if (!prompt) {
     return;
