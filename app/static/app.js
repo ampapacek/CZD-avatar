@@ -2213,15 +2213,10 @@ llmProvider.addEventListener("change", () => {
   const providerId = normalizeProviderId(llmProvider.value);
   llmSettingsState.selected_provider = providerId;
   loadProviderValues(providerId, { preferStored: true });
-  // Start from the new provider's own default, not the previous provider's model.
-  const switchedProvider = selectedProviderConfig(appSettings);
-  const switchedView = Avatar.modelSelectorView(switchedProvider, {
-    unlocked: customModelAllowed(switchedProvider),
-    showAll: showAllCuratedModels.checked,
-    currentModel: switchedProvider?.default_model || "",
-  });
+  // Start from the model remembered for the new provider, else its default;
+  // never the previous provider's model.
   refreshModelOptions(appSettings, {
-    currentModel: Avatar.modelForProviderSwitch(switchedProvider, switchedView.models),
+    currentModel: rememberedModelForProvider(selectedProviderConfig(appSettings)),
   });
   updateContextWindowForSelectedModel();
   populateCollections(retrievalCollection.value);
@@ -2525,6 +2520,11 @@ function persistLlmSettings() {
   const providerSettings = { ...(llmSettingsState.provider_settings || {}) };
   const selectedSettings = { ...(providerSettings[providerId] || {}) };
   selectedSettings.custom_model = customModel.value.trim();
+  // The selector's value ("__custom__" for "Jiný"), restored after a reload or
+  // when switching back to this provider. Empty before the options are filled.
+  if (model.value) {
+    selectedSettings.model = model.value;
+  }
   providerSettings[providerId] = selectedSettings;
   providerSettings[CUSTOM_PROVIDER_ID] = {
     ...(providerSettings[CUSTOM_PROVIDER_ID] || {}),
@@ -3342,7 +3342,9 @@ function syncProviderOptionsToWp(preferredProvider = llmSettingsState.selected_p
   populateProviderOptions(getLlmProviders(appSettings), preferredProvider);
   if (llmProvider.value !== before) {
     loadProviderValues(llmProvider.value, { preferStored: true });
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appSettings, {
+      currentModel: rememberedModelForProvider(selectedProviderConfig(appSettings)),
+    });
     updateContextWindowForSelectedModel();
   }
 }
@@ -3412,9 +3414,11 @@ function refreshModelOptions(settings = appSettings, { currentModel: forcedModel
   const provider = selectedProviderConfig(settings);
   const browserApiKeyProvided = Boolean(selectedProviderApiKey(provider?.id));
   const unlocked = customModelAllowed(provider);
+  // An empty selector (the first fill after a page load) restores the model
+  // remembered for this provider.
   const currentModel = forcedModel !== null
     ? forcedModel
-    : model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || provider?.default_model || "";
+    : model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || rememberedModelForProvider(provider);
   const view = Avatar.modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
   curatedModelFilter.hidden = !view.filterAvailable;
   curatedModelFilterNote.hidden = !view.filterAvailable || showAllCuratedModels.checked;
@@ -3425,6 +3429,26 @@ function refreshModelOptions(settings = appSettings, { currentModel: forcedModel
   llmBaseUrl.value = selectedProviderBaseUrl(provider?.id) || providerBaseUrl;
   updateLlmPolicyNote(settings.llm_policy, unlocked, browserApiKeyProvided);
   updateContextWindowForSelectedModel();
+}
+
+// The model this browser last chose for `provider` while the selector still
+// offers it, else the provider's default.
+function rememberedModelForProvider(provider) {
+  const stored = selectedProviderSettings(provider?.id);
+  const storedModel = String(stored.model || "");
+  const storedCustomModel = String(stored.custom_model || "");
+  const unlocked = customModelAllowed(provider);
+  const view = Avatar.modelSelectorView(provider, {
+    unlocked,
+    showAll: showAllCuratedModels.checked,
+    currentModel: storedModel === CUSTOM_MODEL_VALUE ? storedCustomModel : storedModel,
+  });
+  return Avatar.restoredModel(provider, view.models, {
+    storedModel,
+    storedCustomModel,
+    allowCustom: unlocked,
+    customChoice: CUSTOM_MODEL_VALUE,
+  });
 }
 
 // System placeholders are filled by the server and never surfaced as a control.

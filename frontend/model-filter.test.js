@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { curatedModels, modelForProviderSwitch, modelSelectorView } from "./model-filter.js";
+import { curatedModels, modelForProviderSwitch, modelSelectorView, restoredModel } from "./model-filter.js";
 
 describe("curated model catalogue", () => {
   it("replaces older versions within a variant using numeric comparison", () => {
@@ -129,5 +129,30 @@ describe("modelForProviderSwitch", () => {
     expect(modelForProviderSwitch({ default_model: "x" }, ["a", "b"])).toBe("a");
     expect(modelForProviderSwitch({ default_model: "x" }, [])).toBe("x");
     expect(modelForProviderSwitch(null, [])).toBe("");
+  });
+});
+
+describe("restoredModel", () => {
+  const provider = { default_model: "b" };
+  const custom = "__custom__";
+
+  it("restores the remembered model while it is offered", () => {
+    expect(restoredModel(provider, ["a", "b", "c"], { storedModel: "c", customChoice: custom })).toBe("c");
+  });
+
+  it("falls back to the provider default when the remembered model is gone", () => {
+    expect(restoredModel(provider, ["a", "b"], { storedModel: "c", customChoice: custom })).toBe("b");
+    expect(restoredModel({ default_model: "x" }, ["a", "b"], { storedModel: "c", customChoice: custom })).toBe("a");
+  });
+
+  it("uses the default when nothing was remembered", () => {
+    expect(restoredModel(provider, ["a", "b"], { customChoice: custom })).toBe("b");
+  });
+
+  it("restores a free-text model only while custom models are allowed", () => {
+    const stored = { storedModel: custom, storedCustomModel: " vendor/own-model ", customChoice: custom };
+    expect(restoredModel(provider, ["a", "b"], { ...stored, allowCustom: true })).toBe("vendor/own-model");
+    expect(restoredModel(provider, ["a", "b"], { ...stored, allowCustom: false })).toBe("b");
+    expect(restoredModel(provider, ["a", "b"], { ...stored, storedCustomModel: "", allowCustom: true })).toBe("b");
   });
 });

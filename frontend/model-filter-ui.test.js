@@ -6,7 +6,7 @@ const source = readFileSync("app/static/app.js", "utf8");
 
 // Run the actual selector functions and change listeners with the served bundle
 // and page markup. Stub only unrelated settings, token-budget and API work.
-function selector() {
+function selector({ stored = {} } = {}) {
   const dom = new JSDOM(readFileSync("app/static/index.html", "utf8"), { runScripts: "outside-only" });
   const w = dom.window;
   w.eval(readFileSync("app/static/avatar.bundle.js", "utf8"));
@@ -23,6 +23,8 @@ function selector() {
   w.selectedProviderConfig = () => w.provider;
   w.customModelAllowed = () => w.unlocked;
   w.selectedProviderApiKey = w.selectedProviderBaseUrl = () => "";
+  // What the browser remembered for the provider (`provider_settings[id]`).
+  w.selectedProviderSettings = () => stored;
   w.escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
   w.updateCustomModelVisibility = w.updateLlmPolicyNote = w.updateContextWindowForSelectedModel = w.persistLlmSettings = w.renderCacheButton = () => {};
   w.eval(source.slice(source.indexOf("function populateModels("), source.indexOf("// System placeholders are filled by the server and never surfaced")));
@@ -82,5 +84,31 @@ describe("curated model selector integration", () => {
     w.refreshModelOptions();
     expect(w.curatedModelFilter.hidden).toBe(true);
     expect([...w.model.options].map((o) => o.value)).toContain("anthropic/claude-opus-5.5");
+  });
+
+  it("restores the model remembered for the provider on a page load", () => {
+    const w = selector({ stored: { model: "openai/gpt-6-luna" } });
+    expect(w.model.value).toBe("openai/gpt-6-luna");
+  });
+
+  it("restores a remembered model hidden by the filter and keeps it visible", () => {
+    const w = selector({ stored: { model: "openai/gpt-5.6-luna" } });
+    expect(w.model.value).toBe("openai/gpt-5.6-luna");
+    expect(w.curatedModelFilterNote.textContent).toContain("mimo filtr");
+  });
+
+  it("restores a remembered free-text model as Jiný", () => {
+    const w = selector({ stored: { model: "__custom__", custom_model: "vendor/custom" } });
+    expect(w.model.value).toBe("__custom__");
+    expect(w.customModel.value).toBe("vendor/custom");
+  });
+
+  it("falls back to the provider default when the remembered model is no longer offered", () => {
+    expect(selector({ stored: { model: "openai/gone" } }).model.value).toBe("openrouter/free");
+    const locked = selector({ stored: { model: "__custom__", custom_model: "vendor/custom" } });
+    locked.model.value = "";
+    locked.unlocked = false;
+    locked.refreshModelOptions();
+    expect(locked.model.value).toBe("openrouter/free");
   });
 });

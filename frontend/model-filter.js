@@ -67,6 +67,27 @@ export function modelForProviderSwitch(provider, offeredModels = []) {
   return offeredModels[0] || fallback;
 }
 
+// The model to select for `provider` from what the browser remembered for it:
+// `storedModel` is the selector's value when it was last saved (`customChoice`
+// for the free-text "Jiný" option, whose text is `storedCustomModel`). The
+// remembered model wins while the selector still offers it (a free-text model
+// while custom models are allowed); otherwise the provider's default as on a
+// provider switch.
+export function restoredModel(
+  provider,
+  offeredModels = [],
+  { storedModel = "", storedCustomModel = "", allowCustom = false, customChoice } = {},
+) {
+  const stored = String(storedModel || "").trim();
+  if (stored && stored === customChoice) {
+    const custom = String(storedCustomModel || "").trim();
+    if (allowCustom && custom) return custom;
+  } else if (stored && offeredModels.includes(stored)) {
+    return stored;
+  }
+  return modelForProviderSwitch(provider, offeredModels);
+}
+
 export function modelSelectorView(provider, { unlocked = false, showAll = false, currentModel = "" } = {}) {
   const catalogue = [...new Set(provider?.model_presets || [])];
   const publicModels = (provider?.public_models || []).filter((id) => catalogue.includes(id));
