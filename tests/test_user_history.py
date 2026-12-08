@@ -157,7 +157,7 @@ class EndpointTests(unittest.TestCase):
 
 
 class OwnershipTests(unittest.TestCase):
-    """Shared items: browser ids are linked to the first account that sends them."""
+    """Shared items: a browser id is linked to the first account that logs in with it."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -180,9 +180,10 @@ class OwnershipTests(unittest.TestCase):
         auth.set_store(None)
         self.tmp.cleanup()
 
-    def logged_in(self, email: str) -> TestClient:
+    def logged_in(self, email: str, owner_id: str | None = None) -> TestClient:
         client = TestClient(main.app, base_url="https://testserver")
-        client.post("/auth/login", json={"email": email, "password": "user password"})
+        response = client.post("/auth/login", json={"email": email, "password": "user password", "owner_id": owner_id})
+        self.assertEqual(response.status_code, 200, response.text)
         return client
 
     def share(self, client: TestClient, owner_id: str) -> dict:
@@ -193,20 +194,40 @@ class OwnershipTests(unittest.TestCase):
     def test_items_shared_before_accounts_follow_the_first_account(self) -> None:
         old = self.share(TestClient(main.app), "owner-laptop")
         with patch.object(deps.settings, "auth_enabled", True):
-            jan_laptop, jan_phone, eva = (self.logged_in(email) for email in ("jan@seznam.cz", "jan@seznam.cz", "eva@seznam.cz"))
+            # Logging in from the old browser links its id to Jan.
+            jan_laptop = self.logged_in("jan@seznam.cz", "owner-laptop")
+            jan_phone = self.logged_in("jan@seznam.cz", "owner-phone")
+            eva = self.logged_in("eva@seznam.cz", "owner-laptop")
             url = f"/shared-history/{old['id']}"
-            # From the old browser the item is Jan's; that links the browser id to him.
             self.assertTrue(jan_laptop.get(url, params={"owner_id": "owner-laptop"}).json()["mine"])
             # ...so it is his from any other browser too.
             self.assertTrue(jan_phone.get(url, params={"owner_id": "owner-phone"}).json()["mine"])
             edited = jan_phone.patch(url, json={"owner_id": "owner-phone", "note": "z telefonu"})
             self.assertEqual(edited.status_code, 200, edited.text)
-            # Eva on the same old browser gets nothing: the first account keeps the id.
+            # Eva logging in on the same old browser gets nothing: the first account keeps the id.
             self.assertFalse(eva.get(url, params={"owner_id": "owner-laptop"}).json()["mine"])
             self.assertEqual(eva.patch(url, json={"owner_id": "owner-laptop", "note": "x"}).status_code, 403)
             # An account id cannot be claimed by sending it as a browser id.
             self.assertFalse(eva.get(url, params={"owner_id": "user:1"}).json()["mine"])
             self.assertNotIn("user:1", self.store.owner_ids(2))
+
+    def test_requests_after_login_do_not_link_a_browser_id(self) -> None:
+        old = self.share(TestClient(main.app), "owner-victim")
+        with patch.object(deps.settings, "auth_enabled", True):
+            eva = self.logged_in("eva@seznam.cz", "owner-eva")
+            url = f"/shared-history/{old['id']}"
+            # Sending someone else's browser id later neither reads nor edits as its owner...
+            self.assertFalse(eva.get(url, params={"owner_id": "owner-victim"}).json()["mine"])
+            self.assertEqual(eva.patch(url, json={"owner_id": "owner-victim", "note": "x"}).status_code, 403)
+            self.share(eva, "owner-victim")
+            self.assertEqual(self.store.owner_ids(2), ["user:2", "owner-eva"])
+            # ...and does not stop the real owner from claiming it at their login.
+            jan = self.logged_in("jan@seznam.cz", "owner-victim")
+            self.assertTrue(jan.get(url, params={"owner_id": "owner-victim"}).json()["mine"])
+
+    def test_query_owner_id_is_bounded(self) -> None:
+        response = TestClient(main.app).get("/shared-history", params={"owner_id": "x" * 5000})
+        self.assertEqual(response.status_code, 422)
 
     def test_new_items_belong_to_the_account(self) -> None:
         with patch.object(deps.settings, "auth_enabled", True):

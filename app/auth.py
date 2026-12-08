@@ -200,8 +200,10 @@ def history_storage_off() -> bool:
 # Shared-item ownership ------------------------------------------------------
 # Without accounts a shared item belongs to the random id of the browser that
 # made it. With accounts, new items belong to the account ("user:<id>"), and
-# the browser ids a user sends are linked to their account on first use, so
-# what they shared before logging in (or from another browser) stays theirs.
+# the browser id sent with a login is linked to the account then (the first
+# account to log in from that browser keeps it), so what the user shared before
+# logging in stays theirs. Other requests never link an id: a user who sent
+# someone else's browser id would otherwise take over that browser's items.
 
 
 def requester_owner_ids(owner_id: str | None) -> frozenset[str]:
@@ -211,10 +213,7 @@ def requester_owner_ids(owner_id: str | None) -> frozenset[str]:
     user = current_user.get()
     if not settings.auth_enabled or user is None:
         return frozenset({requester}) if requester else frozenset()
-    store = get_store()
-    if requester:
-        store.link_owner_id(user.id, requester)
-    return frozenset(store.owner_ids(user.id))
+    return frozenset(get_store().owner_ids(user.id))
 
 
 def new_owner_id(owner_id: str | None) -> str:
@@ -222,7 +221,5 @@ def new_owner_id(owner_id: str | None) -> str:
 
     user = current_user.get()
     if settings.auth_enabled and user is not None:
-        # Links the browser id too, as a read would.
-        requester_owner_ids(owner_id)
         return account_owner_id(user.id)
     return (owner_id or "").strip()

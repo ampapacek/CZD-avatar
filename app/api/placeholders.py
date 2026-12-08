@@ -46,7 +46,7 @@ def _can_modify_placeholder(placeholder: dict[str, object], owner_id: str | None
 
 
 @router.get("/placeholders", response_model=list[Placeholder])
-def get_placeholders(owner_id: str | None = None) -> list[Placeholder]:
+def get_placeholders(owner_id: deps.OwnerIdQuery = None) -> list[Placeholder]:
     owners = requester_owner_ids(owner_id)
     return [
         Placeholder(**deps.for_requester(item, owners))
@@ -85,7 +85,7 @@ def post_placeholder(request: PlaceholderSaveRequest) -> Placeholder:
 @router.delete("/placeholders/{name}", status_code=204)
 def remove_placeholder(
     name: str,
-    owner_id: str | None = None,
+    owner_id: deps.OwnerIdQuery = None,
     admin_password: str | None = None,
 ) -> Response:
     existing = _find_placeholder(name)

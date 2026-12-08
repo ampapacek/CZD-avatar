@@ -34,6 +34,17 @@ function setRegistering(value) {
   setStatus("");
 }
 
+// The app's random browser id (BROWSER_OWNER_ID_STORAGE_KEY in app.js). The
+// server links it to the account at login, so what this browser shared before
+// logging in stays the user's.
+function browserOwnerId() {
+  try {
+    return localStorage.getItem("czdemos4ai-browser-owner-id") || null;
+  } catch {
+    return null;
+  }
+}
+
 async function postJson(url, body) {
   const response = await fetch(url, {
     method: "POST",
@@ -74,7 +85,11 @@ async function submit(event) {
   loginSubmit.disabled = true;
   setStatus(registering ? "Zakládám účet…" : "Přihlašuji…");
   try {
-    const data = await postJson(registering ? "auth/register" : "auth/login", { email, password });
+    const data = await postJson(registering ? "auth/register" : "auth/login", {
+      email,
+      password,
+      owner_id: browserOwnerId(),
+    });
     if (data.pending) {
       setRegistering(false);
       loginPassword.value = "";

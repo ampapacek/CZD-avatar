@@ -25,7 +25,7 @@ router = APIRouter()
 
 
 @router.get("/settings")
-def get_public_settings(request: Request, owner_id: str | None = None) -> dict[str, object]:
+def get_public_settings(request: Request, owner_id: deps.OwnerIdQuery = None) -> dict[str, object]:
     if request.headers.get("x-app-open") == "1":
         deps.analytics.event(
             "app_open",

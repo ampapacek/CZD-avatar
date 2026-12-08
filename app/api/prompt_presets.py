@@ -77,7 +77,7 @@ def _builtin_prompt_exists(prompt_id: str) -> bool:
 
 
 @router.get("/prompt-presets", response_model=list[PromptPreset])
-def get_prompt_presets(owner_id: str | None = None) -> list[PromptPreset]:
+def get_prompt_presets(owner_id: deps.OwnerIdQuery = None) -> list[PromptPreset]:
     owners = requester_owner_ids(owner_id)
     return [
         PromptPreset(**deps.for_requester(preset, owners))
@@ -193,7 +193,7 @@ def remove_builtin_prompt_override(
 @router.delete("/prompt-presets/{preset_id}", status_code=204)
 def remove_prompt_preset(
     preset_id: str,
-    owner_id: str | None = None,
+    owner_id: deps.OwnerIdQuery = None,
     admin_password: str | None = None,
 ) -> Response:
     _require_shared_presets()

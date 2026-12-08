@@ -75,9 +75,9 @@ Switching never moves or deletes anything: it only decides where new entries are
 Without accounts, a shared history item, prompt or placeholder belongs to the random owner id of the browser that made it (`czdemos4ai-browser-owner-id` in localStorage). With accounts:
 
 - New items are stored with the account's owner id, `user:<id>`, so they are the user's from every browser.
-- Each browser owner id a logged-in user sends is linked to their account (`owner_links`), the first time and to the first account only. Items shared from that browser before accounts, or before the user logged in there, become theirs on every device. On a computer several people used before accounts, the first to log in gets the old items; nobody else can claim them.
+- The login page sends the browser's owner id with a login (or a registration that logs in), and it is linked to the account then (`owner_links`), to the first account only. Items shared from that browser before accounts, or before the user logged in there, become theirs on every device. On a computer several people used before accounts, the first to log in gets the old items; nobody else can claim them. Other requests never link an id, so a logged-in user who sends someone else's browser id gains nothing.
 - An id starting with `user:` is never linked, so nobody can claim an account's items by sending its id.
-- `requester_owner_ids` and `new_owner_id` in `app/auth.py` do this; `owned_by` in `app/api/deps.py` accepts any of the requester's ids. The browser still only learns `mine`, never an owner id.
+- `_start_session` in `app/api/accounts.py` links the id; `requester_owner_ids` and `new_owner_id` in `app/auth.py` give the ids a request acts as and stores with; `owned_by` in `app/api/deps.py` accepts any of the requester's ids. The browser still only learns `mine`, never an owner id.
 
 The sharing name (`Sdílím jako`) is `user_prefs.author_name`. Until the user sets one, it is the name typed in that browser before accounts (saved to the account on the next load) or the part of the email before the `@`. The email itself is never shown to others.
 

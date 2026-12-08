@@ -330,6 +330,7 @@ class UnlockResponse(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(max_length=320)
     password: str = Field(max_length=1024)
+    owner_id: str | None = Field(default=None, max_length=OWNER_ID_MAX_LENGTH)
 
 
 class PasswordChangeRequest(BaseModel):

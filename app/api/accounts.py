@@ -68,7 +68,9 @@ def _cookie_path(request: Request) -> str:
     return (request.scope.get("root_path") or "").rstrip("/") or "/"
 
 
-def _start_session(store: AccountStore, user: User, request: Request, response: Response) -> None:
+def _start_session(
+    store: AccountStore, user: User, request: Request, response: Response, owner_id: str | None
+) -> None:
     lifetime = timedelta(days=settings.auth_session_days)
     token = store.create_session(user.id, lifetime, password_hash=user.password_hash)
     if token is None:
@@ -85,6 +87,9 @@ def _start_session(store: AccountStore, user: User, request: Request, response: 
         # need a CORS preflight that this app never grants.
         samesite="lax",
     )
+    # The browser's id: what it shared before logging in becomes the account's.
+    if owner_id:
+        store.link_owner_id(user.id, owner_id)
 
 
 def _account_error(exc: AccountError) -> HTTPException:
@@ -118,7 +123,7 @@ def auth_login(body: LoginRequest, request: Request, response: Response) -> dict
         raise HTTPException(status_code=403, detail="Účet čeká na schválení administrátorem.")
     if user.status != "active":
         raise HTTPException(status_code=403, detail="Účet je zablokovaný.")
-    _start_session(store, user, request, response)
+    _start_session(store, user, request, response, body.owner_id)
     return account_payload(user)
 
 
@@ -151,7 +156,7 @@ def auth_register(body: LoginRequest, request: Request, response: Response) -> d
         raise _account_error(exc) from exc
     if user.status != "active":
         return {**account_payload(None), "pending": True}
-    _start_session(store, user, request, response)
+    _start_session(store, user, request, response, body.owner_id)
     return {**account_payload(user), "pending": False}
 
 

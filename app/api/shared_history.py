@@ -33,7 +33,7 @@ def _can_modify_shared_history_item(
 
 
 @router.get("/shared-history", response_model=list[SharedHistoryItem])
-def get_shared_history(owner_id: str | None = None) -> list[SharedHistoryItem]:
+def get_shared_history(owner_id: deps.OwnerIdQuery = None) -> list[SharedHistoryItem]:
     # Link-only items stay out of the list, except for the browser that owns them.
     owners = requester_owner_ids(owner_id)
     return [
@@ -44,7 +44,7 @@ def get_shared_history(owner_id: str | None = None) -> list[SharedHistoryItem]:
 
 
 @router.get("/shared-history/{item_id}", response_model=SharedHistoryItem)
-def get_shared_history_item(item_id: str, owner_id: str | None = None) -> SharedHistoryItem:
+def get_shared_history_item(item_id: str, owner_id: deps.OwnerIdQuery = None) -> SharedHistoryItem:
     item = deps.shared_history_store.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Sdílená položka nebyla nalezena.")
@@ -103,7 +103,7 @@ def post_shared_history(request: SharedHistorySaveRequest) -> SharedHistoryItem:
 @router.delete("/shared-history/{item_id}", status_code=204)
 def remove_shared_history_item(
     item_id: str,
-    owner_id: str | None = None,
+    owner_id: deps.OwnerIdQuery = None,
     admin_password: str | None = None,
 ) -> Response:
     existing = deps.shared_history_store.get(item_id)

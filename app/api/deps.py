@@ -9,8 +9,9 @@ import logging
 import math
 import threading
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 from app.admin_password_guard import AdminPasswordGuard
@@ -33,7 +34,7 @@ from app.instance import (
     shared_presets_enabled,
     wp_collection_prefixes,
 )
-from app.models import ChatRequest, RetrieveRequest
+from app.models import OWNER_ID_MAX_LENGTH, ChatRequest, RetrieveRequest
 from app.llm.providers import (
     LLMProviderConfig,
     load_provider_configs,
@@ -49,6 +50,9 @@ from app.retrieval.reranker import build_reranker
 from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore
 
 logger = logging.getLogger(__name__)
+
+# The browser's owner id as a query parameter, for the routes that read it.
+OwnerIdQuery = Annotated[str | None, Query(max_length=OWNER_ID_MAX_LENGTH)]
 
 
 def _dedupe_preserve_order(items: list[str]) -> list[str]:
@@ -306,8 +310,8 @@ def find_prompt_preset(preset_id: str) -> dict[str, object] | None:
 
 
 # `owners` is what requester_owner_ids() returns: the browser's own id, or with
-# accounts the account's id plus the browser ids linked to it. Compute it once
-# per request; with accounts it may link the browser id (a database write).
+# accounts the account's id plus the browser ids linked to it at login. Compute
+# it once per request; with accounts it reads the account database.
 Owners = frozenset[str]
 
 
