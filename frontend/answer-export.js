@@ -1,3 +1,5 @@
+import { safeHttpUrl } from "./safe-url.js";
+
 /**
  * Turning a rendered answer back into text someone can paste elsewhere.
  *
@@ -28,7 +30,7 @@ function sourceLine(number, source) {
   if (source.page_number) {
     parts.push(`str. ${source.page_number}`);
   }
-  const url = source.document_url || source.source_url || source.url;
+  const url = safeHttpUrl(source.document_url) || safeHttpUrl(source.source_url) || safeHttpUrl(source.url);
   const suffix = url ? ` — ${url}` : "";
   return `${number}. ${parts.join(", ")}${suffix}`;
 }

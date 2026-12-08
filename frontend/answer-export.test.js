@@ -68,4 +68,11 @@ describe("answerForCopy", () => {
     expect(answerForCopy("", sources, { includeSources: true })).toBe("");
     expect(answerForCopy(null, sources)).toBe("");
   });
+
+  it("leaves out links that are not http(s)", () => {
+    const hostile = [{ citation_id: "Z1", title: "T", document_url: "javascript:alert(1)", source_url: "https://ok.test/a" }];
+    const text = answerForCopy("Veta.[^Z1]", hostile, { includeSources: true });
+    expect(text).toContain("https://ok.test/a");
+    expect(text).not.toContain("javascript:");
+  });
 });
