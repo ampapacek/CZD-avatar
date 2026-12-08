@@ -212,6 +212,10 @@ const conversationQuestion = document.querySelector("#conversationQuestion");
 const conversationSubmitButton = document.querySelector("#conversationSubmitButton");
 const conversationCancelButton = document.querySelector("#conversationCancelButton");
 const conversationRequestStatus = document.querySelector("#conversationRequestStatus");
+// Set when the reader sends a question: the next render of the thread scrolls
+// to its end even if they had scrolled up. Otherwise the thread follows new
+// text only while the reader is at its bottom.
+let conversationScrollToEndOnRender = false;
 const conversationStorageStatus = document.querySelector("#conversationStorageStatus");
 const conversationStorageStatusText = document.querySelector("#conversationStorageStatusText");
 const conversationCompatibilityStatus = document.querySelector("#conversationCompatibilityStatus");
@@ -8339,17 +8343,24 @@ function renderConversationDetail(conversation) {
     // back up must survive the rebuild — within the same conversation only.
     const sameConversation = conversationMessageList.dataset.conversationId === String(conversation?.id);
     const reasoningPanels = sameConversation ? Avatar.captureReasoningPanels(conversationMessageList) : new Map();
-    conversationMessageList.dataset.conversationId = String(conversation?.id);
-    conversationMessageList.innerHTML = messages
-      .map((message, index) =>
-        renderConversationMessage(
-          message,
-          index,
-          index === latestAssistantIndex ? conversation.conversation_summary || "" : "",
-        ))
-      .join("");
-    Avatar.restoreReasoningPanels(conversationMessageList, reasoningPanels);
-    conversationMessages.scrollTop = conversationMessages.scrollHeight;
+    const scrollToEnd = !sameConversation || conversationScrollToEndOnRender;
+    conversationScrollToEndOnRender = false;
+    Avatar.updateFollowingBottom(
+      conversationMessages,
+      () => {
+        conversationMessageList.dataset.conversationId = String(conversation?.id);
+        conversationMessageList.innerHTML = messages
+          .map((message, index) =>
+            renderConversationMessage(
+              message,
+              index,
+              index === latestAssistantIndex ? conversation.conversation_summary || "" : "",
+            ))
+          .join("");
+        Avatar.restoreReasoningPanels(conversationMessageList, reasoningPanels);
+      },
+      { force: scrollToEnd },
+    );
   }
 
   updateConversationChips(conversation);
@@ -8728,11 +8739,16 @@ function setConversationRequestStatus(message, { error = false } = {}) {
   if (!conversationRequestStatus) {
     return;
   }
-  conversationRequestStatus.textContent = message || "";
-  conversationRequestStatus.classList.toggle("error", error);
-  if (message && conversationMessages) {
-    conversationMessages.scrollTop = conversationMessages.scrollHeight;
-  }
+  // An error is shown even to a reader who scrolled up; a progress message
+  // follows the thread's bottom like the streamed text.
+  Avatar.updateFollowingBottom(
+    message ? conversationMessages : null,
+    () => {
+      conversationRequestStatus.textContent = message || "";
+      conversationRequestStatus.classList.toggle("error", error);
+    },
+    { force: error },
+  );
 }
 
 async function submitConversationTurn() {
@@ -8799,6 +8815,7 @@ async function submitConversationTurn() {
     activeConversationController = null;
     return;
   }
+  conversationScrollToEndOnRender = true;
   renderConversationWorkspace();
   conversationQuestion.value = "";
   autoGrowTextarea(conversationQuestion);

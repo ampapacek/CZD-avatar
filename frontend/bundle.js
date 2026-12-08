@@ -14,6 +14,7 @@ export * from "./model-filter.js";
 export * from "./history-filters.js";
 export * from "./storage-usage.js";
 export * from "./reasoning-panel.js";
+export * from "./scroll-follow.js";
 export * from "./citation-return.js";
 export * from "./account.js";
 export * from "./source-mode.js";
