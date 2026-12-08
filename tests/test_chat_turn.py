@@ -104,9 +104,11 @@ class RunTurnTest(unittest.TestCase):
         events, _ = self.run_turn(self.strategy)
         for _ in range(4):
             next(events)
-        events.close()
+        with self.assertLogs("app.chat.turn", level="INFO") as logs:
+            events.close()
 
         self.assertTrue(self.closed)
+        self.assertTrue(any("Chat cancelled by the client" in line for line in logs.output))
         (record,) = self.analytics.records
         self.assertEqual((record["status"], record["error_code"]), ("cancelled", "client_cancelled"))
         self.assertEqual(record["answer_chars"], len("Jan Hus byl kazatel."))

@@ -488,6 +488,12 @@ def run_turn(
         started: float, turn_fields: dict[str, object], status: str, *, http_status: int = 200, **more: object
     ) -> None:
         elapsed = ms(time.perf_counter() - started)
+        if status == "cancelled":
+            logger.info(
+                "Chat cancelled by the client provider=%s model=%s after=%sms answer_chars=%s",
+                turn_fields.get("provider"), turn_fields.get("requested_model"), elapsed,
+                more.get("answer_chars", 0),
+            )
         deps.analytics.event(
             "turn", analytics_context, **turn_fields, status=status, duration_ms=elapsed, total_ms=elapsed,
             # A stream has already answered 200 by the time a turn fails.
