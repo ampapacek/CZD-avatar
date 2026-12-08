@@ -17,7 +17,7 @@ from app.auth import count_request, history_storage_off
 from app.chat import answer_cache
 from app.chat.answer_cache import cache_key as answer_cache_key, is_cacheable as answer_is_cacheable
 from app.chat.request import output_budget_length, resolve_chat_placeholders, resolve_retrieval, retrieval_enabled
-from app.chat.turn import TurnDeps, TurnEvent, collect_turn, run_turn
+from app.chat.turn import KEEPALIVE, TurnDeps, TurnEvent, collect_turn, run_turn
 from app.models import ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
@@ -152,4 +152,7 @@ def _sse_stream(events: Iterator[TurnEvent]) -> Iterator[str]:
     # then records the turn as cancelled.
     with closing(events):
         for event in events:
-            yield deps.sse_event(event.kind, event.payload)
+            if event.kind == KEEPALIVE:
+                yield ": keepalive\n\n"
+            else:
+                yield deps.sse_event(event.kind, event.payload)

@@ -44,7 +44,7 @@ from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
 from app.config import Settings
 from app.models import ChatRequest
 from app.chat.answer_cleanup import strip_model_source_list
-from app.llm.client import REASONING as LLM_REASONING
+from app.llm.client import IDLE as LLM_IDLE, REASONING as LLM_REASONING
 from app.retrieval.pipeline import RAGPipeline
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
@@ -60,6 +60,10 @@ RERANK_PROGRESS = "rerank_progress"
 SOURCES = "sources"
 REASONING = "reasoning"
 TOKEN = "token"
+#: Nothing new from the model. A stream writes it as an SSE comment, which
+#: also keeps proxies from closing a connection that is quiet while the model
+#: thinks; every other consumer skips it.
+KEEPALIVE = "keepalive"
 DONE = "done"
 ERROR = "error"
 
@@ -321,6 +325,11 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
     # captures the analytics context above, so do not keep a ContextVar
     # token open while yielding events.
     for kind, text in stream:
+        if kind == LLM_IDLE:
+            # Pausing here is what lets a cancel close the upstream stream
+            # while the provider sends only keep-alive lines.
+            yield TurnEvent(KEEPALIVE, {})
+            continue
         if kind == LLM_REASONING:
             # A separate event, so the trace can be shown as it is
             # written without ever being mistaken for the answer. Note

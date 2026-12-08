@@ -84,8 +84,13 @@ def _reasoning_text(payload: dict | None) -> str:
 
 ANSWER = "answer"
 REASONING = "reasoning"
+#: The provider sent something that carries no text (a keep-alive comment, a
+#: role or usage chunk). Yielded with empty text so the stream returns control
+#: to its caller, which can then close it: a generator can only be closed while
+#: it is paused at a yield.
+IDLE = "idle"
 
-#: One piece of the stream: ``(ANSWER | REASONING, text)``.
+#: One piece of the stream: ``(ANSWER | REASONING | IDLE, text)``.
 StreamChunk = tuple[str, str]
 
 
@@ -104,6 +109,10 @@ class TokenStream(Protocol):
     back until the end: waiting is the part the reader most wants to see into.
     ``reasoning_text`` still accumulates the whole trace for the caller that
     wants it in one piece.
+
+    ``IDLE`` chunks carry no text; callers skip them. They exist so that a
+    stream which receives only keep-alive lines still pauses where it can be
+    closed.
 
     ``finish_reason`` is why the provider ended the answer: "stop" for a
     finished one, "length" for one cut at a token limit, None when the stream
@@ -390,7 +399,10 @@ class _OpenAICompatibleStream:
                 ) as response:
                     _raise_for_status_with_body(response)
                     for line in response.iter_lines():
-                        if not line or not line.startswith("data:"):
+                        if not line:
+                            continue
+                        if not line.startswith("data:"):
+                            yield (IDLE, "")
                             continue
                         data = line.removeprefix("data:").strip()
                         if data == "[DONE]":
@@ -398,12 +410,14 @@ class _OpenAICompatibleStream:
                         try:
                             event = json.loads(data)
                         except ValueError:
+                            yield (IDLE, "")
                             continue
                         event_model = event.get("model")
                         if isinstance(event_model, str) and event_model.strip():
                             self.upstream_model = event_model.strip()
                         choices = event.get("choices") or []
                         if not choices:
+                            yield (IDLE, "")
                             continue
                         if choices[0].get("finish_reason"):
                             self.finish_reason = str(choices[0]["finish_reason"])
@@ -418,6 +432,8 @@ class _OpenAICompatibleStream:
                             text = str(content)
                             answer_parts.append(text)
                             yield (ANSWER, text)
+                        elif not reasoning_delta:
+                            yield (IDLE, "")
             context_manager = bind_context(self.analytics_context) if self.analytics_context else nullcontext()
             with context_manager:
                 _emit_upstream(
