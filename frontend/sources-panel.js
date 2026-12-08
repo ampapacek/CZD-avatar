@@ -62,6 +62,15 @@ export function createSourcesView(overrides = {}) {
  * visible, because "the answer cites nothing" is a quality signal that must stay
  * on screen rather than becoming a silent no-op.
  */
+/**
+ * The view of a stream that stopped (error or cancel): the answer will not
+ * finish, so the "will be reordered after the answer" notice must go and the
+ * sources stay in retrieved order.
+ */
+export function abandonedSourcesView(view) {
+  return { ...view, canFlip: false };
+}
+
 export function completedSourcesView(view, orderedCitationIds = []) {
   const base = { ...view, complete: true };
   if (!view.canFlip || !orderedCitationIds.length) {

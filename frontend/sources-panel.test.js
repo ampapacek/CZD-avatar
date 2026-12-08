@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CITATION_ORDER,
   RETRIEVED_ORDER,
+  abandonedSourcesView,
   completedSourcesView,
   createSourcesView,
   extractOrderedCitationIds,
@@ -302,5 +303,17 @@ describe("sourceScoreParts", () => {
       "emb 0.61",
       "BM25 0.22",
     ]);
+  });
+});
+
+describe("abandonedSourcesView", () => {
+  it("drops the provisional-order notice of a stream that did not finish", () => {
+    const streaming = createSourcesView();
+    expect(layoutSources(sources, streaming).showNotice).toBe(true);
+    const abandoned = abandonedSourcesView(streaming);
+    const layout = layoutSources(sources, abandoned);
+    expect(layout.showNotice).toBe(false);
+    expect(layout.showOrderToggle).toBe(false);
+    expect(idsOf(layout.visible)).toEqual(["Z1", "Z2", "Z3", "Z4"]);
   });
 });

@@ -1491,12 +1491,18 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       renderAnswerShare();
     }
   } catch (error) {
+    // The answer will not finish, so the sources keep their retrieved order
+    // and lose the "will be reordered" notice.
+    mainSourcesView = Avatar.abandonedSourcesView(mainSourcesView);
+    renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
     if (error.name === "AbortError") {
       statusEl.className = "status";
       statusEl.textContent = "Zrušeno.";
     } else {
       statusEl.className = "status error";
       statusEl.textContent = error.message;
+      // The error may be above or below the visible part of a long page.
+      statusEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   } finally {
     if (activeQueryController === controller) {
