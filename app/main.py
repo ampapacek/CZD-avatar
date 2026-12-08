@@ -32,6 +32,7 @@ from app.api import (
     shared_history,
 )
 from app.auth import AuthMiddleware, get_store as get_account_store
+from app.llm.providers import warn_missing_api_keys
 from app.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,7 @@ async def lifespan(app: FastAPI):
         deps.settings.analytics_dir,
         deps.settings.analytics_instance_id,
     )
+    warn_missing_api_keys()
     if deps.settings.auth_enabled:
         # Create the database now, so a bad AUTH_DB_PATH fails the start, not the first login.
         logger.info("User accounts enabled; database: %s", get_account_store().path)

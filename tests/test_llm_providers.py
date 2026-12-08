@@ -7,6 +7,7 @@ from app.llm.providers import (
     clear_model_discovery_cache,
     load_provider_configs,
     provider_api_key,
+    warn_missing_api_keys,
 )
 
 
@@ -54,6 +55,22 @@ class LLMProviderTests(unittest.TestCase):
             )
         self.assertEqual(providers[0]["default_model"], "m1")
         self.assertTrue(any("gone" in line for line in logged.output))
+
+    def test_a_missing_api_key_is_logged_as_a_warning(self) -> None:
+        entries = parse_providers(
+            [
+                {"id": "keyed", "base_url": "https://a.test", "api_key_env": "A_KEY", "models": _models("m")},
+                {"id": "unset", "base_url": "https://b.test", "api_key_env": "B_KEY", "models": _models("m")},
+                {"id": "blank", "base_url": "https://c.test", "api_key_env": "C_KEY", "models": _models("m")},
+                {"id": "keyless", "base_url": "https://d.test", "models": _models("m")},
+            ]
+        )
+        with self.assertLogs("app.llm.providers", level="WARNING") as logged:
+            missing = warn_missing_api_keys(entries, {"A_KEY": "secret", "C_KEY": "  "})
+        self.assertEqual(missing, ["unset", "blank"])
+        self.assertEqual(len(logged.output), 2)
+        self.assertIn("B_KEY", logged.output[0])
+        self.assertFalse(any("secret" in line for line in logged.output))
 
     def test_without_public_models_only_the_default_is_public(self) -> None:
         providers = _providers({"id": "a", "base_url": "https://a.test", "default_model": "m2", "models": _models("m1", "m2")})

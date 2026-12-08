@@ -522,6 +522,30 @@ def load_provider_configs(
     return [_load_provider(entry, resolved_env, force_model_refresh) for entry in resolved_entries]
 
 
+def warn_missing_api_keys(
+    entries: Sequence[ProviderEntry] | None = None,
+    env: dict[str, str] | None = None,
+) -> list[str]:
+    """Log a warning for each provider whose `api_key_env` is not set; return their ids.
+
+    Called once at startup, so a missing key shows in the log then and not only
+    when a user's first question to that provider fails. The app still starts.
+    """
+
+    resolved_env = load_env_values() if env is None else env
+    resolved_entries = configured_provider_entries() if entries is None else entries
+    missing: list[str] = []
+    for entry in resolved_entries:
+        if entry.api_key_env and not resolved_env.get(entry.api_key_env, "").strip():
+            logger.warning(
+                "Provider %s has no API key: %s is not set in .env",
+                entry.id,
+                entry.api_key_env,
+            )
+            missing.append(entry.id)
+    return missing
+
+
 def _load_provider(entry: ProviderEntry, env: dict[str, str], force_model_refresh: bool) -> LLMProviderConfig:
     provider_id = entry.id
     base_url = entry.base_url
