@@ -9,6 +9,9 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.analytics import bind_context, request_context
 from app.api import deps
+from app.api.chat import WARM_HTTP_REQUEST
+from app.auth import history_storage_off
+from app.chat.answer_cache import AnswerCache, cache_key, transform_key_input
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
 from app.models import QueryTransformRequest, QueryTransformResponse
@@ -57,6 +60,43 @@ def _resolved_query_transform_action(request: QueryTransformRequest) -> dict[str
     return action
 
 
+def _llm_transform_prompt(action: dict[str, object], question: str, instruction: str | None) -> str:
+    template = str(action.get("prompt_template") or "")
+    if "{question}" not in template:
+        raise HTTPException(
+            status_code=400,
+            detail="Akce úpravy dotazu nemá platnou šablonu promptu (chybí {question}).",
+        )
+    return render_query_transform_prompt(template, question, (instruction or "").strip())
+
+
+def transform_cache_key(request: QueryTransformRequest) -> str | None:
+    """The key /query-transform caches this request's transform under, without
+    running it; None when it is not cached (not an LLM action) or cannot be
+    resolved."""
+
+    try:
+        action = _resolved_query_transform_action(request)
+        if str(action.get("type") or "").strip() != "llm":
+            return None
+        prompt = _llm_transform_prompt(action, request.question.strip(), request.instruction)
+        provider, model, _, base_url = deps.resolve_llm_request(request)
+    except HTTPException:
+        return None
+    return cache_key(transform_key_input(prompt, provider, model, base_url))
+
+
+def _cached_transform(cache: AnswerCache | None, key: str) -> str | None:
+    # A broken cache must not break the transform: it only costs a fresh one.
+    if cache is None:
+        return None
+    try:
+        return cache.get_transform(key)
+    except Exception:
+        logger.exception("Query transform cache lookup failed")
+        return None
+
+
 @router.post("/query-transform", response_model=QueryTransformResponse)
 def transform_query(request: QueryTransformRequest, http_request: Request) -> QueryTransformResponse:
     context = request_context(http_request, deps.settings.analytics_instance_id)
@@ -66,6 +106,8 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
     action = _resolved_query_transform_action(request)
     action_id = str(action.get("id") or "").strip()
     action_type = str(action.get("type") or "").strip()
+    key: str | None = None
+    cache_hit = False
     try:
         if action_type == "lindat":
             model = str(action.get("model") or "").strip()
@@ -80,33 +122,42 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
             response.raise_for_status()
             transformed = response.text.strip()
         elif action_type == "llm":
-            template = str(action.get("prompt_template") or "")
-            if "{question}" not in template:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Akce úpravy dotazu nemá platnou šablonu promptu (chybí {question}).",
-                )
-            instruction = (request.instruction or "").strip()
-            rendered_prompt = render_query_transform_prompt(template, question, instruction)
+            rendered_prompt = _llm_transform_prompt(action, question, request.instruction)
             resolved_provider, resolved_model, resolved_api_key, resolved_base_url = deps.resolve_llm_request(request)
-            with bind_context(
-                context,
-                provider=resolved_provider,
-                key_source=turn_key_source(request, resolved_api_key),
-                purpose="query_transform",
-            ):
-                generation = deps.pipeline.llm.generate(
-                    [{"role": "user", "content": rendered_prompt}],
-                    model=resolved_model,
-                    api_key=resolved_api_key,
-                    base_url=resolved_base_url,
-                )
-            transformed = clean_transformed_query(generation.answer)
+            key_input = transform_key_input(rendered_prompt, resolved_provider, resolved_model, resolved_base_url)
+            cache = deps.get_answer_cache()
+            key = cache_key(key_input) if cache is not None else None
+            cached = _cached_transform(cache, key) if key else None
+            if cached:
+                transformed, cache_hit = cached, True
+            else:
+                with bind_context(
+                    context,
+                    provider=resolved_provider,
+                    key_source=turn_key_source(request, resolved_api_key),
+                    purpose="query_transform",
+                ):
+                    generation = deps.pipeline.llm.generate(
+                        [{"role": "user", "content": rendered_prompt}],
+                        model=resolved_model,
+                        api_key=resolved_api_key,
+                        base_url=resolved_base_url,
+                    )
+                transformed = clean_transformed_query(generation.answer)
+                # As for answers: "Neukládat" stores nothing, warming always stores.
+                if transformed and cache is not None and key and (
+                    http_request is WARM_HTTP_REQUEST or not history_storage_off()
+                ):
+                    try:
+                        cache.put_transform(key, key_input, transformed)
+                    except Exception:
+                        logger.exception("Query transform cache store failed")
             logger.info(
-                "Transformed query with provider=%s model=%s action=%s",
+                "Transformed query with provider=%s model=%s action=%s cache_hit=%s",
                 resolved_provider,
                 resolved_model,
                 action_id,
+                cache_hit,
             )
         else:
             raise HTTPException(status_code=400, detail="Neznámý způsob úpravy dotazu.")
@@ -128,4 +179,6 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
         transformed_query=transformed,
         action_id=action_id,
         action_type=action_type,
+        cache_key=key,
+        cache_hit=cache_hit,
     )

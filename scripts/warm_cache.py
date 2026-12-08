@@ -150,13 +150,20 @@ def main(argv: list[str] | None = None) -> int:
                     raise httpx.HTTPStatusError(response.text, request=response.request, response=response)
                 yield from response.iter_lines()
 
+        def transform(body: dict[str, Any]) -> dict[str, Any]:
+            response = client.post("/query-transform", json=body)
+            if response.status_code != 200:
+                detail = response.json().get("detail") if response.headers.get("content-type", "").startswith("application/json") else response.text
+                raise RuntimeError(detail or f"HTTP {response.status_code}")
+            return response.json()
+
         counts: Counter[str] = Counter()
         lock = threading.Lock()
 
         def run(job: Job) -> None:
             started = time.perf_counter()
             try:
-                status = warm(stream, cache, job, args.force)
+                status = warm(stream, cache, job, args.force, transform)
             except httpx.HTTPError as exc:
                 status = f"chyba: {exc}"
             with lock:

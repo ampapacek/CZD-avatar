@@ -14,12 +14,13 @@ from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.encoders import jsonable_encoder
 
 from app.api import chat as chat_api, deps
+from app.api import query_transform as query_transform_api
 from app.api.prompt_presets import get_prompt_presets
 from app.api.settings import get_public_settings, list_questions
 from app.chat import answer_cache, cache_warming
 from app.chat.answer_cache import CACHE_VERSION as ANSWER_CACHE_VERSION, AnswerCache
 from app.instance import builtin_prompt_names
-from app.models import AnswerCacheFilter, AnswerCachePinRequest, AnswerCacheWarmRequest, ChatRequest
+from app.models import AnswerCacheFilter, AnswerCachePinRequest, AnswerCacheWarmRequest, ChatRequest, QueryTransformRequest
 from app.llm.client import llm_timeout
 
 logger = logging.getLogger(__name__)
@@ -164,6 +165,32 @@ def _warm_stream(body: dict[str, object]) -> Iterator[str]:
                 yield from event.split("\n")
 
 
+def _warm_transform(body: dict[str, object]) -> dict[str, object]:
+    """/query-transform for one request, in-process, as warm() calls it."""
+
+    with llm_timeout(deps.settings.cache_warm_llm_timeout_seconds):
+        try:
+            response = query_transform_api.transform_query(QueryTransformRequest(**body), chat_api.WARM_HTTP_REQUEST)
+        except HTTPException as exc:
+            raise RuntimeError(exc.detail) from exc
+    return response.model_dump()
+
+
+def _cached_keys(job: cache_warming.Job, cache: AnswerCache) -> tuple[str | None, str | None]:
+    """The answer's key and the query transform's key (None without one), as
+    far as they are known without generating anything: a job whose transform
+    is not cached yet (or is not an LLM transform) has no answer key yet."""
+
+    if not job.transform:
+        return chat_api.chat_cache_key(ChatRequest(**job.body)), None
+    transform_key = query_transform_api.transform_cache_key(QueryTransformRequest(**job.transform))
+    transformed = cache.get_transform(transform_key) if transform_key else None
+    if not transformed:
+        return None, transform_key
+    body = cache_warming.with_transformed_query(job, transformed)
+    return chat_api.chat_cache_key(ChatRequest(**body)), transform_key
+
+
 def _warm_status() -> dict[str, object]:
     return _warm_run.snapshot() if _warm_run is not None else {"state": "idle"}
 
@@ -192,7 +219,7 @@ def start_answer_cache_warm(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if request.dry_run:
-        keys = (chat_api.chat_cache_key(ChatRequest(**job.body)) for job in jobs)
+        keys = (_cached_keys(job, cache)[0] for job in jobs)
         return {"jobs": len(jobs), "cached": sum(1 for key in keys if key and cache.contains(key))}
     if not jobs:
         raise HTTPException(status_code=400, detail="Výběru neodpovídá žádný požadavek.")
@@ -205,15 +232,17 @@ def start_answer_cache_warm(
             # wait on the ones to generate and the count is right from the start.
             to_generate = []
             for job in jobs:
-                key = chat_api.chat_cache_key(ChatRequest(**job.body))
+                key, transform_key = _cached_keys(job, cache)
                 if key and cache.contains(key) and cache.pin(key):
+                    if transform_key:
+                        cache.pin_transform(transform_key)
                     cached += 1
                 else:
                     to_generate.append(job)
             jobs = to_generate
         run = cache_warming.WarmRun(
             jobs,
-            lambda job: cache_warming.warm(_warm_stream, cache, job, request.force),
+            lambda job: cache_warming.warm(_warm_stream, cache, job, request.force, _warm_transform),
             request.concurrency,
             cached,
         )

@@ -6,7 +6,10 @@ the same request bodies, so both fill the entries visitors hit.
 
 Requests are built the way the browser builds them with its default settings:
 the WP's default collection (or another collection of the WP, or "Bez zdrojů"),
-the model's context window, and the profile's prompts. A visitor who changed a setting (or uses a profile saved only in their
+the model's context window, the profile's prompts and, when the profile applies
+a query transform automatically, its default action: the transform runs first
+(through /query-transform, which caches and here pins it) and its query goes
+into the request as the browser puts it there. A visitor who changed a setting (or uses a profile saved only in their
 browser) asks a different request and is not served the warmed answer.
 """
 
@@ -34,6 +37,8 @@ CACHED = "v mezipaměti"
 
 Fetch = Callable[[str, dict[str, str]], Any]
 Stream = Callable[[dict[str, Any]], Generator[str, None, None]]
+# Runs a /query-transform request body; returns the response JSON or raises.
+Transform = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 @dataclass
@@ -43,9 +48,13 @@ class Job:
     model: str
     question: str
     body: dict[str, Any]
+    # The /query-transform body to run before the answer, when the profile
+    # transforms the query automatically.
+    transform: dict[str, Any] | None = None
 
     def label(self) -> str:
-        return f"{self.wp_id} · {self.profile_id} · {self.model or 'výchozí model'} · {self.question}"
+        suffix = f" · úprava dotazu {self.transform['action_id']}" if self.transform else ""
+        return f"{self.wp_id} · {self.profile_id} · {self.model or 'výchozí model'}{suffix} · {self.question}"
 
 
 def builtin_profiles(wp: dict[str, Any]) -> list[dict[str, Any]]:
@@ -166,6 +175,57 @@ def request_body(
     }
 
 
+def auto_transform_action(profile: dict[str, Any]) -> dict[str, Any] | None:
+    """As pendingAutomaticQueryTransform in app.js on a fresh question: the
+    action the browser runs before the answer, or None."""
+
+    config = profile.get("query_transform")
+    if not isinstance(config, dict) or config.get("enabled") is not True or config.get("auto_apply") is False:
+        return None
+    actions = [
+        action
+        for action in config.get("actions") or []
+        if isinstance(action, dict)
+        and str(action.get("id") or "").strip()
+        and str(action.get("description") or "").strip()
+        and str(action.get("type") or "").lower() in {"lindat", "llm"}
+    ]
+    if not actions:
+        return None
+    default = str(config.get("default_action") or "")
+    return next((action for action in actions if str(action["id"]) == default), actions[0])
+
+
+def transform_body(body: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
+    """The /query-transform body the browser sends for this chat request
+    (executeQueryTransformRow in app.js)."""
+
+    return {
+        "question": body["question"],
+        "wp_id": body["wp_id"],
+        "prompt_preset_id": body["prompt_preset_id"],
+        "action_id": action["id"],
+        "action": action,
+        "instruction": "" if str(action.get("type") or "").lower() == "llm" else None,
+        "model": body["model"],
+        "llm_provider": body["llm_provider"],
+        "admin_password": body.get("admin_password"),
+    }
+
+
+def with_transformed_query(job: Job, transformed: str) -> dict[str, Any]:
+    """The chat body with the transformed query, as activeQueryTransformPayload
+    in app.js adds it (the analytics-only fields are left out)."""
+
+    if not job.transform:
+        return job.body
+    return {
+        **job.body,
+        "retrieval_query": transformed.strip(),
+        "use_retrieval_query_for_answer": bool(job.transform["action"].get("use_transformed_for_answer")),
+    }
+
+
 def check_collection(wps: list[dict[str, Any]], collection: str) -> None:
     """A collection other than the default and "Bez zdrojů" belongs to one WP."""
 
@@ -227,7 +287,9 @@ def build_jobs(fetch: Fetch, options: dict[str, Any], admin_password: str | None
             for model in models:
                 for question in questions:
                     body = request_body(app_settings, wp, profile, provider, model, question, admin_password, collection)
-                    jobs.append(Job(wp["id"], profile["id"], body["model"], question, body))
+                    action = auto_transform_action(profile)
+                    transform = transform_body(body, action) if action else None
+                    jobs.append(Job(wp["id"], profile["id"], body["model"], question, body, transform))
     return interleave_by_model(jobs)
 
 
@@ -245,11 +307,30 @@ def sse_events(lines: Iterable[str]) -> Iterator[tuple[str, dict[str, Any]]]:
         yield name, json.loads("\n".join(data) or "{}")
 
 
-def warm(stream: Stream, cache: AnswerCache, job: Job, force: bool) -> str:
+def warm(stream: Stream, cache: AnswerCache, job: Job, force: bool, transform: Transform | None = None) -> str:
     """Generate (or find) one answer and pin it; returns the status to print:
-    GENERATED, CACHED or "chyba: …"."""
+    GENERATED, CACHED or "chyba: …".
 
-    body = {**job.body, "bypass_cache": True} if force else job.body
+    A job with a query transform runs it first through ``transform`` and pins
+    the cached transform. ``force`` regenerates the answer, not the transform:
+    a new query would give the answer a new key and leave the old one pinned.
+    """
+
+    body = job.body
+    if job.transform:
+        if transform is None:
+            return "chyba: úpravu dotazu nelze spustit"
+        try:
+            result = transform(job.transform)
+        except Exception as exc:
+            return f"chyba: úprava dotazu: {exc}"
+        transformed = str(result.get("transformed_query") or "").strip()
+        if not transformed:
+            return "chyba: úprava dotazu vrátila prázdný výsledek"
+        if result.get("cache_key"):
+            cache.pin_transform(result["cache_key"])
+        body = with_transformed_query(job, transformed)
+    body = {**body, "bypass_cache": True} if force else body
     with closing(stream(body)) as lines:
         events = sse_events(lines)
         for name, data in events:

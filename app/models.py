@@ -385,6 +385,9 @@ class QueryTransformResponse(BaseModel):
     transformed_query: str
     action_id: str
     action_type: Literal["lindat", "llm"]
+    # LLM transforms are cached (see AnswerCache.get_transform); None when not.
+    cache_key: str | None = None
+    cache_hit: bool = False
 
 
 class Source(BaseModel):
