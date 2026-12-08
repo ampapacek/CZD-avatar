@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cacheCountOptions,
+  cacheDeleteConfirmations,
   cacheFilterBody,
   cacheFilterOptions,
   cacheFilterQuery,
@@ -162,5 +163,20 @@ describe("admin Cache dialog", () => {
       .toMatch(/^Ruším, dobíhá 2 · /);
     expect(cacheWarmStatusText({ ...counts, state: "cancelled" })).toMatch(/^Zrušeno · 4 \/ 10/);
     expect(cacheWarmStatusText({ ...counts, done: 10, state: "finished" })).toMatch(/^Hotovo · 10 \/ 10/);
+  });
+});
+
+describe("cacheDeleteConfirmations", () => {
+  it("asks once for a filtered delete and names the count", () => {
+    const asks = cacheDeleteConfirmations({ model: "m", pinned: "" }, 7);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toContain("7");
+  });
+
+  it("asks twice and names the count when no filter is set", () => {
+    const asks = cacheDeleteConfirmations({ model: "", q: "  ", pinned: "" }, 42);
+    expect(asks).toHaveLength(2);
+    expect(asks[0]).toContain("42");
+    expect(asks[0]).toContain("úplně všechny");
   });
 });

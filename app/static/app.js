@@ -11338,6 +11338,8 @@ async function openCacheDialog() {
   await Promise.all([loadCacheEntries(), loadCacheWarmStatus()]);
 }
 
+let cacheMatchingCount = null;
+
 async function loadCacheEntries() {
   const sequence = ++cacheLoadSequence;
   setAccountStatus(cacheStatus, "Načítám…");
@@ -11353,6 +11355,7 @@ async function loadCacheEntries() {
     cacheCollections = data.collections || [];
     populateCacheModelFilters();
     populateCacheProfileCollectionFilters();
+    cacheMatchingCount = Number.isFinite(data.matching) ? data.matching : entries.length;
     cacheStats.textContent = Avatar.cacheStatsText(data.stats, data.matching, entries.length);
     cacheEntriesBody.replaceChildren(...entries.map((entry) => cacheEntryRow(entry)));
     setAccountStatus(cacheStatus, entries.length ? "" : "Žádné uložené odpovědi.");
@@ -11463,12 +11466,11 @@ function deleteCacheEntry(entry) {
 
 function deleteMatchingCacheEntries() {
   const filter = cacheFilter();
-  const pinnedToo = filter.pinned === "false" ? "" : ", včetně připnutých";
-  const message = Object.values(filter).some((value) => String(value).trim())
-    ? `Smazat všechny uložené odpovědi, které odpovídají filtru${pinnedToo}?`
-    : "Filtr je prázdný: smazat úplně všechny uložené odpovědi, včetně připnutých?";
-  if (!window.confirm(message)) {
-    return;
+  // An empty filter deletes everything: name the count and ask twice.
+  for (const message of Avatar.cacheDeleteConfirmations(filter, cacheMatchingCount)) {
+    if (!window.confirm(message)) {
+      return;
+    }
   }
   closeCachePreview();
   let deleted = 0;

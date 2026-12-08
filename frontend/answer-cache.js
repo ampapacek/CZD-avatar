@@ -65,6 +65,21 @@ export function cacheFilterQuery(filter = {}) {
   return params.toString();
 }
 
+// The confirmations "Smazat vyfiltrované" asks, in order. An empty filter means
+// every stored answer, so it names the count and asks twice.
+export function cacheDeleteConfirmations(filter = {}, matching = null) {
+  const filtered = Object.values(filter).some((value) => String(value ?? "").trim());
+  const count = Number.isFinite(matching) ? `${matching} ` : "";
+  if (filtered) {
+    const pinnedToo = filter.pinned === "false" ? "" : ", včetně připnutých";
+    return [`Smazat všechny uložené odpovědi (${count ? count.trim() : "počet neznámý"}), které odpovídají filtru${pinnedToo}?`];
+  }
+  return [
+    `Filtr je prázdný: smazat úplně všechny uložené odpovědi (${count ? count.trim() : "počet neznámý"}), včetně připnutých?`,
+    "Opravdu? Všechny uložené odpovědi se smažou a nelze je vrátit.",
+  ];
+}
+
 // The same filter as the body of POST answer-cache/delete.
 export function cacheFilterBody(filter = {}) {
   const flag = (value) => (value === "true" ? true : value === "false" ? false : null);
