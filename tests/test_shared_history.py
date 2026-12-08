@@ -175,6 +175,10 @@ class SharedHistoryEndpointTests(unittest.TestCase):
         )
         self.assertEqual(deleted.status_code, 404)
 
+    def test_deleting_a_missing_item_says_so_in_czech(self) -> None:
+        response = self.client.delete("/shared-history/no-such-item", params={"owner_id": "o"})
+        self.assertEqual((response.status_code, response.json()["detail"]), (404, "Sdílená položka nebyla nalezena."))
+
     def test_delete_with_admin_password(self) -> None:
         created = self._create("Shared", owner_id="owner-a")
         deleted = self.client.delete(

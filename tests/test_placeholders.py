@@ -163,6 +163,12 @@ class PlaceholderEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_errors_are_in_czech(self) -> None:
+        blank = self.client.post("/placeholders", json={"name": " ", "label": "x", "kind": "text", "owner_id": "o"})
+        self.assertEqual((blank.status_code, blank.json()["detail"]), (400, "Zadej název proměnné."))
+        missing = self.client.delete("/placeholders/no-such-name", params={"owner_id": "o"})
+        self.assertEqual((missing.status_code, missing.json()["detail"]), (404, "Proměnná nebyla nalezena."))
+
     def test_oversized_placeholder_is_refused(self) -> None:
         options = [{"name": f"o{index}", "label": "x" * 100, "text": "x" * 1000} for index in range(60)]
         response = self.client.post(

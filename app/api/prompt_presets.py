@@ -95,7 +95,7 @@ def post_prompt_preset(request: PromptPresetSaveRequest) -> PromptPreset:
     _require_shared_presets()
     name = request.name.strip()
     if not name:
-        raise HTTPException(status_code=400, detail="Prompt preset name is required.")
+        raise HTTPException(status_code=400, detail="Zadej název profilu.")
     require_known_wp(request.wp_id)
     if request.id is not None and not PROMPT_PRESET_ID_PATTERN.fullmatch(request.id):
         raise HTTPException(status_code=400, detail="Neplatný identifikátor profilu.")
@@ -199,7 +199,7 @@ def remove_prompt_preset(
     _require_shared_presets()
     existing = deps.find_prompt_preset(preset_id)
     if existing is None:
-        raise HTTPException(status_code=404, detail="Prompt preset not found.")
+        raise HTTPException(status_code=404, detail="Profil nebyl nalezen.")
     if not _can_modify_prompt_preset(existing, owner_id, admin_password):
         raise HTTPException(status_code=403, detail=PROMPT_PRESET_FORBIDDEN_DETAIL)
     delete_prompt_preset(deps.settings.prompt_presets_path, preset_id)

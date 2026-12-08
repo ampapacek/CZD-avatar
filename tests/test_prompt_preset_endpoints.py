@@ -41,6 +41,12 @@ class PromptPresetEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_errors_are_in_czech(self) -> None:
+        blank = self.client.post("/prompt-presets", json={"name": " ", "system_prompt": "s", "user_prompt_template": "u"})
+        self.assertEqual((blank.status_code, blank.json()["detail"]), (400, "Zadej název profilu."))
+        missing = self.client.delete("/prompt-presets/no-such-preset", params={"owner_id": "o"})
+        self.assertEqual((missing.status_code, missing.json()["detail"]), (404, "Profil nebyl nalezen."))
+
     def test_oversized_preset_and_owner_id_are_refused(self) -> None:
         payload = {"name": "big", "system_prompt": "sys", "user_prompt_template": "{question}", "note": "x" * 300_000}
         self.assertEqual(self.client.post("/prompt-presets", json=payload).status_code, 413)

@@ -108,7 +108,7 @@ def remove_shared_history_item(
 ) -> Response:
     existing = deps.shared_history_store.get(item_id)
     if existing is None:
-        raise HTTPException(status_code=404, detail="Shared history item not found.")
+        raise HTTPException(status_code=404, detail="Sdílená položka nebyla nalezena.")
     if not _can_modify_shared_history_item(existing, owner_id, admin_password):
         raise HTTPException(status_code=403, detail=SHARED_HISTORY_FORBIDDEN_DETAIL)
     deps.shared_history_store.delete(item_id)

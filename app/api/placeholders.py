@@ -60,7 +60,7 @@ def post_placeholder(request: PlaceholderSaveRequest) -> Placeholder:
     # the checks for "length".
     name = placeholder_name(request.name)
     if not name:
-        raise HTTPException(status_code=400, detail="Placeholder name is required.")
+        raise HTTPException(status_code=400, detail="Zadej název proměnné.")
     existing = _find_placeholder(name)
     if existing is None and name in DEFAULT_PLACEHOLDERS and not deps.admin_authorized(request.admin_password):
         raise HTTPException(status_code=403, detail=BUILTIN_PLACEHOLDER_FORBIDDEN_DETAIL)
@@ -90,7 +90,7 @@ def remove_placeholder(
 ) -> Response:
     existing = _find_placeholder(name)
     if existing is None:
-        raise HTTPException(status_code=404, detail="Placeholder not found.")
+        raise HTTPException(status_code=404, detail="Proměnná nebyla nalezena.")
     if not _can_modify_placeholder(existing, owner_id, admin_password):
         if name in DEFAULT_PLACEHOLDERS:
             raise HTTPException(status_code=403, detail=BUILTIN_PLACEHOLDER_FORBIDDEN_DETAIL)
