@@ -109,20 +109,23 @@ function formatValidationErrors(errors) {
   const messages = errors.map((error) => {
     const loc = Array.isArray(error?.loc) ? error.loc : [];
     const field = loc.find((part) => typeof part === "string" && part !== "body") || "";
-    const label = VALIDATION_FIELD_LABELS[field] || (field ? `Pole ${field}` : "Pole");
+    // "Pole" (neuter) carries the grammatical gender, so the adjectives below
+    // agree whatever the field's own name is.
+    const name = VALIDATION_FIELD_LABELS[field] || field;
+    const label = name ? `Pole „${name}“` : "Pole";
     const type = String(error?.type || "");
     const limit = Number(error?.ctx?.max_length);
     if (type === "string_too_long" && Number.isFinite(limit)) {
       return `${label} je příliš dlouhé (nejvýše ${formatInteger(limit)} znaků).`;
     }
     if (/too_long|too_short/.test(type) && field === "conversation_history") {
-      return `${label} je příliš dlouhá.`;
+      return `${label} je příliš dlouhé.`;
     }
     if (/empty|blank/i.test(String(error?.msg || ""))) {
-      return `${label} nesmí být prázdná.`;
+      return `${label} nesmí být prázdné.`;
     }
     if (/too long/i.test(String(error?.msg || ""))) {
-      return `${label} je příliš dlouhá.`;
+      return `${label} je příliš dlouhé.`;
     }
     return `${label} má neplatnou hodnotu.`;
   });

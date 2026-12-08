@@ -148,16 +148,24 @@ describe("formatRequestErrorDetail validation errors", () => {
         ctx: { max_length: 20000 },
       },
     ]);
-    expect(text).toMatch(/^Otázka je příliš dlouhé \(nejvýše 20\D?000 znaků\)\.$/);
+    expect(text).toMatch(/^Pole „Otázka“ je příliš dlouhé \(nejvýše 20\D?000 znaků\)\.$/);
     expect(text).not.toContain("SECRET");
+  });
+
+  it("keeps the adjective agreeing with a masculine field name", () => {
+    expect(
+      formatRequestErrorDetail([
+        { type: "string_too_long", loc: ["body", "system_prompt"], msg: "too long", ctx: { max_length: 100 } },
+      ]),
+    ).toBe("Pole „Systémový prompt“ je příliš dlouhé (nejvýše 100 znaků).");
   });
 
   it("maps a blank question and unknown errors", () => {
     expect(
       formatRequestErrorDetail([{ type: "value_error", loc: ["body", "question"], msg: "Value error, The question must not be empty.", input: " " }]),
-    ).toBe("Otázka nesmí být prázdná.");
+    ).toBe("Pole „Otázka“ nesmí být prázdné.");
     expect(formatRequestErrorDetail([{ type: "int_parsing", loc: ["body", "top_k"], msg: "bad", input: "x" }])).toBe(
-      "Pole top_k má neplatnou hodnotu.",
+      "Pole „top_k“ má neplatnou hodnotu.",
     );
   });
 });
