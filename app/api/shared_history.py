@@ -104,7 +104,7 @@ def post_shared_history(request: SharedHistorySaveRequest) -> SharedHistoryItem:
 def remove_shared_history_item(
     item_id: str,
     owner_id: deps.OwnerIdQuery = None,
-    admin_password: str | None = None,
+    admin_password: deps.AdminPasswordHeader = None,
 ) -> Response:
     existing = deps.shared_history_store.get(item_id)
     if existing is None:

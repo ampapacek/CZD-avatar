@@ -69,9 +69,21 @@ class SharedPasswordEndpointTests(unittest.TestCase):
 
     def test_other_admin_password_endpoints_share_the_limit(self) -> None:
         for index in range(3):
-            self.client.delete("/prompt-presets/builtin-overrides/x", params={"admin_password": f"guess {index}"})
-        response = self.client.delete("/prompt-presets/builtin-overrides/x", params={"admin_password": "s3cret"})
+            self.client.delete("/prompt-presets/builtin-overrides/x", headers={"X-Admin-Password": f"guess {index}"})
+        response = self.client.delete("/prompt-presets/builtin-overrides/x", headers={"X-Admin-Password": "s3cret"})
         self.assertEqual(response.status_code, 429)
+
+    def test_password_in_the_url_is_refused(self) -> None:
+        # A URL ends up in access and proxy logs; the password goes in X-Admin-Password.
+        for url in (
+            "/prompt-presets/builtin-overrides/wp1-laik",
+            "/prompt-presets/some-preset",
+            "/placeholders/length",
+            "/shared-history/some-item",
+        ):
+            response = self.client.delete(url, params={"owner_id": "o", "admin_password": "s3cret"})
+            self.assertEqual(response.status_code, 400, url)
+            self.assertIn("X-Admin-Password", response.json()["detail"])
 
     def test_blocked_password_does_not_break_public_models(self) -> None:
         for index in range(3):

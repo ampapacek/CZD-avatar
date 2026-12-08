@@ -179,7 +179,8 @@ class SharedHistoryEndpointTests(unittest.TestCase):
         created = self._create("Shared", owner_id="owner-a")
         deleted = self.client.delete(
             f"/shared-history/{created['id']}",
-            params={"owner_id": "owner-b", "admin_password": "s3cret"},
+            params={"owner_id": "owner-b"},
+            headers={"X-Admin-Password": "s3cret"},
         )
         self.assertEqual(deleted.status_code, 204)
 

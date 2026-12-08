@@ -211,7 +211,8 @@ class PlaceholderEndpointTests(unittest.TestCase):
         self.assertEqual(update.status_code, 200, update.text)
         deleted = self.client.delete(
             f"/placeholders/{created['name']}",
-            params={"owner_id": "owner-b", "admin_password": "s3cret"},
+            params={"owner_id": "owner-b"},
+            headers={"X-Admin-Password": "s3cret"},
         )
         self.assertEqual(deleted.status_code, 204)
 

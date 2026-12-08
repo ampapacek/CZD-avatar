@@ -333,7 +333,7 @@ class AdminTests(AuthTestCase):
         deps.admin_password_guard._locked_until = float("inf")
         with patch.object(deps.settings, "admin_password", "s3cret"), patch.object(prompt_presets_api, "delete_builtin_prompt_override"):
             self.login("admin@seznam.cz", "admin password")
-            self.assertEqual(self.client.delete(url, params={"admin_password": "s3cret"}).status_code, 204)
+            self.assertEqual(self.client.delete(url, headers={"X-Admin-Password": "s3cret"}).status_code, 204)
 
 
 class AuthDisabledTests(unittest.TestCase):

@@ -119,7 +119,8 @@ class PromptPresetEndpointTests(unittest.TestCase):
         self.assertEqual(update.status_code, 200, update.text)
         deleted = self.client.delete(
             f"/prompt-presets/{created['id']}",
-            params={"owner_id": "owner-b", "admin_password": "s3cret"},
+            params={"owner_id": "owner-b"},
+            headers={"X-Admin-Password": "s3cret"},
         )
         self.assertEqual(deleted.status_code, 204)
 
@@ -351,7 +352,7 @@ class PromptPresetEndpointTests(unittest.TestCase):
 
         deleted = self.client.delete(
             "/prompt-presets/builtin-overrides/wp1-ucitel",
-            params={"admin_password": "s3cret"},
+            headers={"X-Admin-Password": "s3cret"},
         )
 
         self.assertEqual(deleted.status_code, 204)

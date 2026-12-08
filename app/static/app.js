@@ -4114,12 +4114,9 @@ resetBuiltinQueryTransformButton?.addEventListener("click", async () => {
   }
   resetBuiltinQueryTransformButton.disabled = true;
   try {
-    const params = new URLSearchParams({
-      admin_password: llmUnlockPassword.value.trim(),
-    });
     const response = await fetch(
-      `prompt-presets/builtin-overrides/${encodeURIComponent(activePromptPresetId)}?${params.toString()}`,
-      { method: "DELETE" },
+      `prompt-presets/builtin-overrides/${encodeURIComponent(activePromptPresetId)}`,
+      { method: "DELETE", headers: adminPasswordHeaders() },
     );
     if (!response.ok) {
       const data = await safeJson(response);
@@ -4389,12 +4386,9 @@ function deleteLocalGlobalPlaceholderDef(name) {
 
 async function deleteSharedGlobalPlaceholderDef(name) {
   const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const adminPassword = llmUnlockPassword.value.trim();
-  if (adminPassword) {
-    params.set("admin_password", adminPassword);
-  }
   const response = await fetch(`placeholders/${encodeURIComponent(name)}?${params.toString()}`, {
     method: "DELETE",
+    headers: adminPasswordHeaders(),
   });
   if (!response.ok && response.status !== 404) {
     const data = await safeJson(response);
@@ -5277,6 +5271,13 @@ function getBrowserOwnerId() {
   return ownerId;
 }
 
+// The typed shared admin password for a request without a body. It goes in a
+// header, never the URL, which ends up in access logs.
+function adminPasswordHeaders() {
+  const password = llmUnlockPassword.value.trim();
+  return password ? { "X-Admin-Password": password } : {};
+}
+
 function generateBrowserOwnerId() {
   if (window.crypto?.randomUUID) {
     return `owner-${window.crypto.randomUUID()}`;
@@ -5358,13 +5359,9 @@ function resetPromptEditorValues() {
 
 async function deleteServerPromptPreset(presetId) {
   const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const adminPassword = llmUnlockPassword.value.trim();
-  if (adminPassword) {
-    params.set("admin_password", adminPassword);
-  }
   const response = await fetch(
     `prompt-presets/${encodeURIComponent(presetId)}?${params.toString()}`,
-    { method: "DELETE" },
+    { method: "DELETE", headers: adminPasswordHeaders() },
   );
   if (!response.ok && response.status !== 404) {
     const data = await safeJson(response);
@@ -10074,12 +10071,9 @@ async function updateSharedItem(sharedId, changes) {
 
 async function deleteSharedItem(sharedId) {
   const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const adminPassword = llmUnlockPassword.value.trim();
-  if (adminPassword) {
-    params.set("admin_password", adminPassword);
-  }
   const response = await fetch(`shared-history/${encodeURIComponent(sharedId)}?${params.toString()}`, {
     method: "DELETE",
+    headers: adminPasswordHeaders(),
   });
   if (!response.ok && response.status !== 404) {
     const data = await safeJson(response);

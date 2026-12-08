@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from app.admin_password_guard import AdminPasswordGuard
@@ -53,6 +53,27 @@ logger = logging.getLogger(__name__)
 
 # The browser's owner id as a query parameter, for the routes that read it.
 OwnerIdQuery = Annotated[str | None, Query(max_length=OWNER_ID_MAX_LENGTH)]
+
+
+def admin_password_header(
+    request: Request,
+    x_admin_password: Annotated[str | None, Header()] = None,
+) -> str | None:
+    """The shared admin password of a request without a body, from X-Admin-Password.
+
+    A password in the URL ends up in access and proxy logs, so the query form is
+    refused rather than ignored.
+    """
+
+    if "admin_password" in request.query_params:
+        raise HTTPException(
+            status_code=400,
+            detail="Admin heslo se posílá v hlavičce X-Admin-Password, ne v adrese.",
+        )
+    return x_admin_password
+
+
+AdminPasswordHeader = Annotated[str | None, Depends(admin_password_header)]
 
 
 def _dedupe_preserve_order(items: list[str]) -> list[str]:

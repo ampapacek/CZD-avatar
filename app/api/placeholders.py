@@ -86,7 +86,7 @@ def post_placeholder(request: PlaceholderSaveRequest) -> Placeholder:
 def remove_placeholder(
     name: str,
     owner_id: deps.OwnerIdQuery = None,
-    admin_password: str | None = None,
+    admin_password: deps.AdminPasswordHeader = None,
 ) -> Response:
     existing = _find_placeholder(name)
     if existing is None:

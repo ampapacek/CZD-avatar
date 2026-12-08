@@ -171,7 +171,7 @@ def put_builtin_prompt_override(
 )
 def remove_builtin_prompt_override(
     prompt_id: str,
-    admin_password: str | None = None,
+    admin_password: deps.AdminPasswordHeader = None,
 ) -> Response:
     _require_admin_password(admin_password)
     if not _builtin_prompt_exists(prompt_id):
@@ -194,7 +194,7 @@ def remove_builtin_prompt_override(
 def remove_prompt_preset(
     preset_id: str,
     owner_id: deps.OwnerIdQuery = None,
-    admin_password: str | None = None,
+    admin_password: deps.AdminPasswordHeader = None,
 ) -> Response:
     _require_shared_presets()
     existing = deps.find_prompt_preset(preset_id)
