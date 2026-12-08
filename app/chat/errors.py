@@ -17,7 +17,8 @@ from app.llm.client import BUSY_MESSAGE, LLMBusyError
 logger = logging.getLogger(__name__)
 
 TIMEOUT_MESSAGE = "Služba neodpověděla včas, zkus to prosím znovu."
-RETRIEVAL_UNAVAILABLE_MESSAGE = "Vyhledávání je dočasně nedostupné."
+# Used for network errors of any upstream (search, LLM), so it names neither.
+UPSTREAM_UNAVAILABLE_MESSAGE = "Spojení s externí službou se nepovedlo, zkus to prosím znovu."
 
 _LLM_ERROR_PREFIX = "LLM request failed ("
 
@@ -40,7 +41,7 @@ def public_error(exc: BaseException, *, context: str = "Request") -> str:
         return TIMEOUT_MESSAGE
     if isinstance(exc, httpx.HTTPError):
         logger.error("%s failed: %r", context, exc)
-        return RETRIEVAL_UNAVAILABLE_MESSAGE
+        return UPSTREAM_UNAVAILABLE_MESSAGE
     code = uuid.uuid4().hex[:8]
     logger.error("%s failed (code %s): %r", context, code, exc, exc_info=exc)
     return f"Interní chyba, zkus to prosím znovu. (kód {code})"
