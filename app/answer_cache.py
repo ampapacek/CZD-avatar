@@ -68,7 +68,17 @@ CREATE TABLE IF NOT EXISTS answers (
     pinned INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS answers_last_used ON answers (pinned, coalesce(last_hit_at, created_at));
+CREATE TABLE IF NOT EXISTS query_transforms (
+    key TEXT PRIMARY KEY,
+    key_input TEXT NOT NULL,
+    transformed TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0
+);
 """
+
+# Bump to invalidate every cached query transform.
+TRANSFORM_CACHE_VERSION = 1
 
 
 def is_cacheable(request: Any) -> bool:
@@ -95,6 +105,19 @@ def key_input(request: Any, **resolved: Any) -> dict[str, Any]:
 def cache_key(value: dict[str, Any]) -> str:
     canonical = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def transform_key_input(prompt: str, provider: str, model: str, base_url: str | None) -> dict[str, Any]:
+    """What an LLM query transform depends on: the rendered prompt (template,
+    question and instruction) and the model that answers it."""
+
+    return {
+        "cache_version": TRANSFORM_CACHE_VERSION,
+        "prompt": prompt,
+        "llm_provider": provider,
+        "model": model,
+        "llm_base_url": (base_url or "").rstrip("/"),
+    }
 
 
 def replay_pieces(answer: str) -> tuple[list[str], float]:
@@ -200,6 +223,58 @@ class AnswerCache:
                 ),
             )
             self._evict(conn, now)
+
+    # Query transforms -------------------------------------------------------
+    # An LLM transform's output varies from run to run, and the answer's key
+    # holds the transformed query, so the transform is cached too: the same
+    # question then gets the same search query, and with it the cached answer.
+    # Entries expire as answers do unless pinned (warming pins them).
+
+    def get_transform(self, key: str, *, now: float | None = None) -> str | None:
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT transformed, created_at, pinned FROM query_transforms WHERE key = ?", (key,)
+            ).fetchone()
+            if row is None:
+                return None
+            if self._expired(row, now):
+                conn.execute("DELETE FROM query_transforms WHERE key = ?", (key,))
+                return None
+        return row["transformed"]
+
+    def put_transform(
+        self,
+        key: str,
+        key_input: dict[str, Any],
+        transformed: str,
+        *,
+        pinned: bool = False,
+        now: float | None = None,
+    ) -> None:
+        """Store or overwrite a transform; one once pinned stays pinned."""
+
+        now = time.time() if now is None else now
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO query_transforms (key, key_input, transformed, created_at, pinned)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (key) DO UPDATE SET
+                    key_input = excluded.key_input,
+                    transformed = excluded.transformed,
+                    created_at = excluded.created_at,
+                    pinned = max(query_transforms.pinned, excluded.pinned)
+                """,
+                (key, json.dumps(key_input, ensure_ascii=False, default=str), transformed, now, int(pinned)),
+            )
+            conn.execute(
+                "DELETE FROM query_transforms WHERE pinned = 0 AND created_at < ?", (now - self.ttl_seconds,)
+            )
+
+    def pin_transform(self, key: str) -> bool:
+        with self._connect() as conn:
+            return conn.execute("UPDATE query_transforms SET pinned = 1 WHERE key = ?", (key,)).rowcount > 0
 
     def _evict(self, conn: sqlite3.Connection, now: float) -> None:
         conn.execute("DELETE FROM answers WHERE pinned = 0 AND created_at < ?", (now - self.ttl_seconds,))
