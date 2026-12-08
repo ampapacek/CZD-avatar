@@ -285,10 +285,9 @@ const helpDialog = document.querySelector("#helpDialog");
 const closeHelpButton = document.querySelector("#closeHelpButton");
 const themeToggle = document.querySelector("#themeToggle");
 const themeToggleLabel = document.querySelector("#themeToggleLabel");
-// Bumped for Task 14c: history entries now store a generic placeholder
-// `selections` map instead of the old `style`/`length`/`custom_instructions`
-// fields. The old key is not loaded into the current view; conversation mode
-// offers an explicit export-before-delete action when it still occupies space.
+// History entries store placeholder choices in a `selections` map. Entries under
+// LEGACY_HISTORY_STORAGE_KEY are not loaded; conversation mode offers to export
+// and delete them while they still take up space.
 const HISTORY_STORAGE_KEY = "czdemos4ai-history-v2";
 const LEGACY_HISTORY_STORAGE_KEY = "czdemos4ai-history";
 // Display name attached to items this browser shares to /shared-history.
@@ -3524,7 +3523,7 @@ function placeholderDefaultValue(def) {
 }
 
 // ---------------------------------------------------------------------------
-// Placeholder definition editor (Task 14d)
+// Placeholder definition editor
 //
 // Manages placeholder DEFINITIONS (not the per-question selections) at two
 // scopes: global (shared server overlay via /placeholders + browser-local in
