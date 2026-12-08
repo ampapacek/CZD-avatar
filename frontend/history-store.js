@@ -30,6 +30,13 @@ export const HISTORY_MODE_NOTES = {
   none: "Historie a konverzace vydrží jen do zavření nebo obnovení stránky. Odpovědi se neukládají ani do sdílené mezipaměti.",
 };
 
+// The line above the conversation list: where conversations are kept now.
+export function conversationStorageHint(mode) {
+  if (mode === "server") return "Ukládají se u tvého účtu na serveru.";
+  if (mode === "none") return "Neukládají se: vydrží jen do zavření nebo obnovení stránky.";
+  return "Ukládají se jen v tomto prohlížeči.";
+}
+
 const PATH_BY_KIND = { history: "history", conversation: "conversations" };
 
 export function normalizeHistoryMode(mode, fallback = "server") {

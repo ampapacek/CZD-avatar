@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   browserHistoryNotice,
   browserHoldsHistory,
+  conversationStorageHint,
   defaultHistoryMode,
   entriesMissingOnServer,
   historyCountsText,
@@ -189,5 +190,14 @@ describe("browser history before a choice", () => {
     expect(browserHistoryNotice(args).kind).toBe("upload");
     expect(browserHistoryNotice({ ...args, uploadDismissed: true })).toBeNull();
     expect(browserHistoryNotice({ ...args, missing: { history: [], conversations: [empty] } })).toBeNull();
+  });
+});
+
+describe("conversationStorageHint", () => {
+  it("names where conversations are kept in each mode", () => {
+    expect(conversationStorageHint("server")).toContain("na serveru");
+    expect(conversationStorageHint("browser")).toContain("v tomto prohlížeči");
+    expect(conversationStorageHint("pending")).toContain("v tomto prohlížeči");
+    expect(conversationStorageHint("none")).toContain("Neukládají se");
   });
 });

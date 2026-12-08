@@ -6169,6 +6169,10 @@ function newServerHistoryStore() {
 async function activateHistoryMode(mode, { initial = false } = {}) {
   const earlier = pageHistory;
   historyMode = mode;
+  const conversationStorageHint = document.querySelector("#conversationStorageHint");
+  if (conversationStorageHint) {
+    conversationStorageHint.textContent = Avatar.conversationStorageHint(mode);
+  }
   serverHistoryUsageData = null;
   if (mode === "server") {
     pageHistory = newServerHistoryStore();
