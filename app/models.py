@@ -163,8 +163,8 @@ class PromptPreset(BaseModel):
     name: str
     wp_id: str
     note: str = ""
-    system_prompt: str
-    user_prompt_template: str
+    system_prompt: str = Field(max_length=PROMPT_MAX_LENGTH)
+    user_prompt_template: str = Field(max_length=PROMPT_MAX_LENGTH)
     placeholders: dict[str, InlinePlaceholderDef] = Field(default_factory=dict)
     query_transform: QueryTransformConfig | None = None
     mine: bool = False
@@ -176,8 +176,8 @@ class PromptPresetSaveRequest(BaseModel):
     name: str
     wp_id: str | None = None
     note: str = ""
-    system_prompt: str
-    user_prompt_template: str
+    system_prompt: str = Field(max_length=PROMPT_MAX_LENGTH)
+    user_prompt_template: str = Field(max_length=PROMPT_MAX_LENGTH)
     placeholders: dict[str, InlinePlaceholderDef] = Field(default_factory=dict)
     query_transform: QueryTransformConfig | None = None
     owner_id: str | None = Field(default=None, max_length=OWNER_ID_MAX_LENGTH)

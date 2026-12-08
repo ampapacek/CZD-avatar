@@ -42,10 +42,21 @@ class PromptPresetEndpointTests(unittest.TestCase):
         return response.json()
 
     def test_oversized_preset_and_owner_id_are_refused(self) -> None:
-        payload = {"name": "big", "system_prompt": "x" * 300_000, "user_prompt_template": "{question}"}
+        payload = {"name": "big", "system_prompt": "sys", "user_prompt_template": "{question}", "note": "x" * 300_000}
         self.assertEqual(self.client.post("/prompt-presets", json=payload).status_code, 413)
         payload = {"name": "small", "system_prompt": "sys", "user_prompt_template": "{question}", "owner_id": "x" * 5000}
         self.assertEqual(self.client.post("/prompt-presets", json=payload).status_code, 422)
+
+    def test_oversized_prompt_fields_are_refused_with_a_422(self) -> None:
+        from app.models import PROMPT_MAX_LENGTH
+
+        for field in ("system_prompt", "user_prompt_template"):
+            body = {"name": "Big", "system_prompt": "s", "user_prompt_template": "u", "owner_id": "o"}
+            body[field] = "x" * (PROMPT_MAX_LENGTH + 1)
+            response = self.client.post("/prompt-presets", json=body)
+            self.assertEqual(response.status_code, 422, field)
+        body = {"name": "Max", "system_prompt": "x" * PROMPT_MAX_LENGTH, "user_prompt_template": "u", "owner_id": "o"}
+        self.assertEqual(self.client.post("/prompt-presets", json=body).status_code, 200)
 
     def test_owner_id_is_never_returned(self) -> None:
         created = self._create("Mine", owner_id="owner-a")

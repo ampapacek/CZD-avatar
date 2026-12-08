@@ -96,9 +96,45 @@ export function requestStatusMessage(phase) {
   return "";
 }
 
+const VALIDATION_FIELD_LABELS = {
+  question: "Otázka",
+  system_prompt: "Systémový prompt",
+  user_prompt_template: "Šablona uživatelského promptu",
+  conversation_history: "Zpráva v konverzaci",
+};
+
+// A FastAPI 422 detail is a list of {loc, msg, type, ctx}. It also holds the
+// rejected input, which can be huge, so only the field and the limit are shown.
+function formatValidationErrors(errors) {
+  const messages = errors.map((error) => {
+    const loc = Array.isArray(error?.loc) ? error.loc : [];
+    const field = loc.find((part) => typeof part === "string" && part !== "body") || "";
+    const label = VALIDATION_FIELD_LABELS[field] || (field ? `Pole ${field}` : "Pole");
+    const type = String(error?.type || "");
+    const limit = Number(error?.ctx?.max_length);
+    if (type === "string_too_long" && Number.isFinite(limit)) {
+      return `${label} je příliš dlouhé (nejvýše ${formatInteger(limit)} znaků).`;
+    }
+    if (/too_long|too_short/.test(type) && field === "conversation_history") {
+      return `${label} je příliš dlouhá.`;
+    }
+    if (/empty|blank/i.test(String(error?.msg || ""))) {
+      return `${label} nesmí být prázdná.`;
+    }
+    if (/too long/i.test(String(error?.msg || ""))) {
+      return `${label} je příliš dlouhá.`;
+    }
+    return `${label} má neplatnou hodnotu.`;
+  });
+  return [...new Set(messages)].join(" ");
+}
+
 export function formatRequestErrorDetail(detail, fallback = "Request failed") {
   if (!detail || typeof detail === "string") {
     return detail || fallback;
+  }
+  if (Array.isArray(detail)) {
+    return detail.length ? formatValidationErrors(detail) : fallback;
   }
   if (
     detail.estimated_non_source_tokens !== undefined &&

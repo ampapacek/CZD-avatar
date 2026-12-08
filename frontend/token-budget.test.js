@@ -136,3 +136,28 @@ describe("token budget presentation", () => {
     expect(removeLegacyTokenBudgetRejectedTurns(messages)).toEqual(successful);
   });
 });
+
+describe("formatRequestErrorDetail validation errors", () => {
+  it("names the field and the limit without echoing the input", () => {
+    const text = formatRequestErrorDetail([
+      {
+        type: "string_too_long",
+        loc: ["body", "question"],
+        msg: "String should have at most 20000 characters",
+        input: "SECRET".repeat(5000),
+        ctx: { max_length: 20000 },
+      },
+    ]);
+    expect(text).toMatch(/^Otázka je příliš dlouhé \(nejvýše 20\D?000 znaků\)\.$/);
+    expect(text).not.toContain("SECRET");
+  });
+
+  it("maps a blank question and unknown errors", () => {
+    expect(
+      formatRequestErrorDetail([{ type: "value_error", loc: ["body", "question"], msg: "Value error, The question must not be empty.", input: " " }]),
+    ).toBe("Otázka nesmí být prázdná.");
+    expect(formatRequestErrorDetail([{ type: "int_parsing", loc: ["body", "top_k"], msg: "bad", input: "x" }])).toBe(
+      "Pole top_k má neplatnou hodnotu.",
+    );
+  });
+});
