@@ -7,7 +7,14 @@ from unittest.mock import patch
 
 from app.api import answer_cache as answer_cache_api
 from app.api import deps
-from app.chat.cache_warming import Job, auto_transform_action, request_body, transform_body, warm
+from app.chat.cache_warming import (
+    Job,
+    auto_transform_action,
+    request_body,
+    transform_body,
+    transform_needed,
+    warm,
+)
 from tests.test_answer_cache_admin import ADMIN
 from tests.test_warm_cache import QUESTION, WarmTestCase, browser_body
 
@@ -32,6 +39,17 @@ class AutoTransformActionTests(unittest.TestCase):
         # An unknown default falls back to the first action, as in app.js.
         config = {**TRANSFORM, "default_action": "missing", "actions": [other, LLM_ACTION]}
         self.assertEqual(auto_transform_action({"query_transform": config}), other)
+
+
+class TransformNeededTests(unittest.TestCase):
+    def test_a_search_only_transform_needs_retrieval(self) -> None:
+        with_sources = {"use_sources": True, "retrieval": {"top_k": 10}}
+        answer_action = {**LLM_ACTION, "use_transformed_for_answer": True}
+        self.assertTrue(transform_needed(with_sources, LLM_ACTION))
+        for body in ({"use_sources": False, "retrieval": {"top_k": 10}}, {"use_sources": True, "retrieval": {"top_k": 0}}):
+            with self.subTest(body=body):
+                self.assertFalse(transform_needed(body, LLM_ACTION))
+                self.assertTrue(transform_needed(body, answer_action))
 
 
 class TransformCacheTestCase(WarmTestCase):
@@ -88,6 +106,21 @@ class TransformCacheTestCase(WarmTestCase):
         }
         return self.ask(**body)
 
+    def no_sources_answer(self, **extra):
+        body = {**browser_body(self.app_settings, self.wp, self.profile, self.provider, QUESTION),
+                "use_sources": False, **extra}
+        return next(data for name, data in self.ask(**body) if name == "sources")
+
+    def warm_dialog(self, **body):
+        response = self.client.post(
+            "/answer-cache/warm", json={"wp": [self.wp["id"]], "questions": [QUESTION], **body}, headers=ADMIN
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        if body.get("dry_run"):
+            return response.json()
+        answer_cache_api._warm_run.join(10)
+        return self.client.get("/answer-cache/warm", headers=ADMIN).json()
+
     def transform_calls(self):
         return [call for call in self.llm.calls if not call["streamed"]]
 
@@ -130,10 +163,14 @@ class EndpointTests(TransformCacheTestCase):
 
 
 class NoSourcesTests(TransformCacheTestCase):
-    def no_sources_answer(self, **extra):
-        body = {**browser_body(self.app_settings, self.wp, self.profile, self.provider, QUESTION),
-                "use_sources": False, **extra}
-        return next(data for name, data in self.ask(**body) if name == "sources")
+    def test_warming_without_sources_skips_a_search_only_transform(self) -> None:
+        status = self.warm_dialog(collection="__no_sources__")
+        self.assertEqual((status["generated"], status["failed"]), (1, 0), status)
+        self.assertEqual(self.transform_calls(), [])
+        # The browser skips the transform too; with or without its query the
+        # request finds the warmed entry.
+        self.assertTrue(self.no_sources_answer()["cache_hit"])
+        self.assertTrue(self.no_sources_answer(retrieval_query="first query", query_transform_kind="llm")["cache_hit"])
 
     def test_an_unused_search_query_shares_the_entry(self) -> None:
         plain = self.no_sources_answer()
@@ -148,16 +185,6 @@ class NoSourcesTests(TransformCacheTestCase):
 
 
 class WarmingTests(TransformCacheTestCase):
-    def warm_dialog(self, **body):
-        response = self.client.post(
-            "/answer-cache/warm", json={"wp": [self.wp["id"]], "questions": [QUESTION], **body}, headers=ADMIN
-        )
-        self.assertEqual(response.status_code, 200, response.text)
-        if body.get("dry_run"):
-            return response.json()
-        answer_cache_api._warm_run.join(10)
-        return self.client.get("/answer-cache/warm", headers=ADMIN).json()
-
     def test_jobs_carry_the_browser_transform(self) -> None:
         body = request_body(self.app_settings, self.wp, self.profile, self.provider, "", QUESTION, None)
         self.assertEqual(

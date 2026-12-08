@@ -20,6 +20,16 @@ export function retrievalEnabled({ collection, topK }) {
 }
 
 /**
+ * Whether an automatic query transform is worth running before a request. A
+ * transform that only changes the search query has nothing to change without
+ * retrieval, so it would cost an LLM call (and a quota unit) for nothing; one
+ * whose result also replaces the question in the answer still runs.
+ */
+export function queryTransformNeeded({ retrievalEnabled: retrieves, useForAnswer }) {
+  return Boolean(retrieves) || Boolean(useForAnswer);
+}
+
+/**
  * Whether a prompt puts the sources anywhere. An empty text stands for the
  * server default, which `defaults` carries (`prompt_defaults` from /settings).
  */

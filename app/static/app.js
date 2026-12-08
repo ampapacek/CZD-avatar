@@ -1002,7 +1002,13 @@ function pendingAutomaticQueryTransform() {
     && appliedQueryTransform.originalQuestion === question.value
     && appliedQueryTransform.actionId === String(action.id),
   );
-  return hasCurrentResult ? null : action;
+  if (hasCurrentResult) {
+    return null;
+  }
+  // Without sources ("Bez zdrojů" or 0 documents) a search-only transform
+  // changes nothing, and the answer-cache key leaves its query out anyway.
+  const useForAnswer = state ? state.useForAnswer : action.use_transformed_for_answer;
+  return Avatar.queryTransformNeeded({ retrievalEnabled: currentRetrievalEnabled(), useForAnswer }) ? action : null;
 }
 
 async function prepareAutomaticQueryTransform(signal, turnId) {

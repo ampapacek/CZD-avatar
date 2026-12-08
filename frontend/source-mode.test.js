@@ -4,6 +4,7 @@ import {
   NO_SOURCES_COLLECTION,
   collectionUsesSources,
   promptUsesSources,
+  queryTransformNeeded,
   retrievalEnabled,
 } from "./source-mode.js";
 
@@ -36,5 +37,20 @@ describe("source mode", () => {
     expect(promptUsesSources({ systemPrompt: "", userPromptTemplate: "" }, DEFAULTS)).toBe(true);
     expect(promptUsesSources({ systemPrompt: "Jsi asistent.", userPromptTemplate: "  " }, DEFAULTS)).toBe(true);
     expect(promptUsesSources({ systemPrompt: "", userPromptTemplate: "{question}" }, DEFAULTS)).toBe(false);
+  });
+});
+
+describe("queryTransformNeeded", () => {
+  it("runs any transform while retrieval is on", () => {
+    expect(queryTransformNeeded({ retrievalEnabled: true, useForAnswer: false })).toBe(true);
+    expect(queryTransformNeeded({ retrievalEnabled: true, useForAnswer: true })).toBe(true);
+  });
+
+  it("skips a search-only transform without retrieval", () => {
+    expect(queryTransformNeeded({ retrievalEnabled: false, useForAnswer: false })).toBe(false);
+  });
+
+  it("still runs a transform that changes the answer's question", () => {
+    expect(queryTransformNeeded({ retrievalEnabled: false, useForAnswer: true })).toBe(true);
   });
 });

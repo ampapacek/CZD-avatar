@@ -196,6 +196,16 @@ def auto_transform_action(profile: dict[str, Any]) -> dict[str, Any] | None:
     return next((action for action in actions if str(action["id"]) == default), actions[0])
 
 
+def transform_needed(body: dict[str, Any], action: dict[str, Any]) -> bool:
+    """As queryTransformNeeded in frontend/source-mode.js: without retrieval
+    ("Bez zdrojů" or top_k 0) a transform that only changes the search query
+    is skipped. The answer key leaves an unused query out, so the entry is the
+    same either way."""
+
+    retrieves = body.get("use_sources") is not False and (body.get("retrieval") or {}).get("top_k") != 0
+    return retrieves or bool(action.get("use_transformed_for_answer"))
+
+
 def transform_body(body: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
     """The /query-transform body the browser sends for this chat request
     (executeQueryTransformRow in app.js)."""
@@ -288,7 +298,7 @@ def build_jobs(fetch: Fetch, options: dict[str, Any], admin_password: str | None
                 for question in questions:
                     body = request_body(app_settings, wp, profile, provider, model, question, admin_password, collection)
                     action = auto_transform_action(profile)
-                    transform = transform_body(body, action) if action else None
+                    transform = transform_body(body, action) if action and transform_needed(body, action) else None
                     jobs.append(Job(wp["id"], profile["id"], body["model"], question, body, transform))
     return interleave_by_model(jobs)
 
