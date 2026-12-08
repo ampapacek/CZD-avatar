@@ -229,9 +229,12 @@ def admin_update_user(user_id: int, body: UserUpdateRequest) -> dict[str, object
 
 @router.post("/admin/users/{user_id}/password")
 def admin_reset_password(user_id: int, body: PasswordResetRequest) -> dict[str, object]:
-    _require_admin()
+    admin = _require_admin()
     store = get_store()
     _existing_user(store, user_id)
+    if user_id == admin.id:
+        # Resetting here would log the admin out; they use "Změnit heslo".
+        raise HTTPException(status_code=400, detail="Vlastní heslo změň pomocí Změnit heslo.")
     try:
         store.set_password(user_id, body.password)
     except AccountError as exc:
