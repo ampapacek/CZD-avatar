@@ -46,10 +46,10 @@ describe("extractOrderedCitationIds", () => {
 });
 
 describe("layout while the answer streams", () => {
-  it("keeps retrieved order, every source visible, and no citation numbers", () => {
+  it("keeps retrieved order, every source visible, and labels every card by its id", () => {
     const layout = layoutSources(sources, createSourcesView(), { orderedCitationIds: ["Z3"] });
     expect(idsOf(layout.visible)).toEqual(["Z1", "Z2", "Z3", "Z4"]);
-    expect(layout.showCitationNumbers).toBe(false);
+    expect(layout.visible.map((entry) => sourceCardLabel(entry))).toEqual(["[Z1]", "[Z2]", "[Z3]", "[Z4]"]);
     expect(layout.hiddenCount).toBe(0);
   });
 
@@ -73,10 +73,10 @@ describe("layout after the answer finishes", () => {
     expect(layout.uncitedCount).toBe(2);
   });
 
-  it("numbers cited cards the same way the answer numbers its superscripts", () => {
+  it("orders cited cards by first citation and keeps their ids as labels", () => {
     const layout = layoutSources(sources, view, { orderedCitationIds: ordered });
     expect(layout.visible.map((entry) => entry.citationNumber)).toEqual([1, 2]);
-    expect(layout.showCitationNumbers).toBe(true);
+    expect(layout.visible.map((entry) => sourceCardLabel(entry))).toEqual(["[Z3]", "[Z1]"]);
   });
 
   it("swaps the notice for the order toggle", () => {
@@ -110,7 +110,6 @@ describe("cases where the flip must not happen", () => {
     // The stream never completes, so the view state is never marked complete.
     const layout = layoutSources(sources, createSourcesView(), { orderedCitationIds: ["Z3", "Z1"] });
     expect(idsOf(layout.visible)).toEqual(["Z1", "Z2", "Z3", "Z4"]);
-    expect(layout.showCitationNumbers).toBe(false);
   });
 
   it("stays in retrieved order in retrieve-only mode, with no notice", () => {
@@ -147,8 +146,8 @@ describe("edge cases", () => {
     const ordered = ["Z9", "Z2"];
     const view = completedSourcesView(createSourcesView(), ordered);
     const layout = layoutSources(sources, view, { orderedCitationIds: ordered });
-    // Z9 is unknown, so Z2 is citation number 1 — matching the answer, where the
-    // markdown plugin renders [Z9] as literal text rather than a superscript.
+    // Z9 is unknown, so Z2 is the first cited source — matching the answer, where
+    // the markdown plugin renders [Z9] as literal text rather than a superscript.
     expect(layout.visible.map((entry) => [entry.citationId, entry.citationNumber])).toEqual([["Z2", 1]]);
   });
 
@@ -171,18 +170,13 @@ describe("edge cases", () => {
 });
 
 describe("sourceCardLabel", () => {
-  it("shows the citation number alone for a cited card", () => {
-    // The retrieval id moved to the diagnostics line; the title keeps the number
-    // the answer superscripts.
-    expect(sourceCardLabel({ cited: true, citationNumber: 2, citationId: "Z7" }, true)).toBe("[2]");
+  it("labels a card with the id the answer cites, cited or not", () => {
+    expect(sourceCardLabel({ cited: true, citationNumber: 2, citationId: "Z7" })).toBe("[Z7]");
+    expect(sourceCardLabel({ cited: false, citationNumber: null, citationId: "Z7" })).toBe("[Z7]");
   });
 
-  it("labels an uncited card with nothing", () => {
-    expect(sourceCardLabel({ cited: false, citationNumber: null, citationId: "Z7" }, true)).toBe("");
-  });
-
-  it("labels nothing before the answer settles and numbers exist", () => {
-    expect(sourceCardLabel({ cited: true, citationNumber: 1, citationId: "Z7" }, false)).toBe("");
+  it("labels a card without an id with nothing", () => {
+    expect(sourceCardLabel({ cited: false, citationNumber: null, citationId: "" })).toBe("");
   });
 });
 

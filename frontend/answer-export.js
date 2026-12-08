@@ -3,11 +3,12 @@ import { safeHttpUrl } from "./safe-url.js";
 /**
  * Turning a rendered answer back into text someone can paste elsewhere.
  *
- * What the user sees is not what the model wrote: citation markers are `[^Z3]`
- * in the raw text but render as superscript ¹ ² ³ numbered by first appearance,
- * and model-emitted footnote definitions are dropped. Copying the raw text would
- * paste cryptic ids and resurrect the fabricated source list, so this rebuilds
- * the answer the way it is displayed.
+ * The model writes citation markers as `[^Z3]` and may add footnote
+ * definitions of its own. The app shows the markers as superscript `Z3`, which
+ * match the source cards. Pasted elsewhere there are no cards, and the ids have
+ * gaps (only cited sources appear), so the copy numbers the cited sources 1, 2,
+ * 3 by first appearance, drops the model's footnote definitions and appends its
+ * own source list on request.
  */
 
 import { prepareCitationMarkdown } from "./citations.js";

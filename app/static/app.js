@@ -6736,8 +6736,8 @@ toggleBaselineBtn.addEventListener("click", () => {
 });
 
 // Copy support. The clipboard gets the answer as displayed — citation markers
-// renumbered to the superscripts the reader saw, model-invented source lists
-// gone — optionally followed by a numbered key of the cited sources.
+// as the `[Z3]` the reader saw, model-invented source lists gone — optionally
+// followed by a key of the cited sources.
 let copyStatusTimer = null;
 
 function showCopyStatus(statusEl, message, isError = false) {
@@ -6912,7 +6912,7 @@ function sourcesUncitedControlHtml(layout) {
  * Render one sources panel.
  *
  * `layout` comes from `Avatar.layoutSources` and carries the whole view
- * decision (order, which cards are visible, whether citation numbers show).
+ * decision (order, which cards are visible, which are cited).
  * `onViewChange` receives a patch for the caller's own view state; panels that
  * have no controls (the baseline column, history) simply omit it.
  */
@@ -6949,9 +6949,7 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
       const fullChunk = highlightText(fullText, highlightTerms);
       const canExpand = fullText.length > 420;
       const citationId = entry.citationId;
-      // The retrieval id sits with the other diagnostics rather than in the
-      // title, where it competed with the citation number the answer shows.
-      const scoreLine = [citationId, ...Avatar.sourceScoreParts(source, chunk)].filter(Boolean).join(" · ");
+      const scoreLine = Avatar.sourceScoreParts(source, chunk).join(" · ");
       const isUsed = entry.cited;
       // `cited-source` is the fact (click target, cite toggle); `used-source` is
       // the green, painted only where it tells the cited from the uncited.
@@ -6963,9 +6961,10 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
       // not cite it" — worth its own badge rather than blending into the group.
       const omittedBadge = entry.omitted ? `<span class="source-badge">vynecháno z promptu</span>` : "";
       const originalText = chunk?.metadata?.original_text || "";
-      const label = escapeHtml(Avatar.sourceCardLabel(entry, layout.showCitationNumbers));
-      // No citation number means no button: it would be an empty disabled
-      // control. The whole card stays clickable through `cited-source`.
+      // The label is the id the answer cites (`[Z3]`). Its button toggles the
+      // highlight while the answer cites this source; otherwise it is disabled
+      // and reads as plain text.
+      const label = escapeHtml(Avatar.sourceCardLabel(entry));
       const citeButton = label
         ? `<button type="button" class="source-cite-btn" aria-pressed="false" title="${CITE_TOGGLE_TITLE}"${isUsed ? "" : " disabled"}>${label}</button> `
         : "";

@@ -1,11 +1,11 @@
 /**
  * View model for the `Zdroje` panel.
  *
- * The answer body renumbers citations by first appearance
- * (`orderedCitationIds.indexOf(id) + 1` in `citations.js`), while the panel used
- * to label every card with its retrieval rank `Z*`. Clicking superscript ² in
- * the answer therefore scrolled to a card labelled `[Z7]`. This module computes
- * the panel layout so both agree.
+ * Every place names a source by its retrieval id `Zn`, the id the model cites:
+ * the answer's superscripts, the "Poznámky a zdroje" list, the card labels and
+ * a copied answer. The id is fixed when the sources arrive, so a card keeps its
+ * label while the answer streams and after the panel reorders. Citation order
+ * (first appearance in the answer) only decides the order of the cards.
  *
  * Everything here is pure: it takes sources plus a view state and returns what
  * to draw. The DOM assembly, highlighting and event wiring stay in `app.js`, and
@@ -25,7 +25,7 @@ const CITATION_MARKER_PATTERN = /\[\^([A-Z]{1,3}\d+)\]|\[([A-Z]{1,3}\d+)\]/g;
  *
  * Runs on `prepareCitationMarkdown` output, not the raw text, so ids that only
  * occur inside a model-emitted `[^Zn]:` definition block (which is never
- * rendered) cannot claim a citation number the answer does not show.
+ * rendered) cannot claim a place in the citation order the answer does not show.
  */
 export function extractOrderedCitationIds(text) {
   const prepared = prepareCitationMarkdown(text);
@@ -46,7 +46,7 @@ export function createSourcesView(overrides = {}) {
   return {
     order: RETRIEVED_ORDER,
     showUncited: true,
-    // `complete` gates the flip and the citation numbers. It stays false for an
+    // `complete` gates the flip to citation order. It stays false for an
     // aborted or errored stream, where the citation set is incomplete.
     complete: false,
     // `Pouze vyhledat zdroje` has no answer, so there is nothing to flip to.
@@ -88,18 +88,17 @@ function citationIdsOf(sources) {
  *
  * `orderedCitationIds` is filtered against the sources actually on screen, the
  * same way the markdown plugin refuses to render a marker whose id it does not
- * know — otherwise an invented `[Z9]` would shift every number away from the
- * superscripts in the answer.
+ * know — otherwise an invented `[Z9]` would count as a cited source the
+ * answer does not show.
  */
 export function layoutSources(sources, view, { orderedCitationIds = [], omittedCitationIds = [] } = {}) {
   const list = sources || [];
   const known = citationIdsOf(list);
   const cited = orderedCitationIds.filter((citationId) => known.has(citationId));
+  // Position by first appearance in the answer; it orders the cards in
+  // citation order and is never shown.
   const citationNumbers = new Map(cited.map((citationId, index) => [citationId, index + 1]));
   const omitted = new Set(omittedCitationIds);
-  // Numbers appear only once the answer is final. While it streams the panel
-  // stays exactly as it was before this feature: retrieved order, `[Z*]` labels.
-  const showCitationNumbers = Boolean(view.complete) && cited.length > 0;
 
   const entries = list.map((source, index) => {
     const citationId = source?.citation_id || "";
@@ -128,7 +127,6 @@ export function layoutSources(sources, view, { orderedCitationIds = [], omittedC
     order: view.order,
     entries: ordered,
     visible,
-    showCitationNumbers,
     // The cited-source highlight is a contrast, so it is worth painting only
     // when the visible cards actually contrast: once the panel settles it hides
     // the uncited ones, and colouring every remaining card green distinguishes
@@ -157,19 +155,12 @@ export function layoutSources(sources, view, { orderedCitationIds = [], omittedC
 }
 
 /**
- * Card label: the citation number, or nothing.
- *
- * `[1]` is what the reader sees as a superscript in the answer and is the click
- * target for the highlight. The retrieval id `Zn` used to sit next to it, but it
- * is an internal diagnostic and belongs on the score line with the rest of them.
- * A card with no citation number therefore has no label at all — its cite button
- * would be disabled anyway, so nothing is lost but the ragged edge.
+ * Card label: the source's retrieval id, `[Z3]`, as the answer cites it and
+ * the "Poznámky a zdroje" list names it. Every card has one, cited or not,
+ * from the moment the sources arrive.
  */
-export function sourceCardLabel(entry, showCitationNumbers) {
-  if (showCitationNumbers && entry.cited) {
-    return `[${entry.citationNumber}]`;
-  }
-  return "";
+export function sourceCardLabel(entry) {
+  return entry?.citationId ? `[${entry.citationId}]` : "";
 }
 
 export const SEMANTIC_CHANNEL_LABEL = "sémanticky";

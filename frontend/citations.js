@@ -44,9 +44,10 @@ export function createCitationPlugin() {
     });
 
     markdownIt.renderer.rules.avatar_citation = (tokens, index, _options, env) => {
-      // Render a consecutive citation run once, sorted by its visible footnote
-      // number. Later tokens in the run are suppressed because their links were
-      // already emitted by its first token.
+      // Render a consecutive citation run once, sorted by first appearance in
+      // the answer and labelled with the retrieval id the model cited. Later
+      // tokens in the run are suppressed because their links were already
+      // emitted by its first token.
       if (tokens[index - 1]?.type === "avatar_citation") return "";
 
       const citations = [];
@@ -59,11 +60,11 @@ export function createCitationPlugin() {
       }
       citations.sort((a, b) => a.number - b.number);
 
-      return citations.map(({ citationId, number }, citationIndex) => {
+      return citations.map(({ citationId }, citationIndex) => {
         const separator = citationIndex > 0
           ? '<sup class="footnote-ref"><span class="footnote-sep">,</span></sup>'
           : "";
-        return `${separator}<sup class="footnote-ref"><a href="#fn-${citationId}" id="fnref-${citationId}" data-citation-id="${citationId}">${number}</a></sup>`;
+        return `${separator}<sup class="footnote-ref"><a href="#fn-${citationId}" id="fnref-${citationId}" data-citation-id="${citationId}">${citationId}</a></sup>`;
       }).join("");
     };
   };
