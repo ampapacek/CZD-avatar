@@ -2210,7 +2210,16 @@ llmProvider.addEventListener("change", () => {
   const providerId = normalizeProviderId(llmProvider.value);
   llmSettingsState.selected_provider = providerId;
   loadProviderValues(providerId, { preferStored: true });
-  refreshModelOptions(appSettings);
+  // Start from the new provider's own default, not the previous provider's model.
+  const switchedProvider = selectedProviderConfig(appSettings);
+  const switchedView = Avatar.modelSelectorView(switchedProvider, {
+    unlocked: customModelAllowed(switchedProvider),
+    showAll: showAllCuratedModels.checked,
+    currentModel: switchedProvider?.default_model || "",
+  });
+  refreshModelOptions(appSettings, {
+    currentModel: Avatar.modelForProviderSwitch(switchedProvider, switchedView.models),
+  });
   updateContextWindowForSelectedModel();
   populateCollections(retrievalCollection.value);
   persistLlmSettings();
@@ -3394,13 +3403,15 @@ function selectedModelValue() {
   return model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value;
 }
 
-function refreshModelOptions(settings = appSettings) {
+function refreshModelOptions(settings = appSettings, { currentModel: forcedModel = null } = {}) {
   // Every change of admin access ends up here.
   renderCacheButton();
   const provider = selectedProviderConfig(settings);
   const browserApiKeyProvided = Boolean(selectedProviderApiKey(provider?.id));
   const unlocked = customModelAllowed(provider);
-  const currentModel = model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || provider?.default_model || "";
+  const currentModel = forcedModel !== null
+    ? forcedModel
+    : model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || provider?.default_model || "";
   const view = Avatar.modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
   curatedModelFilter.hidden = !view.filterAvailable;
   curatedModelFilterNote.hidden = !view.filterAvailable || showAllCuratedModels.checked;

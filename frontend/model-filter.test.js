@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { curatedModels, modelSelectorView } from "./model-filter.js";
+import { curatedModels, modelForProviderSwitch, modelSelectorView } from "./model-filter.js";
 
 describe("curated model catalogue", () => {
   it("replaces older versions within a variant using numeric comparison", () => {
@@ -120,5 +120,14 @@ describe("model selector access and selection", () => {
     expect(modelSelectorView(provider, { unlocked: true, currentModel: "openai/removed" }).models)
       .toEqual(["openrouter/free", "openai/gpt-6-luna"]);
     expect(modelSelectorView(null).models).toEqual([]);
+  });
+});
+
+describe("modelForProviderSwitch", () => {
+  it("prefers the provider default, then the first offered model", () => {
+    expect(modelForProviderSwitch({ default_model: "b" }, ["a", "b"])).toBe("b");
+    expect(modelForProviderSwitch({ default_model: "x" }, ["a", "b"])).toBe("a");
+    expect(modelForProviderSwitch({ default_model: "x" }, [])).toBe("x");
+    expect(modelForProviderSwitch(null, [])).toBe("");
   });
 });

@@ -58,6 +58,15 @@ export function curatedModels(models = []) {
   return models.filter((id) => selected.has(id));
 }
 
+// The model to select after switching to `provider`: its default when the
+// selector offers it, else the first offered model. The previous provider's
+// model is never carried over, since another provider does not know it.
+export function modelForProviderSwitch(provider, offeredModels = []) {
+  const fallback = String(provider?.default_model || "").trim();
+  if (fallback && offeredModels.includes(fallback)) return fallback;
+  return offeredModels[0] || fallback;
+}
+
 export function modelSelectorView(provider, { unlocked = false, showAll = false, currentModel = "" } = {}) {
   const catalogue = [...new Set(provider?.model_presets || [])];
   const publicModels = (provider?.public_models || []).filter((id) => catalogue.includes(id));
