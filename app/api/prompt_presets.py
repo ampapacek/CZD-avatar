@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -19,6 +20,7 @@ from app.models import (
     UnlockResponse,
 )
 from app.stores.prompt_presets import (
+    PRESET_ID_MAX_LENGTH,
     delete_builtin_prompt_override,
     delete_prompt_preset,
     save_builtin_prompt_override,
@@ -36,6 +38,14 @@ PROMPT_PRESET_FORBIDDEN_DETAIL = (
 
 
 SHARED_PRESETS_DISABLED_DETAIL = "Sdílené profily jsou na tomto serveru vypnuté."
+
+
+BUILTIN_PRESET_ID_DETAIL = (
+    "Pod názvem vestavěného profilu může sdílený profil uložit jen správce. Ulož si ho jako kopii."
+)
+
+
+PROMPT_PRESET_ID_PATTERN = re.compile(rf"[a-z0-9-]{{1,{PRESET_ID_MAX_LENGTH}}}")
 
 
 PROMPT_PRESET_LIMITS = {"max_item_bytes": 200_000, "max_file_bytes": 10_000_000}
@@ -87,8 +97,15 @@ def post_prompt_preset(request: PromptPresetSaveRequest) -> PromptPreset:
     if not name:
         raise HTTPException(status_code=400, detail="Prompt preset name is required.")
     require_known_wp(request.wp_id)
+    if request.id is not None and not PROMPT_PRESET_ID_PATTERN.fullmatch(request.id):
+        raise HTTPException(status_code=400, detail="Neplatný identifikátor profilu.")
     existing = deps.find_prompt_preset(request.id) if request.id else None
-    if existing is not None and not _can_modify_prompt_preset(existing, request.owner_id, request.admin_password):
+    # A preset under a built-in id replaces that built-in for everybody, so only
+    # an admin may save one, whoever owns an existing copy.
+    if request.id and _builtin_prompt_exists(request.id):
+        if not deps.admin_authorized(request.admin_password):
+            raise HTTPException(status_code=400, detail=BUILTIN_PRESET_ID_DETAIL)
+    elif existing is not None and not _can_modify_prompt_preset(existing, request.owner_id, request.admin_password):
         raise HTTPException(status_code=403, detail=PROMPT_PRESET_FORBIDDEN_DETAIL)
     deps.check_saved_item(deps.file_size(deps.settings.prompt_presets_path), deps.stored_fields(request), **PROMPT_PRESET_LIMITS)
     try:

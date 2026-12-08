@@ -83,10 +83,9 @@ def _save_prompt_preset_locked(
         taken |= set(builtin_prompt_names())
     if resolved_id in taken:
         suffix = 2
-        base_id = resolved_id
-        while f"{base_id}-{suffix}" in taken:
+        while _with_suffix(resolved_id, suffix) in taken:
             suffix += 1
-        resolved_id = f"{base_id}-{suffix}"
+        resolved_id = _with_suffix(resolved_id, suffix)
     # Keep ownership stable across updates. An ownerless preset has no owner_id to
     # match, so reaching this point for one requires the admin password (see
     # _can_modify_prompt_preset); that admin-authorized edit claims it for the
@@ -203,11 +202,21 @@ def _preset_wp_id(value: Any) -> str:
     return str(value or "").strip() or default_wp_id()
 
 
+PRESET_ID_MAX_LENGTH = 64
+
+
 def _slugify(value: str) -> str:
     # Drop the accents first so "Rodič WS" becomes "rodic-ws", not "rodi-ws".
+    # Cut to PRESET_ID_MAX_LENGTH, the longest id POST /prompt-presets accepts.
     ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_value.strip().lower()).strip("-")
+    slug = slug[:PRESET_ID_MAX_LENGTH].strip("-")
     return slug or f"prompt-{int(datetime.now(timezone.utc).timestamp())}"
+
+
+def _with_suffix(base_id: str, suffix: int) -> str:
+    tail = f"-{suffix}"
+    return f"{base_id[: PRESET_ID_MAX_LENGTH - len(tail)]}{tail}"
 
 
 def _normalize_placeholders(value: Any) -> dict[str, dict[str, Any]]:

@@ -4992,8 +4992,11 @@ async function saveCurrentPromptPreset({ mode, name = null, replacesLocalId = nu
   if (!resolvedName) {
     throw new Error("Zadej název profilu.");
   }
+  // Only an admin may save under a built-in id (the server refuses others), so a
+  // non-admin's update of a server copy of a built-in is saved as a new copy.
+  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !llmModelsUnlocked;
   const payload = {
-    ...currentPromptDraft({ id: isUpdate ? currentPreset.id : null, name: resolvedName }),
+    ...currentPromptDraft({ id: isUpdate && !savesAsCopy ? currentPreset.id : null, name: resolvedName }),
     owner_id: getBrowserOwnerId(),
     admin_password: llmUnlockPassword.value.trim() || null,
   };
@@ -5009,7 +5012,12 @@ async function saveCurrentPromptPreset({ mode, name = null, replacesLocalId = nu
   removeLocalPromptPreset(data.id);
   removeLocalPromptPreset(replacesLocalId);
   await loadPromptPresets(data.id);
-  setPromptPresetStatus("Uloženo sdíleně na serveru.", "success");
+  setPromptPresetStatus(
+    savesAsCopy
+      ? "Vestavěný profil může přepsat jen správce. Změny jsou uložené sdíleně jako nová kopie."
+      : "Uloženo sdíleně na serveru.",
+    "success",
+  );
   syncSettingsDialogEditToOwners();
   return data;
 }

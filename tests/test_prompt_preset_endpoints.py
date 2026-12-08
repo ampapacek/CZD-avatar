@@ -196,47 +196,74 @@ class PromptPresetEndpointTests(unittest.TestCase):
         deleted = self.client.delete(f"/prompt-presets/{created['id']}", params={"owner_id": "owner-x"})
         self.assertEqual(deleted.status_code, 403)
 
-    def test_builtin_id_can_be_saved_as_shared_override_with_normal_ownership(self) -> None:
-        created = self.client.post(
+    def _save_laik(self, system_prompt: str, owner_id: str, admin_password: str | None = None):
+        return self.client.post(
             "/prompt-presets",
             json={
                 "id": "wp1-laik",
                 "name": "Laik",
                 "wp_id": "WP1-historie",
-                "system_prompt": "shared override",
+                "system_prompt": system_prompt,
                 "user_prompt_template": "{question}",
-                "owner_id": "owner-a",
+                "owner_id": owner_id,
+                "admin_password": admin_password,
             },
         )
+
+    def test_only_an_admin_saves_a_preset_under_a_builtin_id(self) -> None:
+        # A preset under a built-in id replaces the built-in for everybody, so a
+        # non-admin is refused even when they own the existing copy.
+        refused = self._save_laik("user override", owner_id="owner-a")
+        self.assertEqual(refused.status_code, 400)
+        self.assertFalse(self.path.exists())
+
+        created = self._save_laik("admin override", owner_id="owner-a", admin_password="s3cret")
         self.assertEqual(created.status_code, 200, created.text)
         self.assertEqual(created.json()["id"], "wp1-laik")
 
-        blocked = self.client.post(
-            "/prompt-presets",
-            json={
-                "id": "wp1-laik",
-                "name": "Laik",
-                "wp_id": "WP1-historie",
-                "system_prompt": "other browser",
-                "user_prompt_template": "{question}",
-                "owner_id": "owner-b",
-            },
-        )
-        self.assertEqual(blocked.status_code, 403)
+        owner_update = self._save_laik("owner update", owner_id="owner-a")
+        self.assertEqual(owner_update.status_code, 400)
 
-        owner_update = self.client.post(
+        admin_update = self._save_laik("admin update", owner_id="owner-b", admin_password="s3cret")
+        self.assertEqual(admin_update.status_code, 200, admin_update.text)
+        self.assertEqual(admin_update.json()["system_prompt"], "admin update")
+
+    def test_new_preset_named_like_a_builtin_gets_another_id(self) -> None:
+        created = self._create("wp1 laik", owner_id="owner-a")
+        self.assertEqual(created["id"], "wp1-laik-2")
+
+    def test_preset_id_must_be_a_short_slug(self) -> None:
+        for bad_id in ("Laik", "laik ws", "../x", "x" * 65, ""):
+            response = self.client.post(
+                "/prompt-presets",
+                json={
+                    "id": bad_id,
+                    "name": "Laik",
+                    "system_prompt": "sys",
+                    "user_prompt_template": "{question}",
+                    "owner_id": "owner-a",
+                },
+            )
+            self.assertEqual(response.status_code, 400, bad_id)
+
+    def test_long_name_gets_an_id_that_can_be_updated(self) -> None:
+        first = self._create("Velmi " * 20, owner_id="owner-a")
+        second = self._create("Velmi " * 20, owner_id="owner-a")
+        self.assertLessEqual(len(first["id"]), 64)
+        self.assertLessEqual(len(second["id"]), 64)
+        self.assertNotEqual(first["id"], second["id"])
+        update = self.client.post(
             "/prompt-presets",
             json={
-                "id": "wp1-laik",
-                "name": "Laik",
-                "wp_id": "WP1-historie",
-                "system_prompt": "owner update",
+                "id": second["id"],
+                "name": "Kratší",
+                "system_prompt": "sys",
                 "user_prompt_template": "{question}",
                 "owner_id": "owner-a",
             },
         )
-        self.assertEqual(owner_update.status_code, 200, owner_update.text)
-        self.assertEqual(owner_update.json()["system_prompt"], "owner update")
+        self.assertEqual(update.status_code, 200, update.text)
+        self.assertEqual(update.json()["id"], second["id"])
 
     def test_admin_saves_transformation_only_override_for_builtin_prompt(self) -> None:
         saved_prompt = self._create("Unrelated", owner_id="owner-a")
