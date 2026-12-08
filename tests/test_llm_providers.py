@@ -47,6 +47,14 @@ class LLMProviderTests(unittest.TestCase):
         self.assertEqual(b["public_models"], ["b/free"])
         self.assertEqual(b["model_presets"], ["b/free", "b/paid"])
 
+    def test_a_default_model_outside_the_models_is_logged(self) -> None:
+        with self.assertLogs("app.llm.providers", level="WARNING") as logged:
+            providers = _providers(
+                {"id": "a", "base_url": "https://a.test", "default_model": "gone", "models": [{"id": "m1"}], "exclude_models": ["gone"]}
+            )
+        self.assertEqual(providers[0]["default_model"], "m1")
+        self.assertTrue(any("gone" in line for line in logged.output))
+
     def test_without_public_models_only_the_default_is_public(self) -> None:
         providers = _providers({"id": "a", "base_url": "https://a.test", "default_model": "m2", "models": _models("m1", "m2")})
 

@@ -558,6 +558,13 @@ def _load_provider(entry: ProviderEntry, env: dict[str, str], force_model_refres
     else:
         public_models = tuple(model for model in declared_public if model in model_presets)
     resolved_default_model = default_model if default_model in model_presets else (model_presets[0] if model_presets else "")
+    if default_model and default_model != resolved_default_model:
+        logger.warning(
+            "Provider %s: default_model %r is not among its models; using %r instead.",
+            provider_id,
+            default_model,
+            resolved_default_model,
+        )
     resolved_model_presets = tuple(dict.fromkeys(model_presets))
     default_context_window_tokens = entry.context_window
     context_window_ceiling = entry.max_context_window or default_context_window_tokens
