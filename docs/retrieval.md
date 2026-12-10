@@ -1,6 +1,6 @@
 # Retrieval and reranking
 
-The supported setup uses the private mSearch service from MAMA AI. Local retrieval (Qdrant + BM25) remains as reference code and is installed only on request (`uv sync --extra local`).
+The supported setup uses the private mSearch service from MAMA AI. Local retrieval (Qdrant + BM25) is reference code, installed only on request (the `local` extra).
 
 ## How retrieval is wired
 
@@ -12,7 +12,7 @@ A WP collection names its retriever. A request says where and how to retrieve in
 
 ```json
 "retrieval": {
-  "retriever": "msearch",
+  "retriever": "msearch-main",
   "collection": "64d6f521-…",
   "top_k": 10,
   "options": {"min_relative_score": 0.3, "rescore": false},
@@ -26,7 +26,7 @@ Each type describes its per-request options (`OptionSpec` in `app/retrieval/base
 
 To add a retriever type, implement the interface, give it a config dataclass with `parse_config` and its `OPTIONS` (each a field of the config), and add it to `RETRIEVER_TYPES` with the modules it needs, the extra that brings them and the config fields that do not change an answer (`key_ignored`, for the answer-cache key). Nothing in `app/api/`, the chat turn or the browser needs to change.
 
-## Retrieval Controls
+## Retrieval controls
 
 The web UI lets you tune retrieval while testing:
 
@@ -34,16 +34,17 @@ The web UI lets you tune retrieval while testing:
 - `top-k` from 0 to 50 (`0` disables retrieval entirely)
 - the shown options of the collection's retriever: for mSearch the score relative to the best result, the confidence floor and mSearch's own rescoring; for a local index the relative score. The other options (mSearch's mode, the minimum score, the local dense/BM25 weights) and the `[reranker]` stage are only set through the API.
 - retrieve-only mode, which shows chunks without calling the LLM
-- LLM model preset or custom model id
-- context-window size, with known model defaults from the provider declarations in the instance config
-- optional custom OpenAI-compatible LLM base URL and API key in the `LLM API` panel
-- editable prompts (see [Prompts and placeholders](prompts.md#prompts-and-placeholders))
+- the model (from the list, or any id under `Jiný model`) and the context-window size, which decides how many passages fit into the prompt
+- own API keys and a custom OpenAI-compatible provider in Settings › `API a přístup` (see [Configuration](configuration.md#own-api-keys-and-a-custom-provider))
+- editable prompt profiles (see [Prompt profiles](prompts.md#prompt-profiles))
 
 ## Reranking
 
 After first-stage retrieval (any retriever), an optional cross-encoder reranker can reorder the candidates. The cross-encoder scores each `(question, chunk)` pair jointly, which can improve ordering compared with the bi-encoder/BM25 first stage but is slower, so it only runs on a larger candidate pool (`candidates`) which is then truncated back to `top-k`.
 
-It exists only when the instance config has a `[reranker]` table, and it needs `uv sync --extra rerank`. Without the table nothing is reranked: a request that asks for it runs without it, and `/settings` reports it unavailable. With the table it runs unless the request switches it off, at the request's weight or the table's `weight` (default `0`, which reranks nothing). The weight blends the reranker score with the first-stage score: `0` ignores the reranker, `1` trusts it entirely, and intermediate values mix both (each signal is min-max normalized across the candidates first). `BAAI/bge-reranker-v2-m3` (multilingual, covers Czech) is a good `model`, run locally. Reranking happens before the conversation/token-budget step, so the chunks dropped to fit the context window are chosen from the reranked order.
+It exists only when the instance config has a `[reranker]` table, and it needs the `rerank` extra (`uv sync --extra rerank`). Without the table nothing is reranked: a request that asks for it runs without it, and `/settings` reports it unavailable. With the table it runs unless the request switches it off, at the request's weight or the table's `weight` (default `0`, which reranks nothing). The weight blends the reranker score with the first-stage score: `0` ignores the reranker, `1` trusts it entirely, and intermediate values mix both (each signal is min-max normalized across the candidates first). `BAAI/bge-reranker-v2-m3` (multilingual, covers Czech) is a good `model`, run locally. Reranking happens before the conversation/token-budget step, so the chunks dropped to fit the context window are chosen from the reranked order.
+
+The browser never uses the `[reranker]`: it always sends `"rerank": {"enabled": false}`, and the re-ranking option it shows is mSearch's own `rescore`. The reranker therefore runs only for API requests and the command-line scripts.
 
 ```toml
 [reranker]
@@ -57,7 +58,7 @@ device = ""         # optional; "" picks cuda, mps or cpu
 
 ### Downloading the model
 
-The model is **never downloaded on demand** — the reranker loads with `local_files_only=True`, so a request can never trigger a multi-gigabyte download, and an end user cannot fetch it from the UI. A **developer must download it ahead of time**; until it is present, `reranker_model_available()` returns false and the rerank controls stay hidden.
+The model is **never downloaded on demand**: the reranker loads it with `local_files_only=True`, so a request can never trigger a multi-gigabyte download. Whoever sets up the server must download it ahead of time; until it is present, `/settings` reports the reranker as unavailable.
 
 Download it once (needs internet, ~2.3 GB):
 
@@ -79,13 +80,13 @@ huggingface-cli download BAAI/bge-reranker-v2-m3 --local-dir /models/bge-reranke
 
 `reranker_model_available()` accepts either a populated HF cache entry or a local directory path.
 
-When reranking is active, the response also carries the pre-rerank top-k (`baseline_chunks`) — the chunks that would have been shown without the cross-encoder. The Sources panel exposes a **Porovnat s pořadím bez re-rankingu** button that reveals a second column with that baseline ordering, so you can compare what reranking changed.
+When reranking ran, the response also carries the first-stage top-k (`baseline_chunks`), the passages that would have been shown without the cross-encoder. For such an answer the Sources panel offers **Porovnat s pořadím bez re-rankingu**, a second column with that order.
 
 To hide the reranker's latency, the streaming endpoint (`/chat/stream`) reveals progressively: it emits a `preliminary_sources` event with the first-stage hits as soon as retrieval finishes, then runs the cross-encoder and emits the final `sources` event, which replaces them with the reranked order.
 
 ## Local retrieval reference
 
-The local Qdrant + BM25 implementation and ingestion scripts remain as reference code. This workflow is not currently maintained or verified end to end. A local retriever is one corpus: its own Qdrant collection, chunk catalog, embedding model and chunking settings.
+The local Qdrant + BM25 implementation and the ingestion script are reference code. This workflow is not regularly verified end to end. A local retriever is one corpus: its own Qdrant collection, chunk catalog, embedding model and chunking settings.
 
 1. Install the extra: `uv sync --extra local`.
 2. Declare the retriever in the instance config and give a WP a collection on it:
@@ -122,7 +123,7 @@ The ingest step recreates (or with `--no-reset` updates) the Qdrant collection a
 
 When the same directory tree is published somewhere (a file share), `document_url_prefix` links each document to it: the prefix plus the file's path below the ingested directory, URL-encoded. That link replaces the document's own `url` metadata. It is read at ingest time only, so changing it needs a new ingest; `[[link_rewrites]]` can still rewrite the stored links at answer time.
 
-## Add Local Documents
+## Adding local documents
 
 Put `.txt`, `.md`, or `.pdf` files under the local retriever's `source_dir` (for example `data/raw/`).
 
@@ -140,17 +141,15 @@ historical_period: raný novověk
 Document text...
 ```
 
-## Czech Wikipedia Test Data
+## Czech Wikipedia test data
 
-The legacy Czech Wikipedia downloader provides test data for the local Czech-history reference workflow. Its default seed file is not included in a clean checkout; supply your own with `--questions`.
+`scripts/download_wikipedia.py` downloads Czech Wikipedia pages as test data for a local index. It searches Wikipedia for each line of a seed file and saves the pages as Markdown with metadata into `data/raw/wikipedia/`. The default seed file (`data/collections/czech_history/questions/questions.txt`) is not in the repository, so pass your own with `--questions`.
 
 ```bash
 uv run python scripts/download_wikipedia.py --questions path/to/questions.txt --limit 100
 ```
 
-By default, the script reads the legacy downloader seed file at `data/collections/czech_history/questions/questions.txt`, searches Czech Wikipedia, and saves Markdown files with metadata into `data/raw/wikipedia/`. You can point it at another seed file with `--questions`; the app's own random/prepared questions now live separately under `data/questions/`.
+## Notes
 
-## Retrieval implementation notes
-
-- The default mSearch mode is hybrid. It can return very short keyword snippets; check whether they provide enough evidence for grounded answers.
-- The local reference stack uses local or remote Qdrant, sentence-transformers embeddings, and hybrid dense + BM25 retrieval (default weights 0.7/0.3).
+- The default mSearch mode is hybrid. It can return very short keyword snippets; check whether they give enough evidence for grounded answers.
+- The local index uses local or remote Qdrant, sentence-transformers embeddings, and hybrid dense + BM25 retrieval (default weights 0.7 and 0.3).

@@ -2,26 +2,24 @@
 
 CZD-avatar is a web app for asking questions over document collections in the
 [CZDEMOS4AI project](https://prg.ai/projekty/czdemos4ai/). It retrieves source
-passages, streams an answer, and shows citations and documents for inspection.
+passages, streams an answer with citations, and shows the cited documents so
+the answer can be checked.
 
-**The current setup requires access to the private mSearch service from MAMA AI
-and an OpenAI-compatible LLM provider.** Cloning this repository alone is not
-enough to use the supported setup. The main audience is ÚFAL colleagues and
-deployment operators.
+**The supported setup needs access to the private mSearch service from MAMA AI
+and to an OpenAI-compatible LLM provider.** Cloning this repository alone is not
+enough. The main audience is ÚFAL colleagues and the people who run the app.
 
-The app provides prompts, configurable placeholders, model selection,
-conversation mode, browser history, and answer sharing. It is organized around
-four work packages:
+Besides question answering, the app offers editable prompt profiles with
+configurable placeholders, model selection, a conversation mode, history,
+answer sharing and optional user accounts.
 
-- WP1: history
-- WP2: media
-- WP3: law
-- WP4: addiction studies
-
-WP1 includes Czech-history prompts and assets; the other work packages include
-neutral starter prompts. Retrieval and collection configuration remain tied to
-mSearch, so the app does not currently offer a general interface for arbitrary
-retrieval backends.
+The project is organised in work packages (WPs: history, media, law, addiction
+studies). What a server offers (its WPs, built-in prompts, document collections,
+prepared questions, LLM providers and retrievers) is set in that server's
+*instance config*, a TOML file that is not part of the repository; the code
+knows no specific WP. Retrieval goes through a small retriever interface with
+two types: the hosted mSearch service (the supported one) and a local
+Qdrant + BM25 index (reference code).
 
 ## Requirements
 
@@ -29,61 +27,55 @@ retrieval backends.
 - mSearch credentials and access to the relevant collections
 - An API key for an OpenAI-compatible LLM provider
 
-Node.js is needed only for frontend development. The repository includes the
+Node.js is needed only to change the frontend; the repository includes the
 built frontend bundle.
 
 ## Quick start
 
-Create a virtual environment and install the app:
+Install the app into `.venv` and create the config files:
 
 ```bash
-uv venv --python python3.12
-source .venv/bin/activate
-uv pip install -e .          # mSearch only; add [local] or [rerank] for those
+uv sync                      # mSearch only; add --extra local / --extra rerank for those
 cp .env.example .env
 mkdir -p data/instances
 cp instance.example.toml data/instances/local.toml
 ```
 
-Edit `.env` with your mSearch and LLM provider credentials and set
-`INSTANCE_CONFIG_PATH=data/instances/local.toml`. The instance file lists the
-retrievers, work packages, built-in prompts, collections and prepared questions
-this server offers; the app does not start without it.
+Then:
 
-The default install has no torch, Qdrant or sentence-transformers. Local
-retrieval needs the `local` extra and the cross-encoder reranker the `rerank`
-extra (`uv pip install -e '.[local,rerank]'`, or `uv sync --extra local`); the
-app refuses to start when the instance config uses one that is not installed. See
-[Configuration and LLM providers](docs/configuration.md) and
-[Instance config](docs/prompts.md#instance-config) for details.
+1. In `data/instances/local.toml`, set your LLM provider (`[[providers]]`), your
+   mSearch URL (`[[retrievers]]`) and at least one WP with a collection and a
+   prompt. Every key is explained in the file itself.
+2. In `.env`, set the provider's API key and the mSearch credentials, and check
+   that `INSTANCE_CONFIG_PATH=data/instances/local.toml`. The app does not start
+   without a valid instance config and says what is missing.
+
+The default install has no torch, Qdrant or sentence-transformers. A local
+retriever needs the `local` extra and the cross-encoder reranker the `rerank`
+extra (`uv sync --extra local --extra rerank`); the app refuses to start when
+the instance config uses one that is not installed.
 
 Start the app:
 
 ```bash
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000.
-
-Select a work package, collection, model, and prompt, then ask a question.
-Try a question the collection covers and inspect the answer's
-citations and retrieved passages. Ask a question weakly covered by the collection
-and check whether the answer makes its limited evidence clear.
-
-Prepared and random questions come from each WP's `questions` list in the
-instance file; without one the question buttons are hidden.
-
-## Development and tests
-
-See [Architecture and development](docs/architecture.md) for development setup,
-tests, and frontend builds.
+Open http://127.0.0.1:8000. Pick a work package, collection, model and prompt
+profile, and ask a question. The question-mark button in the top bar opens the
+Help dialog (`Nápověda`, in Czech), which explains the interface.
 
 ## Documentation
 
-- [Configuration and LLM providers](docs/configuration.md)
-- [Prompts, placeholders, and work packages](docs/prompts.md)
-- [Retrieval, reranking, and local reference implementation](docs/retrieval.md)
-- [Usage analytics and logging](docs/analytics.md)
+For people running a server:
+
+- [Configuration and LLM providers](docs/configuration.md): `.env`, providers, models, retrievers
+- [Prompts, placeholders and work packages](docs/prompts.md): the instance config, prompt profiles, answering without sources
+- [Retrieval and reranking](docs/retrieval.md): retrieval options, the reranker, the local index
 - [User accounts and the daily limit](docs/accounts.md)
-- [Deployment](docs/deployment.md)
-- [Architecture and development conventions](docs/architecture.md)
+- [Usage analytics and logging](docs/analytics.md)
+- [Deployment](docs/deployment.md): pull-based deployment with a systemd timer
+
+For developers:
+
+- [Architecture and development](docs/architecture.md): code layout, API, command-line scripts, tests, the answer cache

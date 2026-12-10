@@ -5,8 +5,8 @@
 # app does not start without a valid file. Restart the app after editing.
 #
 # The file lists the LLM providers and their models, the retrievers (where
-# snippets come from), the optional reranker, and the WPs (areas). Each WP has its own built-in prompts, document
-# collections and prepared questions. With a single WP, the UI hides every WP
+# snippets come from), the optional reranker, and the WPs (areas). Each WP has
+# its own built-in prompts, document collections and prepared questions. With a single WP, the UI hides every WP
 # selector.
 #
 # Text values: "..." is a normal string. '''...''' is a literal multi-line
@@ -170,9 +170,9 @@ collection_prefix = "wp1"
 # Optional: the first prompt / collection below when omitted.
 default_prompt = "wp1-vychozi"
 default_collection = "wp1-dokumenty"
-# Optional: only these LLM provider ids (from LLM_PROVIDERS) may receive this
-# WP's collection content; the UI offers only these providers in this WP.
-# Omit for any provider.
+# Optional: only these LLM provider ids (of the [[providers]] tables above) may
+# receive this WP's collection content; the UI offers only these providers in
+# this WP. Omit for any provider.
 # allowed_providers = ["provider_id"]
 # Optional: prepared questions for the question buttons. Without them the
 # buttons are hidden.
@@ -200,8 +200,9 @@ remote_id = "00000000-0000-0000-0000-000000000000"
 
 # One or more built-in (read-only) prompts. Ids must be unique across all WPs.
 # The system prompt may use {length}; the user template uses {question},
-# {custom_instructions} and {retrieved_snippets}. A prompt without
-# {retrieved_snippets} runs without sources.
+# {custom_instructions} and {retrieved_snippets}. {current_date} (the server's
+# date) works in both. A prompt without {retrieved_snippets} runs without
+# sources.
 [[wps.prompts]]
 id = "wp1-vychozi"
 name = "Výchozí"
