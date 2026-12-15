@@ -106,7 +106,7 @@ def resolve_llm_request(
 def resolve_chat_placeholders(request: ChatRequest, placeholders_path: Path) -> tuple[dict, dict[str, str]]:
     """Resolve placeholder defs and selections for a chat request.
 
-    As of 14d, ``placeholder_defs`` carries the FULLY RESOLVED effective def for
+    ``placeholder_defs`` carries the fully resolved effective def for
     each placeholder the prompt uses, already collapsed by the frontend in the
     order inline -> browser-local global -> shared overlay. The server is stateless
     about ``localStorage``, so it treats ``placeholder_defs`` as the highest
