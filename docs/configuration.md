@@ -99,12 +99,3 @@ A local retriever needs the `local` extra and the reranker the `rerank` extra (s
 ## Limits on shared items
 
 Shared history, prompts and placeholders can be saved by anyone who can reach the app, so their size is limited: one item as stored (1 MB, 200 kB, 50 kB; a larger one is refused with 413; a note edit counts the whole item) and the whole file (50 MB, 10 MB, 5 MB; 409 above). An owner id is at most 128 characters. The limits are constants in the routers in `app/api/` (`SHARED_HISTORY_LIMITS`, `PROMPT_PRESET_LIMITS`, `PLACEHOLDER_LIMITS`). There is no per-browser count, since the browser makes up its own id.
-
-## Old `.env` provider variables
-
-The providers, the default provider, the page title and the model metadata used to be set in `.env` (`LLM_PROVIDERS`, `LLM_PROVIDER_<ID>_*`, `LLM_PROVIDER`, `APP_TITLE`, `MODEL_METADATA_PATH`) and in `data/models.json`. The app refuses to start while any of them is still there and names what to remove. To convert:
-
-- Each provider becomes a `[[providers]]` table; `LLM_PROVIDER_<ID>_API_KEY` may stay in `.env`, named by `api_key_env`. `LLM_PROVIDER_<ID>_MAX_CONCURRENCY` becomes `max_concurrency`.
-- `LLM_PROVIDER` becomes `default_provider`, `APP_TITLE` becomes `app_title`.
-- `MODELS` and the `models` entries of `data/models.json` become `[[providers.models]]`; `PUBLIC_MODELS=*` becomes `all_models_public = true`, a listed public model gets `public = true`; `provider_defaults` become the provider's `context_window`, `max_context_window` and `reasoning`.
-- What used to be recognised by provider id or URL is now explicit: `model_info_url`, `discover_catalog = true`, `curated_model_filter = true`, `exclude_models` and a model's `display_name`.

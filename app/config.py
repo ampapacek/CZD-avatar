@@ -1,5 +1,3 @@
-import os
-import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -83,8 +81,9 @@ class Settings(BaseSettings):
     # off only for a test server reached over plain http.
     auth_cookie_secure: bool = Field(default=True, alias="AUTH_COOKIE_SECURE")
     auth_cookie_name: str = Field(default="czd_session", alias="AUTH_COOKIE_NAME")
-    # /chat, /chat/stream, /retrieve and /retrieve/stream per user and Prague
-    # calendar day; an answer served from the answer cache does not count.
+    # /chat, /chat/stream, /retrieve, /retrieve/stream and /query-transform
+    # per user and Prague calendar day; a chat answer served from the answer
+    # cache does not count.
     # Admins are not limited; 0 turns the limit off.
     user_daily_request_limit: int = Field(default=100, ge=0, alias="USER_DAILY_REQUEST_LIMIT")
     # History kept on the server per account (when the user picks "na serveru").
@@ -116,33 +115,3 @@ def load_env_values() -> dict[str, str]:
 @lru_cache
 def get_settings() -> Settings:
     return Settings(**load_env_values())
-
-
-# Settings that moved to the instance config. Left in `.env` they would be
-# ignored silently, so the app refuses to start instead.
-_RETIRED_PROVIDER_VARIABLE = re.compile(
-    r"^LLM_PROVIDER_[A-Z0-9_]+_(NAME|BASE_URL|DEFAULT_MODEL|PUBLIC_MODELS|MODELS|MODELS_URL|MODEL_INFO_URL"
-    r"|DISCOVER_MODELS|DISCOVER_CATALOG|SUPPORTS_STREAMING|API_KEY_LABEL|MODELS_CACHE_TTL_SECONDS|MAX_CONCURRENCY)$"
-)
-_RETIRED_VARIABLES = {"LLM_PROVIDER", "LLM_PROVIDERS", "MODEL_METADATA_PATH", "APP_TITLE"}
-RETIRED_MODEL_METADATA_FILE = Path("data/models.json")
-
-
-def retired_configuration(env: dict[str, str] | None = None) -> list[str]:
-    """What `.env` (or the environment) or the data directory still holds of
-    the configuration that moved to the instance config."""
-
-    values = {**os.environ, **load_env_values()} if env is None else env
-    names = sorted(name for name in values if name in _RETIRED_VARIABLES or _RETIRED_PROVIDER_VARIABLE.match(name))
-    problems = []
-    if names:
-        problems.append(
-            f"{', '.join(names)} moved to the instance config (app_title, default_provider, [[providers]]); "
-            "remove them from .env. Only the API keys stay there, named by each provider's api_key_env."
-        )
-    if RETIRED_MODEL_METADATA_FILE.exists():
-        problems.append(
-            f"{RETIRED_MODEL_METADATA_FILE} is no longer read: move its models into [[providers.models]] "
-            "of the instance config, then delete the file."
-        )
-    return problems

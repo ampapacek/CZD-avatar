@@ -19,7 +19,7 @@ from app.analytics import AnalyticsWriter
 from app.auth import is_admin_user
 from app.chat import analytics_fields, policy as chat_policy, request as chat_request
 from app.chat.answer_cache import AnswerCache
-from app.config import get_settings, retired_configuration
+from app.config import get_settings
 from app.instance import (
     InstanceConfigError,
     get_wp_config,
@@ -92,9 +92,6 @@ settings = get_settings()
 def _load_instance() -> None:
     """Load the instance config; without a valid one the app does not start."""
 
-    retired = retired_configuration()
-    if retired:
-        raise SystemExit(f"Cannot start: {' '.join(retired)}")
     try:
         instance = load_instance_config(settings.instance_config_path)
         missing = missing_extras(instance.retrievers, instance.reranker)
