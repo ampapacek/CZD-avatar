@@ -2572,14 +2572,13 @@ function saveProviderApiKey(providerId, apiKey) {
     ...llmSettingsState,
     provider_settings: providerSettings,
   };
-  localStorage.setItem(
-    LLM_SETTINGS_STORAGE_KEY,
-    JSON.stringify({
-      selected_provider: llmSettingsState.selected_provider,
-      provider_settings: llmSettingsState.provider_settings,
-      admin_password: llmSettingsState.admin_password,
-    }),
-  );
+  // Quota-safe like persistLlmSettings: with a full localStorage the key is
+  // kept for this page only.
+  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
+    selected_provider: llmSettingsState.selected_provider,
+    provider_settings: llmSettingsState.provider_settings,
+    admin_password: llmSettingsState.admin_password,
+  });
 }
 
 function clearProviderApiKey(providerId) {
@@ -2597,14 +2596,13 @@ function clearProviderApiKey(providerId) {
     ...llmSettingsState,
     provider_settings: providerSettings,
   };
-  localStorage.setItem(
-    LLM_SETTINGS_STORAGE_KEY,
-    JSON.stringify({
-      selected_provider: llmSettingsState.selected_provider,
-      provider_settings: llmSettingsState.provider_settings,
-      admin_password: llmSettingsState.admin_password,
-    }),
-  );
+  // Quota-safe like persistLlmSettings: with a full localStorage the key is
+  // kept for this page only.
+  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
+    selected_provider: llmSettingsState.selected_provider,
+    provider_settings: llmSettingsState.provider_settings,
+    admin_password: llmSettingsState.admin_password,
+  });
 }
 
 function selectedProviderSettings(providerId = llmProvider.value) {
