@@ -2433,16 +2433,10 @@ function customProviderSettings() {
   return (llmSettingsState.provider_settings || {})[CUSTOM_PROVIDER_ID] || {};
 }
 
+// Without a base URL the custom provider cannot be called, so a name or key
+// alone (for example one a password manager filled in) does not offer it.
 function customProviderConfigured() {
-  const settings = customProviderSettings();
-  return Boolean(
-    String(settings.label || "").trim()
-      || String(settings.base_url || "").trim()
-      || String(settings.default_model || "").trim()
-      || String(settings.models || "").trim()
-      || String(settings.custom_model || "").trim()
-      || selectedProviderApiKey(CUSTOM_PROVIDER_ID),
-  );
+  return Boolean(String(customProviderSettings().base_url || "").trim());
 }
 
 function customProviderConfig() {
