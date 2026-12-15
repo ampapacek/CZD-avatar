@@ -19,6 +19,7 @@ from app.chat.answer_cache import (
     cache_key,
     key_input,
     replay_pieces,
+    truncated_answer_warning,
 )
 from app.models import ChatRequest
 from app.llm.client import ANSWER, REASONING
@@ -102,6 +103,12 @@ class ReplayTests(unittest.TestCase):
         self.assertAlmostEqual(pause * len(pieces), REPLAY_MIN_SECONDS)
         pieces, pause = replay_pieces("slovo " * 2000)
         self.assertAlmostEqual(pause * len(pieces), REPLAY_MAX_SECONDS)
+
+
+class TruncatedWarningTests(unittest.TestCase):
+    def test_names_the_reason_or_says_there_is_none(self) -> None:
+        self.assertIn("(důvod „length“)", truncated_answer_warning("length"))
+        self.assertIn("(model neuvedl důvod)", truncated_answer_warning(None))
 
 
 class StoreTests(unittest.TestCase):

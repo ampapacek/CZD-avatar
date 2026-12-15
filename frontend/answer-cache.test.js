@@ -111,7 +111,7 @@ describe("admin Cache dialog", () => {
   it("summarises the stats and how much the filter shows", () => {
     const stats = { entries: 3, pinned: 1, stale: 0, hits: 7, size_bytes: 2048, ttl_days: 14, max_entries: 10000 };
     expect(cacheStatsText(stats, 3, 3)).toBe(
-      "3 odpovědí · 1 připnutých (zůstávají v cache i po uplynutí doby) · 0 starých · 7 použití · 2 kB · nepřipnuté vyprší po 14 dnech, nejvýš 10000 nepřipnutých",
+      "3 odpovědi · 1 připnutá (zůstávají v cache i po uplynutí doby) · 0 starých · 7 použití · 2 kB · nepřipnuté vyprší po 14 dnech, nejvýš 10000 nepřipnutých",
     );
     expect(cacheStatsText(stats, 2, 2)).toMatch(/Filtru odpovídá 2\.$/);
     expect(cacheStatsText(stats, 3, 1)).toMatch(/Filtru odpovídá 3, zobrazeno prvních 1\.$/);
@@ -152,10 +152,16 @@ describe("admin Cache dialog", () => {
   it("describes the warming run", () => {
     const counts = { total: 10, done: 4, generated: 2, cached: 1, failed: 1 };
     expect(cacheWarmConfirmText({ jobs: 20, cached: 5 }, { concurrency: 4 }))
-      .toBe("Vygenerovat 15 odpovědí a připnout? Dalších 5 už v cache je, ty se jen připnou. Concurrency 4.");
+      .toBe("Vygenerovat 15 odpovědí a připnout? Dalších 5 už je v cache, ty se jen připnou. Concurrency 4.");
+    expect(cacheWarmConfirmText({ jobs: 5, cached: 3 }, { concurrency: 4 }))
+      .toBe("Vygenerovat 2 odpovědi a připnout? Další 3 už jsou v cache, ty se jen připnou. Concurrency 4.");
+    expect(cacheWarmConfirmText({ jobs: 2, cached: 1 }, { concurrency: 4 }))
+      .toBe("Vygenerovat 1 odpověď a připnout? Další 1 už je v cache, ta se jen připne. Concurrency 4.");
     expect(cacheWarmConfirmText({ jobs: 20, cached: 5 }, { force: true, concurrency: 2 }))
-      .toBe("Vygenerovat 20 odpovědí a připnout? 5 z nich už v cache jsou, vygenerují se znovu. Concurrency 2.");
-    expect(cacheWarmConfirmText({ jobs: 4 }, { concurrency: 4 })).toBe("Vygenerovat 4 odpovědí a připnout? Concurrency 4.");
+      .toBe("Vygenerovat 20 odpovědí a připnout? 5 z nich už je v cache, vygeneruje se znovu. Concurrency 2.");
+    expect(cacheWarmConfirmText({ jobs: 4, cached: 2 }, { force: true, concurrency: 2 }))
+      .toBe("Vygenerovat 4 odpovědi a připnout? 2 z nich už jsou v cache, vygenerují se znovu. Concurrency 2.");
+    expect(cacheWarmConfirmText({ jobs: 4 }, { concurrency: 4 })).toBe("Vygenerovat 4 odpovědi a připnout? Concurrency 4.");
     expect(cacheWarmStatusText({ state: "idle" })).toBe("");
     expect(cacheWarmStatusText({ ...counts, state: "running", running: 2, pending: 4 }))
       .toBe("Běží 2, čeká 4 · 4 / 10 · vygenerováno 2 · už v cache 1 · chyby 1");

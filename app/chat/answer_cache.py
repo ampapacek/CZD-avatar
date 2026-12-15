@@ -321,8 +321,8 @@ def cached_answer(cache: AnswerCache, key: str) -> dict[str, object] | None:
 
 
 def truncated_answer_warning(finish_reason: str | None) -> str:
-    reason = f"„{finish_reason}“" if finish_reason else "žádný"
-    return f"Odpověď nebyla dokončena (důvod {reason}), proto se neuložila do cache."
+    reason = f"důvod „{finish_reason}“" if finish_reason else "model neuvedl důvod"
+    return f"Odpověď nebyla dokončena ({reason}), proto se neuložila do cache."
 
 
 def store_answer(cache: AnswerCache, key: str, key_input: dict[str, object], response: dict[str, object], request: ChatRequest) -> None:

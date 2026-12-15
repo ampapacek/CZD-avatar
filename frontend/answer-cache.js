@@ -149,17 +149,25 @@ export function cacheListModeButtonLabel(mode) {
   return { limited: "Zobrazit vše", all: "Sbalit", collapsed: "Rozbalit" }[normalizeCacheListMode(mode)];
 }
 
+// Czech noun form for a count: 1, 2–4, and everything else (0, 5+, fractions).
+function czechPlural(count, one, few, many) {
+  if (count === 1) {
+    return one;
+  }
+  return Number.isInteger(count) && count >= 2 && count <= 4 ? few : many;
+}
+
 export function cacheStatsText(stats, matching, shown) {
   if (!stats) {
     return "";
   }
   const parts = [
-    `${stats.entries} odpovědí`,
-    `${stats.pinned} připnutých (zůstávají v cache i po uplynutí doby)`,
-    `${stats.stale} starých`,
+    `${stats.entries} ${czechPlural(stats.entries, "odpověď", "odpovědi", "odpovědí")}`,
+    `${stats.pinned} ${czechPlural(stats.pinned, "připnutá", "připnuté", "připnutých")} (zůstávají v cache i po uplynutí doby)`,
+    `${stats.stale} ${czechPlural(stats.stale, "stará", "staré", "starých")}`,
     `${stats.hits} použití`,
     formatBytes(stats.size_bytes),
-    `nepřipnuté vyprší po ${stats.ttl_days} dnech, nejvýš ${stats.max_entries} nepřipnutých`,
+    `nepřipnuté vyprší po ${stats.ttl_days} dnech, nejvýš ${stats.max_entries} ${czechPlural(stats.max_entries, "nepřipnutá", "nepřipnuté", "nepřipnutých")}`,
   ];
   let text = parts.join(" · ");
   if (shown < matching) {
@@ -220,11 +228,12 @@ export function cacheWarmBody(form = {}, { dryRun = false } = {}) {
 
 // The question before warming, from the dry run's counts.
 export function cacheWarmConfirmText({ jobs, cached = 0 }, { force = false, concurrency } = {}) {
-  let what = `Vygenerovat ${force ? jobs : jobs - cached} odpovědí a připnout?`;
+  const count = force ? jobs : jobs - cached;
+  let what = `Vygenerovat ${count} ${czechPlural(count, "odpověď", "odpovědi", "odpovědí")} a připnout?`;
   if (cached) {
     what += force
-      ? ` ${cached} z nich už v cache jsou, vygenerují se znovu.`
-      : ` Dalších ${cached} už v cache je, ty se jen připnou.`;
+      ? ` ${cached} z nich už ${czechPlural(cached, "je", "jsou", "je")} v cache, ${czechPlural(cached, "vygeneruje", "vygenerují", "vygeneruje")} se znovu.`
+      : ` ${czechPlural(cached, "Další", "Další", "Dalších")} ${cached} už ${czechPlural(cached, "je", "jsou", "je")} v cache, ${czechPlural(cached, "ta se jen připne", "ty se jen připnou", "ty se jen připnou")}.`;
   }
   return `${what} Concurrency ${concurrency}.`;
 }
