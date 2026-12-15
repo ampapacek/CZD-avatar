@@ -1405,6 +1405,7 @@ button:hover {
   overflow: auto;
   padding: 16px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-content: start;
 }
@@ -1424,6 +1425,7 @@ button:hover {
 
 .history-block {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
