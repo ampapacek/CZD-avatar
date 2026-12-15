@@ -53,6 +53,23 @@ describe("Markdown blocks", () => {
     expect(dom.querySelector("tbody .footnote-ref a")?.dataset.citationId).toBe("Z1");
     expect(dom.querySelector(".markdown-table-wrap")?.scrollWidth).toBeGreaterThanOrEqual(0);
   });
+
+  it("turns <br> in table cells into line breaks", () => {
+    const dom = render("| A | B |\n| --- | --- |\n| jedna<br>dvě<BR/>tři | **x**<br />y |");
+    const [first, second] = dom.querySelectorAll("tbody td");
+    expect(first.querySelectorAll("br")).toHaveLength(2);
+    expect(first.textContent.replace(/\s/g, "")).toBe("jednadvětři");
+    expect(second.querySelector("br")).not.toBeNull();
+    expect(second.textContent).not.toContain("<br");
+  });
+
+  it("keeps <br> literal outside tables and in code spans", () => {
+    const dom = render("Text <br> zůstává.\n\n| A |\n| --- |\n| `a<br>b` |");
+    expect(dom.querySelector("p")?.textContent).toBe("Text <br> zůstává.");
+    expect(dom.querySelector("p br")).toBeNull();
+    expect(dom.querySelector("td code")?.textContent).toBe("a<br>b");
+    expect(dom.querySelector("td br")).toBeNull();
+  });
 });
 
 describe("application citations", () => {
