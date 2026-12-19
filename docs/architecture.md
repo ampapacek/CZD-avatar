@@ -105,6 +105,7 @@ uv run python scripts/ask.py "Co znamenala bitva na Bílé hoře pro české zem
 
 ```bash
 uv sync --group dev
+uv run playwright install --only-shell chromium   # once, for the browser smoke test
 uv run ruff check .
 uv run pytest
 npm ci
@@ -113,9 +114,11 @@ npm test
 
 The Python tests never read `.env`: `tests/conftest.py` sets up a fake LLM provider, the synthetic instance config `tests/fixtures/instance.toml` and the in-memory `FakeRetriever` (`tests/fake_retriever.py`), and turns the answer cache off. They need no network, no gitignored file and no torch; the local-retrieval tests are skipped when the `local` extra is not installed.
 
+`tests/test_browser_smoke.py` starts the app with these fakes in a scratch folder and clicks through the main paths in headless Chromium (Playwright): asking, retrieving sources only, history, a conversation, settings, the storage dialog, and with accounts on the account and answer cache dialogs. Any error in the browser console fails it. It tests the committed `app/static/avatar.bundle.js`, so rebuild the bundle before running it. Without a Playwright browser it is skipped; CI sets `REQUIRE_BROWSER_TESTS=1` so it fails there instead.
+
 Qdrant, BM25 and the embedding model are imported only when a local retriever is built, and torch only inside `app/retrieval/local/embeddings.py` and `app/retrieval/reranker.py`. `tests/test_retriever_registry.py` fails when an mSearch-only app imports any of them.
 
-GitHub Actions (`.github/workflows/tests.yml`) runs ruff and both test suites on every push and pull request, from a clean checkout without torch, and fails when `app/static/avatar.bundle.js` does not match the sources under `frontend/`.
+GitHub Actions (`.github/workflows/tests.yml`) runs ruff and both test suites (the browser smoke test included) on every push and pull request, from a clean checkout without torch, and fails when `app/static/avatar.bundle.js` does not match the sources under `frontend/`.
 
 ### Frontend
 

@@ -38,7 +38,11 @@ jobs:
             exit 1
           fi
       - run: .venv/bin/ruff check .
+      - name: Install Chromium for the browser smoke test
+        run: .venv/bin/playwright install --with-deps --only-shell chromium
       - run: .venv/bin/python -m pytest
+        env:
+          REQUIRE_BROWSER_TESTS: "1"
 
   frontend:
     runs-on: ubuntu-latest

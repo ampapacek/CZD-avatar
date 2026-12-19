@@ -15,6 +15,10 @@ default_model = "test-model"
 id = "test-model"
 public = true
 
+[[providers.models]]
+id = "test-model-large"
+public = true
+
 # The ids are the type names, so tests reach the fakes that tests/conftest.py
 # puts in their place as deps.pipeline.retrievers.get("msearch") / ("local").
 [[retrievers]]
