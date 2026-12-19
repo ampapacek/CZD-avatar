@@ -5,10 +5,9 @@ import unittest
 
 import httpx
 
+from app.chat.prompts import format_context
 from app.retrieval.base import Snippet
 from app.retrieval.msearch import MSearchRetriever, parse_config
-from app.chat.prompts import format_context
-
 
 NO_THRESHOLDS = {"min_score": 0, "min_relative_score": 0}
 

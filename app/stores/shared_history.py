@@ -13,7 +13,7 @@ import os
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
@@ -119,7 +119,7 @@ def new_item(
         "retrieved_chunks": retrieved_chunks if isinstance(retrieved_chunks, list) else [],
         "source_count": _coerce_int(source_count),
         "created_at": created_at or "",
-        "shared_at": datetime.now(timezone.utc).isoformat(),
+        "shared_at": datetime.now(UTC).isoformat(),
         "model_used": model_used or None,
         "upstream_model": upstream_model or None,
         "response_time_seconds": _coerce_float(response_time_seconds),
@@ -139,7 +139,7 @@ def apply_changes(item: dict[str, Any], *, visibility: str | None = None, note: 
         item["visibility"] = normalize_visibility(visibility)
     if note is not None and note != item["note"]:
         item["note"] = note
-        item["note_edited_at"] = datetime.now(timezone.utc).isoformat()
+        item["note_edited_at"] = datetime.now(UTC).isoformat()
 
 
 class SharedHistoryStore(Protocol):

@@ -6,11 +6,11 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app import instance as app_instance
+from app.accounts import AccountStore, LoginThrottle, RateWindow
 from app.api import accounts as accounts_api
 from app.api import deps
 from app.api import prompt_presets as prompt_presets_api
-from app.accounts import AccountStore, LoginThrottle, RateWindow
-from app import instance as app_instance
 
 
 class AuthTestCase(unittest.TestCase):

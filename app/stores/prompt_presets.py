@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.chat.query_transforms import normalize_query_transform
-from app.stores.files import atomic_write_text, file_lock
 from app.instance import builtin_prompt_names, default_wp_id
+from app.stores.files import atomic_write_text, file_lock
 
 
 def load_prompt_presets(path: Path) -> list[dict[str, Any]]:
@@ -102,7 +102,7 @@ def _save_prompt_preset_locked(
         "placeholders": _normalize_placeholders(placeholders),
         "query_transform": normalize_query_transform(query_transform),
         "owner_id": resolved_owner,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     }
     next_presets = [record, *[preset for preset in presets if preset["id"] != resolved_id]]
     _write_presets(path, next_presets)
@@ -211,7 +211,7 @@ def _slugify(value: str) -> str:
     ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_value.strip().lower()).strip("-")
     slug = slug[:PRESET_ID_MAX_LENGTH].strip("-")
-    return slug or f"prompt-{int(datetime.now(timezone.utc).timestamp())}"
+    return slug or f"prompt-{int(datetime.now(UTC).timestamp())}"
 
 
 def _with_suffix(base_id: str, suffix: int) -> str:

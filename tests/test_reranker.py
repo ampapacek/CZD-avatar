@@ -1,7 +1,7 @@
 import unittest
 
-from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig, RerankEtaEstimator, blend_and_rank
 from app.retrieval.base import Snippet
+from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig, RerankEtaEstimator, blend_and_rank
 
 
 def _records():

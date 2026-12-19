@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from app.analytics import endpoint_host, question_metadata
 from app.config import Settings
+from app.instance import builtin_prompt_names, default_collection, resolve_wp_id
 from app.models import ChatRequest, RetrieveRequest
-from app.instance import builtin_prompt_names, resolve_wp_id
-from app.instance import default_collection
 
 
 def prompt_kind(prompt_id: str | None) -> str:

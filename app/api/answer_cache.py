@@ -13,15 +13,23 @@ from contextlib import closing
 from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.encoders import jsonable_encoder
 
-from app.api import chat as chat_api, deps
+from app.api import chat as chat_api
+from app.api import deps
 from app.api import query_transform as query_transform_api
 from app.api.prompt_presets import get_prompt_presets
 from app.api.settings import get_public_settings, list_questions
 from app.chat import answer_cache, cache_warming
-from app.chat.answer_cache import CACHE_VERSION as ANSWER_CACHE_VERSION, AnswerCache
+from app.chat.answer_cache import CACHE_VERSION as ANSWER_CACHE_VERSION
+from app.chat.answer_cache import AnswerCache
 from app.instance import builtin_prompt_names
-from app.models import AnswerCacheFilter, AnswerCachePinRequest, AnswerCacheWarmRequest, ChatRequest, QueryTransformRequest
 from app.llm.client import llm_timeout
+from app.models import (
+    AnswerCacheFilter,
+    AnswerCachePinRequest,
+    AnswerCacheWarmRequest,
+    ChatRequest,
+    QueryTransformRequest,
+)
 
 logger = logging.getLogger(__name__)
 

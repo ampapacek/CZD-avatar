@@ -29,26 +29,27 @@ from app.analytics import (
     AnalyticsWriter,
     bind_context,
     endpoint_host,
-    error_code as analytics_error_code,
     estimated_tokens,
     ms,
     text_lengths,
 )
+from app.analytics import error_code as analytics_error_code
 from app.chat import answer_cache
-from app.chat.errors import public_error
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.answer_cache import AnswerCache, replay_pieces
+from app.chat.answer_cleanup import strip_model_source_list
 from app.chat.conversation import conversation_compaction_needed, resolve_conversation_context
+from app.chat.errors import public_error
+from app.chat.query_transforms import clean_transformed_query
 from app.chat.request import output_budget_length, resolve_chat_placeholders, resolve_retrieval, retrieval_enabled
 from app.chat.retrieval_query import rewrite_query, rewrite_skip_reason
-from app.config import Settings
-from app.models import ChatRequest
-from app.chat.answer_cleanup import strip_model_source_list
-from app.llm.client import IDLE as LLM_IDLE, REASONING as LLM_REASONING
-from app.retrieval.pipeline import RAGPipeline
-from app.chat.query_transforms import clean_transformed_query
 from app.chat.token_budget import PromptBudgetConfig, PromptBudgetError, prepare_prompt_budget
+from app.config import Settings
+from app.llm.client import IDLE as LLM_IDLE
+from app.llm.client import REASONING as LLM_REASONING
+from app.models import ChatRequest
 from app.retrieval.base import RetrievalParams
+from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.resolve import ResolvedRetrieval
 
 logger = logging.getLogger(__name__)

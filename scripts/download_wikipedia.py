@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT))
 
 from app.logging_config import configure_logging  # noqa: E402
 
-
 API_URL = "https://cs.wikipedia.org/w/api.php"
 logger = logging.getLogger(__name__)
 STOPWORDS = {

@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.models import ChatRequest, HISTORY_CONTENT_MAX_LENGTH, PROMPT_MAX_LENGTH, QUESTION_MAX_LENGTH, RetrieveRequest
+from app.models import HISTORY_CONTENT_MAX_LENGTH, PROMPT_MAX_LENGTH, QUESTION_MAX_LENGTH, ChatRequest, RetrieveRequest
 
 
 class ChatRequestLimitTests(unittest.TestCase):

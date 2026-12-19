@@ -7,9 +7,9 @@ import unittest
 
 from fastapi import HTTPException
 
+from app.analytics import AnalyticsContext
 from app.api import chat as chat_api
 from app.api import deps
-from app.analytics import AnalyticsContext
 from app.chat.turn import DONE, ERROR, SOURCES, STATUS, TOKEN, TurnDeps, TurnEvent, run_turn
 from app.models import ChatRequest
 

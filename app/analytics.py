@@ -9,12 +9,13 @@ import os
 import re
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import Request
@@ -38,7 +39,7 @@ class AnalyticsContext:
 
 
 _context: ContextVar[AnalyticsContext | None] = ContextVar("analytics_context", default=None)
-_writer: "AnalyticsWriter | None" = None
+_writer: AnalyticsWriter | None = None
 
 
 class AnalyticsWriter:
@@ -48,7 +49,7 @@ class AnalyticsWriter:
         self.instance_id = instance_id
 
     def event(self, event: str, context: AnalyticsContext | None = None, **fields: Any) -> dict[str, Any]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         ctx = context or _context.get()
         record: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -70,7 +71,7 @@ class AnalyticsWriter:
         if not self.enabled:
             return
         try:
-            timestamp = now or _parse_timestamp(record.get("ts")) or datetime.now(timezone.utc)
+            timestamp = now or _parse_timestamp(record.get("ts")) or datetime.now(UTC)
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(self.directory, 0o700)
             path = self.directory / f"usage-{timestamp:%Y-%m}.jsonl"
@@ -206,6 +207,6 @@ def _parse_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
     except ValueError:
         return None

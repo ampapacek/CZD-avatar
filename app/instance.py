@@ -28,7 +28,6 @@ from app.retrieval import reranker as reranker_config
 from app.retrieval.config import RetrieverConfigError
 from app.retrieval.registry import RETRIEVER_TYPES, RetrieverEntry, RetrieverType
 
-
 INSTANCE_CONFIG_HELP = (
     "Set INSTANCE_CONFIG_PATH in .env to this server's instance config file "
     "(for example data/instances/<server>.toml). Start from instance.example.toml "

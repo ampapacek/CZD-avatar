@@ -6,17 +6,16 @@ import logging
 import socket
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from collections.abc import Iterator
 from typing import Protocol, runtime_checkable
 from urllib.parse import urlparse
 
 import httpx
 
 from app.analytics import bind_context, current_context, emit, endpoint_host, error_code, estimated_tokens, ms
-
 
 logger = logging.getLogger(__name__)
 

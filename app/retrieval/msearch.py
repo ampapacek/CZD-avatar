@@ -18,7 +18,6 @@ from app.retrieval.base import (
 )
 from app.retrieval.config import RetrieverConfigError, env_value, read_config
 
-
 _MIN_FALLBACK_UNIQUE_WORDS = 10
 MODES = ("hybrid", "semantic", "keyword")
 

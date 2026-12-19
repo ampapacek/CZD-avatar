@@ -13,18 +13,16 @@ import types
 import typing
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import app.config
-
-T = TypeVar("T")
 
 
 class RetrieverConfigError(ValueError):
     """A retriever's or the reranker's settings are invalid."""
 
 
-def read_config(cls: type[T], raw: Mapping[str, Any]) -> T:
+def read_config[T](cls: type[T], raw: Mapping[str, Any]) -> T:
     """``cls`` filled from ``raw``; raise RetrieverConfigError."""
 
     if not isinstance(raw, Mapping):

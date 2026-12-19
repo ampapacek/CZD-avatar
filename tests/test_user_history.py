@@ -6,9 +6,9 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
+from app.accounts import AccountStore, HistoryLimitError, HistoryLimits, LoginThrottle
 from app.api import accounts as accounts_api
 from app.api import deps
-from app.accounts import AccountStore, HistoryLimitError, HistoryLimits, LoginThrottle
 from app.stores.shared_history import JsonSharedHistoryStore
 
 

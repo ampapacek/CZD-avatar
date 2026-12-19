@@ -5,10 +5,9 @@ from app.chat.prompts import (
     OptionDef,
     PlaceholderDef,
     build_messages,
-    template_placeholder_names,
     resolve_placeholder_defs,
+    template_placeholder_names,
 )
-
 
 LENGTH_DEF = PlaceholderDef(
     label="Délka",

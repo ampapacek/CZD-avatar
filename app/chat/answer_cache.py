@@ -26,12 +26,11 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
-from app.config import Settings
-from app.models import ChatRequest
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template, substitute_value
 from app.chat.token_budget import PromptBudgetConfig
-from app.instance import resolve_wp_id
-from app.instance import instance_config
+from app.config import Settings
+from app.instance import instance_config, resolve_wp_id
+from app.models import ChatRequest
 from app.retrieval.registry import RETRIEVER_TYPES
 from app.retrieval.resolve import ResolvedRetrieval
 

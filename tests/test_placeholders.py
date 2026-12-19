@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.api import chat as chat_api
 from app.api import deps
+from app.chat.prompts import PlaceholderDef, resolve_placeholder_defs
 from app.stores.placeholders import (
     DEFAULT_PLACEHOLDERS,
     delete_placeholder,
@@ -16,7 +17,6 @@ from app.stores.placeholders import (
     placeholder_defs_from_records,
     save_placeholder,
 )
-from app.chat.prompts import PlaceholderDef, resolve_placeholder_defs
 
 
 class PlaceholderStorageTests(unittest.TestCase):

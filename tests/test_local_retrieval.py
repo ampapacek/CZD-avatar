@@ -16,10 +16,10 @@ import pytest
 for _module in ("qdrant_client", "rank_bm25", "numpy"):
     pytest.importorskip(_module)
 
-from app.retrieval.local.build import build_retriever
-from app.retrieval.local.config import parse_config
-from app.retrieval.local.hybrid import HybridRetriever
-from app.retrieval.local.ingest import ingest
+from app.retrieval.local.build import build_retriever  # noqa: E402
+from app.retrieval.local.config import parse_config  # noqa: E402
+from app.retrieval.local.hybrid import HybridRetriever  # noqa: E402
+from app.retrieval.local.ingest import ingest  # noqa: E402
 
 CATALOG = [
     {"chunk_id": "a", "text": "Husité a táborité", "metadata": {"title": "Husité"}},

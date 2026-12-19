@@ -5,9 +5,9 @@ import unittest
 from unittest.mock import patch
 
 from app import instance as app_instance
-from app.retrieval.links import public_url, rewrite_chunk_links, rewrite_url
 from app.instance import InstanceConfigError, LinkRewrite, parse_instance_config
 from app.retrieval.base import RetrievalParams, Snippet
+from app.retrieval.links import public_url, rewrite_chunk_links, rewrite_url
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 PRIVATE = "https://storage.test/lib/repo-id/file/v1/"
@@ -128,7 +128,6 @@ class PipelineHookTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from app import main
-
         from app.api import deps
 
         deps.pipeline.retrievers.get("msearch").snippets = [self.snippet]

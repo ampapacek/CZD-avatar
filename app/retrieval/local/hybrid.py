@@ -8,11 +8,10 @@ from typing import Any
 
 from rank_bm25 import BM25Okapi
 
+from app.retrieval.base import Snippet, filter_by_thresholds, option
 from app.retrieval.local.catalog import load_chunk_catalog
 from app.retrieval.local.embeddings import EmbeddingProvider
 from app.retrieval.local.vector_store import QdrantVectorStore
-from app.retrieval.base import Snippet, filter_by_thresholds, option
-
 
 TOKEN_RE = re.compile(r"[\wÁ-ž]+", flags=re.UNICODE)
 

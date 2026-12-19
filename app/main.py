@@ -28,10 +28,11 @@ from app.api import (
     prompt_presets,
     query_transform,
     retrieval,
-    settings as settings_api,
     shared_history,
 )
-from app.auth import AuthMiddleware, get_store as get_account_store
+from app.api import settings as settings_api
+from app.auth import AuthMiddleware
+from app.auth import get_store as get_account_store
 from app.llm.providers import warn_missing_api_keys
 from app.logging_config import configure_logging
 

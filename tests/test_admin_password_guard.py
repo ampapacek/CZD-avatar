@@ -1,14 +1,14 @@
 import unittest
 from unittest.mock import patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import main
-from app.models import ChatRequest
-from fastapi import HTTPException
+from app.admin_password_guard import AdminPasswordGuard
 from app.api import deps
 from app.api import settings as settings_api
-from app.admin_password_guard import AdminPasswordGuard
+from app.models import ChatRequest
 
 
 class AdminPasswordGuardTests(unittest.TestCase):

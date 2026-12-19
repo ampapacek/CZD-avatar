@@ -2,10 +2,18 @@ import os
 import stat
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 
-from app.accounts import AccountError, AccountStore, TooManyPendingError, LoginThrottle, RateWindow, normalize_email, quota_day
+from app.accounts import (
+    AccountError,
+    AccountStore,
+    LoginThrottle,
+    RateWindow,
+    TooManyPendingError,
+    normalize_email,
+    quota_day,
+)
 from scripts import users as users_cli
 
 
@@ -156,10 +164,10 @@ class AccountStoreTests(unittest.TestCase):
             self.store.set_registration_mode("anyone")
 
     def test_quota_day_uses_prague_midnight(self) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         # 23:30 UTC on 11 Nov is already 12 Nov in Prague (UTC+1 in November).
-        self.assertEqual(quota_day(datetime(2026, 11, 11, 23, 30, tzinfo=timezone.utc)), "2026-11-12")
+        self.assertEqual(quota_day(datetime(2026, 11, 11, 23, 30, tzinfo=UTC)), "2026-11-12")
 
 
 class LoginThrottleTests(unittest.TestCase):

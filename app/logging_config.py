@@ -4,7 +4,6 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
 NOISY_LOGGERS = [
     "httpx",

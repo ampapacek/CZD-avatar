@@ -8,7 +8,6 @@ from urllib.parse import quote
 
 from pypdf import PdfReader
 
-
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf"}
 
 

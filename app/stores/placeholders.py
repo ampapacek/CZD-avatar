@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.chat.prompts import OptionDef, PlaceholderDef
 from app.stores.files import atomic_write_text, file_lock
-
 
 VALID_KINDS = {"select", "text"}
 
@@ -169,7 +168,7 @@ def _save_placeholder_locked(
             "default": default,
             "options": options or [],
             "owner_id": resolved_owner,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         }
     )
     next_items = [record, *[item for item in placeholders if item["name"] != resolved_name]]
@@ -245,4 +244,4 @@ def placeholder_name(value: str) -> str:
 
 
 def _slugify(value: str) -> str:
-    return placeholder_name(value) or f"placeholder_{int(datetime.now(timezone.utc).timestamp())}"
+    return placeholder_name(value) or f"placeholder_{int(datetime.now(UTC).timestamp())}"

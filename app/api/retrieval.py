@@ -8,10 +8,11 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from app.analytics import error_code as analytics_error_code, ms, request_context
+from app.analytics import error_code as analytics_error_code
+from app.analytics import ms, request_context
 from app.api import deps
-from app.chat.errors import public_error
 from app.api.streaming import iterate_and_close
+from app.chat.errors import public_error
 from app.chat.request import resolve_retrieval
 from app.models import RetrieveRequest, RetrieveResponse
 

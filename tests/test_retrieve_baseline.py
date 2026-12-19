@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 from app import main
 from app.api import deps
 from app.config import get_settings
+from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.reranker import RerankerConfig, blend_and_rank
-from app.retrieval.base import RetrievalParams, Snippet
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 

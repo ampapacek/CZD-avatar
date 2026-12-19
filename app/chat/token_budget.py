@@ -4,8 +4,8 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 
-from app.config import Settings
 from app.chat.prompts import PlaceholderDef, build_messages, format_context
+from app.config import Settings
 from app.retrieval.base import Snippet
 
 try:
@@ -77,7 +77,7 @@ class PromptBudgetConfig:
         conversation_summary_trigger_tokens: int | None = None,
         conversation_recent_messages: int | None = None,
         conversation_summary_trigger_messages: int | None = None,
-    ) -> "PromptBudgetConfig":
+    ) -> PromptBudgetConfig:
         return cls(
             context_window_tokens=context_window_tokens or settings.context_window_tokens,
             output_token_budget_short=output_token_budget_short or settings.output_token_budget_short,
@@ -275,7 +275,7 @@ def prepare_prompt_budget(
     length: str,
     model: str,
     config: PromptBudgetConfig,
-    placeholder_defs: dict[str, "PlaceholderDef"] | None = None,
+    placeholder_defs: dict[str, PlaceholderDef] | None = None,
     selections: dict[str, str] | None = None,
     conversation_history: list[dict[str, str]] | None = None,
     conversation_summary: str | None = None,

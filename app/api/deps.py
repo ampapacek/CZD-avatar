@@ -17,7 +17,9 @@ from pydantic import BaseModel
 from app.admin_password_guard import AdminPasswordGuard
 from app.analytics import AnalyticsWriter
 from app.auth import is_admin_user
-from app.chat import analytics_fields, policy as chat_policy, request as chat_request
+from app.chat import analytics_fields
+from app.chat import policy as chat_policy
+from app.chat import request as chat_request
 from app.chat.answer_cache import AnswerCache
 from app.config import get_settings
 from app.instance import (
@@ -34,7 +36,7 @@ from app.instance import (
     shared_presets_enabled,
     wp_collection_prefixes,
 )
-from app.models import OWNER_ID_MAX_LENGTH, ChatRequest, RetrieveRequest
+from app.llm.model_metadata import resolve_reasoning_support
 from app.llm.providers import (
     LLMProviderConfig,
     load_provider_configs,
@@ -42,11 +44,11 @@ from app.llm.providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.llm.model_metadata import resolve_reasoning_support
+from app.models import OWNER_ID_MAX_LENGTH, ChatRequest, RetrieveRequest
 from app.retrieval.pipeline import RAGPipeline
-from app.stores.prompt_presets import load_prompt_presets
 from app.retrieval.registry import missing_extras
 from app.retrieval.reranker import build_reranker
+from app.stores.prompt_presets import load_prompt_presets
 from app.stores.shared_history import JsonSharedHistoryStore, SharedHistoryStore
 
 logger = logging.getLogger(__name__)

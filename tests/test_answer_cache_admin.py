@@ -6,12 +6,12 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app import auth, main
-from app.api import accounts as accounts_api
-from app.api import deps
+from app import instance as app_instance
 from app.accounts import AccountStore, LoginThrottle
 from app.admin_password_guard import AdminPasswordGuard
+from app.api import accounts as accounts_api
+from app.api import deps
 from app.chat.answer_cache import AnswerCache
-from app import instance as app_instance
 from tests.config_helpers import configure, use_reranker
 from tests.test_answer_cache import EndpointTestCase
 

@@ -9,7 +9,15 @@ from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from app.accounts import AccountError, AccountStore, HistoryLimitError, LoginThrottle, RateWindow, TooManyPendingError, User
+from app.accounts import (
+    AccountError,
+    AccountStore,
+    HistoryLimitError,
+    LoginThrottle,
+    RateWindow,
+    TooManyPendingError,
+    User,
+)
 from app.auth import account_payload, current_user, get_store, history_limits
 from app.config import get_settings
 from app.models import (

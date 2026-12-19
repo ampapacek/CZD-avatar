@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-
 _LINDAT_MODEL_RE = re.compile(r"^[a-z]{2,3}-[a-z]{2,3}$", re.IGNORECASE)
 _QUERY_TRANSFORM_TOKEN_RE = re.compile(r"\{question\}|\{instruction\}")
 

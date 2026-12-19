@@ -3,7 +3,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
 # The browser's id for the shared items it saved ("owner-" + a UUID). It is
 # stored with every item, so its length is bounded like the rest of the item.
 OWNER_ID_MAX_LENGTH = 128

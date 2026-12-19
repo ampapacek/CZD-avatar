@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 import app.config
-from app.retrieval import registry
 from app import instance as app_instance
+from app.retrieval import registry
 
 # A synthetic instance config; nothing reads the server's real one.
 TEST_INSTANCE_CONFIG = Path(__file__).parent / "fixtures" / "instance.toml"

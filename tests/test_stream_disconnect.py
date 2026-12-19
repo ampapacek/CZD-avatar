@@ -12,8 +12,7 @@ from app.llm.client import ANSWER, IDLE, LLMBusyError, OpenAICompatibleLLM
 
 def _events(closed: threading.Event):
     try:
-        for index in range(100):
-            yield index
+        yield from range(100)
     finally:
         closed.set()
 

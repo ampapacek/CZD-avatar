@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
 import threading
-from typing import TypeVar
+from collections.abc import AsyncIterator, Iterator
 
 import anyio
 from starlette.concurrency import run_in_threadpool
 
-T = TypeVar("T")
-
 _END = object()
 
 
-async def iterate_and_close(events: Iterator[T]) -> AsyncIterator[T]:
+async def iterate_and_close[T](events: Iterator[T]) -> AsyncIterator[T]:
     """Yield the items of a blocking generator and always close it afterwards.
 
     Starlette runs a plain iterator in a thread but never closes it when the

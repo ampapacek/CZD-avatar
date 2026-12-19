@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 
 from app.config import Settings
 from app.instance import default_collection, instance_config, retrieval_top_k
-from app.retrieval.links import rewrite_chunk_links
 from app.llm.client import OpenAICompatibleLLM
 from app.llm.providers import (
     available_llm_providers,
@@ -16,9 +15,10 @@ from app.llm.providers import (
     provider_preset,
     resolve_llm_provider,
 )
-from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig, RerankEtaEstimator, rerank_choice
 from app.retrieval.base import RetrievalParams, Snippet
+from app.retrieval.links import rewrite_chunk_links
 from app.retrieval.registry import Retrievers
+from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig, RerankEtaEstimator, rerank_choice
 
 logger = logging.getLogger(__name__)
 

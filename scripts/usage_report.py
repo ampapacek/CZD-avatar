@@ -7,9 +7,10 @@ import json
 import math
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 def load_events(paths: Iterable[Path]) -> tuple[list[dict[str, Any]], int]:

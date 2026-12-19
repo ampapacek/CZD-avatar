@@ -54,7 +54,6 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         """One /chat turn with a fake LLM; the retriever the app asked is ``self.retriever``."""
 
         from app import main
-
         from app.api import deps
 
         self.retriever = deps.pipeline.retrievers.get("msearch")
@@ -210,7 +209,7 @@ class RetrievalQueryRewriteTests(unittest.TestCase):
         events = [line for line in response.text.splitlines() if line.startswith("event: ")]
         phases = [
             json.loads(data.removeprefix("data: "))["phase"]
-            for name, data in zip(response.text.splitlines(), response.text.splitlines()[1:])
+            for name, data in zip(response.text.splitlines(), response.text.splitlines()[1:], strict=False)
             if name == "event: status"
         ]
         self.assertEqual(phases, ["query_rewrite", "retrieval", "conversation_compaction"])

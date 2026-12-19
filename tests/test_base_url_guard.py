@@ -5,11 +5,11 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-
-from app.models import ChatRequest
 from fastapi import HTTPException
+
 from app.api import deps
 from app.llm.client import OpenAICompatibleLLM, check_public_base_url, validate_api_key
+from app.models import ChatRequest
 
 
 def resolves_to(*addresses):

@@ -14,12 +14,12 @@ from app import main
 from app.api import deps
 from app.config import get_settings
 from app.instance import retrieval_top_k
-from app.retrieval.pipeline import RAGPipeline
-from app.retrieval.base import RetrievalParams, Snippet
 from app.retrieval import registry
 from app.retrieval import reranker as reranker_module
-from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
+from app.retrieval.base import RetrievalParams, Snippet
+from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.registry import RetrieverEntry, Retrievers, RetrieverType
+from app.retrieval.reranker import CrossEncoderReranker, RerankerConfig
 from tests.fake_retriever import FakeRetriever, fake_retrievers
 
 ROOT = Path(__file__).resolve().parents[1]

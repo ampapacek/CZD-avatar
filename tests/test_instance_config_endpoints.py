@@ -13,9 +13,9 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from app import instance as app_instance
 from app import main
 from app.api import deps
-from app import instance as app_instance
 
 PROVIDERS = [
     {"id": "test", "label": "Test provider", "base_url": "https://llm.test.invalid/v1"},

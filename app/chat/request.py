@@ -9,25 +9,25 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.chat.policy import require_known_wp
-from app.instance import retrieval_top_k
-from app.models import ChatRequest, RetrieveRequest
-from app.llm.client import check_public_base_url, validate_api_key
-from app.llm.providers import provider_api_key, provider_preset, provider_public_models, resolve_llm_provider
-from app.stores.placeholders import (
-    DEFAULT_PLACEHOLDERS,
-    load_placeholders,
-    placeholder_def_from_record,
-    placeholder_defs_from_records,
-)
 from app.chat.prompts import (
     default_system_prompt_template,
     default_user_prompt_template,
     resolve_placeholder_defs,
     template_placeholder_names,
 )
+from app.instance import retrieval_top_k
+from app.llm.client import check_public_base_url, validate_api_key
+from app.llm.providers import provider_api_key, provider_preset, provider_public_models, resolve_llm_provider
+from app.models import ChatRequest, RetrieveRequest
 from app.retrieval.base import OptionError
 from app.retrieval.reranker import RerankerConfig
 from app.retrieval.resolve import ResolvedRetrieval, RetrievalRefused, resolve
+from app.stores.placeholders import (
+    DEFAULT_PLACEHOLDERS,
+    load_placeholders,
+    placeholder_def_from_record,
+    placeholder_defs_from_records,
+)
 
 
 def resolve_retrieval(request: ChatRequest | RetrieveRequest, reranker: RerankerConfig | None) -> ResolvedRetrieval:

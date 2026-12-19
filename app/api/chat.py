@@ -15,7 +15,8 @@ from app.api import deps
 from app.api.streaming import iterate_and_close
 from app.auth import count_request, history_storage_off
 from app.chat import answer_cache
-from app.chat.answer_cache import cache_key as answer_cache_key, is_cacheable as answer_is_cacheable
+from app.chat.answer_cache import cache_key as answer_cache_key
+from app.chat.answer_cache import is_cacheable as answer_is_cacheable
 from app.chat.request import output_budget_length, resolve_chat_placeholders, resolve_retrieval, retrieval_enabled
 from app.chat.turn import KEEPALIVE, TurnDeps, TurnEvent, collect_turn, run_turn
 from app.models import ChatRequest, ChatResponse

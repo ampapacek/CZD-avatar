@@ -8,12 +8,12 @@ reasoning support the providers publish) and the API key from `.env`.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
-from fnmatch import fnmatchcase
 import logging
 import re
 import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any
 
 import httpx
@@ -26,7 +26,6 @@ from app.llm.model_metadata import (
     ReasoningSupport,
     sort_efforts,
 )
-
 
 logger = logging.getLogger(__name__)
 

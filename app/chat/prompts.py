@@ -6,7 +6,6 @@ from datetime import date
 
 from app.retrieval.base import Snippet
 
-
 # System placeholders are filled automatically by the server and are never
 # surfaced as user-facing controls. ``{question}`` and ``{retrieved_snippets}`` are filled
 # from request data; ``{current_date}`` is the server-local date.

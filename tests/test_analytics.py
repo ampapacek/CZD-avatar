@@ -2,7 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,8 +10,8 @@ import httpx
 from fastapi.testclient import TestClient
 
 import app.analytics as analytics_module
-from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata
 from app import main
+from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata
 from app.api import deps
 from app.llm.client import OpenAICompatibleLLM
 from scripts.usage_report import build_parser, build_report, filter_events, load_events, percentile
@@ -22,7 +22,7 @@ class AnalyticsWriterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             writer = AnalyticsWriter(True, Path(tmp), "test")
             context = AnalyticsContext("request", "turn", "browser", "session", "ui", "test")
-            now = datetime(2026, 9, 1, tzinfo=timezone.utc)
+            now = datetime(2026, 9, 1, tzinfo=UTC)
             records = [writer.event("app_open", context, status="ok") for _ in range(2)]
             # event() uses the actual clock; exercise explicit UTC rotation separately.
             writer.write({"schema_version": 1, "event": "turn", "ts": "2026-09-01T00:00:00Z"}, now=now)

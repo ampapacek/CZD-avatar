@@ -18,7 +18,7 @@ import time
 from collections import deque
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -184,11 +184,11 @@ def validate_password(password: str) -> str:
 
 
 def quota_day(now: datetime | None = None) -> str:
-    return (now or datetime.now(timezone.utc)).astimezone(QUOTA_TIMEZONE).date().isoformat()
+    return (now or datetime.now(UTC)).astimezone(QUOTA_TIMEZONE).date().isoformat()
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime) -> str:
