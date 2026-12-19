@@ -30,6 +30,7 @@ rerank = [
 [dependency-groups]
 dev = [
     "pytest>=8.3.0",
+    "ruff>=0.15.0",
 ]
 
 [tool.pytest.ini_options]
@@ -37,6 +38,19 @@ dev = [
 # root and is not an installed package.
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle errors and warnings, pyflakes, import order, pyupgrade, bugbear.
+select = ["E", "W", "F", "I", "UP", "B"]
+# Line length is not enforced: the code is not run through a formatter.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "scripts", "tests"]
 
 [tool.uv]
 package = false

@@ -105,6 +105,7 @@ uv run python scripts/ask.py "Co znamenala bitva na Bílé hoře pro české zem
 
 ```bash
 uv sync --group dev
+uv run ruff check .
 uv run pytest
 npm ci
 npm test
@@ -114,7 +115,7 @@ The Python tests never read `.env`: `tests/conftest.py` sets up a fake LLM provi
 
 Qdrant, BM25 and the embedding model are imported only when a local retriever is built, and torch only inside `app/retrieval/local/embeddings.py` and `app/retrieval/reranker.py`. `tests/test_retriever_registry.py` fails when an mSearch-only app imports any of them.
 
-GitHub Actions (`.github/workflows/tests.yml`) runs both suites on every push and pull request, from a clean checkout without torch, and fails when `app/static/avatar.bundle.js` does not match the sources under `frontend/`.
+GitHub Actions (`.github/workflows/tests.yml`) runs ruff and both test suites on every push and pull request, from a clean checkout without torch, and fails when `app/static/avatar.bundle.js` does not match the sources under `frontend/`.
 
 ### Frontend
 

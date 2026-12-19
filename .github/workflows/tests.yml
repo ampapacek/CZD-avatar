@@ -37,6 +37,7 @@ jobs:
             echo "::error::torch is installed; a new dependency pulls it in"
             exit 1
           fi
+      - run: .venv/bin/ruff check .
       - run: .venv/bin/python -m pytest
 
   frontend:
