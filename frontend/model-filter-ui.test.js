@@ -1,15 +1,17 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
+import { modelDisplayLabels } from "./model-display.js";
+import { modelSelectorView, restoredModel } from "./model-filter.js";
 
-const source = readFileSync("app/static/app.js", "utf8");
+const source = readFileSync("frontend/app/main.js", "utf8");
 
-// Run the actual selector functions and change listeners with the served bundle
-// and page markup. Stub only unrelated settings, token-budget and API work.
+// Run the actual selector functions and change listeners with the real
+// filter modules and page markup. Stub only unrelated settings, token-budget and API work.
 function selector({ stored = {} } = {}) {
   const dom = new JSDOM(readFileSync("app/static/index.html", "utf8"), { runScripts: "outside-only" });
   const w = dom.window;
-  w.eval(readFileSync("app/static/avatar.bundle.js", "utf8"));
+  Object.assign(w, { modelDisplayLabels, modelSelectorView, restoredModel });
   for (const id of ["model", "customModel", "llmBaseUrl", "curatedModelFilter", "showAllCuratedModels", "curatedModelFilterNote"]) {
     w[id] = w.document.getElementById(id);
   }

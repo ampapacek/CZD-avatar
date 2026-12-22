@@ -44,7 +44,7 @@ def _render_page(name: str = "index.html") -> str:
     """A static page with every `static/<file>?v=...` pointed at that file's content hash.
 
     The hash changes exactly when the file does, so a deploy never has to bump a
-    version by hand and a browser never keeps running last week's app.js.
+    version by hand and a browser never keeps running last week's bundle.
     """
 
     def versioned(match: re.Match[str]) -> str:

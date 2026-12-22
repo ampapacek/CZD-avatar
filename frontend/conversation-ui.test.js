@@ -6,7 +6,7 @@ import { effectiveConversationSettings } from "./conversation-settings.js";
 
 describe("conversation request UI", () => {
   it("starts loading the active WP's default question before prompt profiles finish", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
     const loadSettingsBody = appSource.slice(
       appSource.indexOf("async function loadSettings()"),
       appSource.indexOf("// Shared by the"),
@@ -19,7 +19,7 @@ describe("conversation request UI", () => {
   });
 
   it("resets the stored token budget to the server defaults", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
     const body = appSource.slice(
       appSource.indexOf("function resetTokenBudgetSettings()"),
       appSource.indexOf("function loadTokenBudgetSettings()"),
@@ -119,7 +119,7 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("has no way to dismiss the mode by accident", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
 
     expect(document.querySelector("#closeConversationButton")).toBeNull();
     // The backdrop-close handler went with the dialog rather than being orphaned.
@@ -165,7 +165,7 @@ describe("conversation mode is a view, not a dialog", () => {
 
   it("enlarges the collapsed settings chips and resolves current profile names first", () => {
     const css = readFileSync("app/static/styles.css", "utf8");
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
     const historyBody = appSource.slice(
       appSource.indexOf("function promptPresetLabelFromSettings(settings)"),
       appSource.indexOf("function currentPromptPresetLabelFromSettings(settings)"),
@@ -201,7 +201,7 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("collapses conversation sources independently of the single-turn shell", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
     const css = readFileSync("app/static/styles.css", "utf8");
 
     expect(document.querySelector("#conversationSourcesCollapse")).not.toBeNull();
@@ -221,7 +221,7 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("debounces Settings input propagation and preserves the owner prompt across WP excursions", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
 
     expect(appSource).toContain('settingsDialog.addEventListener("input", scheduleSettingsDialogSync)');
     expect(appSource).toContain("settingsDialogOwnerPromptSnapshot");
@@ -230,9 +230,9 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("keeps the turn rail DOM stable while streaming and moves focus when sources collapse", () => {
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
 
-    expect(appSource).toContain("Avatar.conversationTurnRailSignature(conversationId, messages)");
+    expect(appSource).toContain("turnRailSignature(conversationId, messages)");
     expect(appSource).toContain("if (signature === conversationTurnRailSignature)");
     expect(appSource).toContain("conversationSourcesReopen?.focus()");
     expect(appSource).toContain("conversationSourcesCollapse?.focus()");
@@ -253,7 +253,7 @@ describe("conversation mode is a view, not a dialog", () => {
   it("makes New conversation a row of the list and deletion a per-item action", () => {
     const panel = document.querySelector(".conversation-list-panel");
     const newButton = document.querySelector("#newConversationButton");
-    const appSource = readFileSync("app/static/app.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8");
 
     expect(newButton.closest(".conversation-list-scroll")).not.toBeNull();
     expect(panel.querySelector(".conversation-list-header h2").textContent.trim()).toBe("Konverzace");
@@ -312,7 +312,7 @@ describe("the assistant turn is prose, not a bubble", () => {
 });
 
 describe("chips for a conversation stored before the current settings version", () => {
-  const appSource = readFileSync("app/static/app.js", "utf8");
+  const appSource = readFileSync("frontend/app/main.js", "utf8");
   const chipSource = appSource.slice(
     appSource.indexOf("function updateConversationChips(conversation) {"),
     appSource.indexOf("function modelDisplayName(rawModel) {"),
@@ -327,7 +327,7 @@ describe("chips for a conversation stored before the current settings version", 
       prompt: document.querySelector("#conversationChipPrompt"),
     };
     const updateConversationChips = new Function(
-      "Avatar",
+      "effectiveConversationSettings",
       "getWpConfig",
       "currentPromptPresetLabelFromSettings",
       "shortenText",
@@ -338,7 +338,7 @@ describe("chips for a conversation stored before the current settings version", 
       "currentMainSettings",
       `${chipSource}\nreturn updateConversationChips;`,
     )(
-      { effectiveConversationSettings },
+      effectiveConversationSettings,
       (wpId) => (wpId === "wp1" ? { id: "wp1", label: "Oblast jedna" } : null),
       (settings) => settings.prompt_preset_name || settings.prompt_preset_id,
       (text) => String(text || ""),

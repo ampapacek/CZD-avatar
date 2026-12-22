@@ -36,7 +36,7 @@ class AutoTransformActionTests(unittest.TestCase):
         self.assertIsNone(auto_transform_action({}))
         self.assertIsNone(auto_transform_action({"query_transform": {**TRANSFORM, "enabled": False}}))
         self.assertIsNone(auto_transform_action({"query_transform": {**TRANSFORM, "auto_apply": False}}))
-        # An unknown default falls back to the first action, as in app.js.
+        # An unknown default falls back to the first action, as in main.js.
         config = {**TRANSFORM, "default_action": "missing", "actions": [other, LLM_ACTION]}
         self.assertEqual(auto_transform_action({"query_transform": config}), other)
 
@@ -72,7 +72,7 @@ class TransformCacheTestCase(WarmTestCase):
         self.llm.utility_answer = "first query"
 
     def browser_transform(self, question=QUESTION, **extra):
-        """What executeQueryTransformRow in app.js sends."""
+        """What executeQueryTransformRow in main.js sends."""
 
         response = self.client.post(
             "/query-transform",

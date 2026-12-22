@@ -15,8 +15,8 @@ The Python package and some internal identifiers use the name `rag-avatar`.
 - `app/chat/`: one chat turn (see [How a turn runs](#how-a-turn-runs)) and what it uses: `request.py` (the LLM to call, retrieval parameters, placeholders), `policy.py` (which WPs, retrievers, collections and providers may be combined), `conversation.py` (what of a conversation goes into the prompt, and its rolling summary), `retrieval_query.py` (rewriting a follow-up into a standalone search query), `prompts.py`, `token_budget.py`, `answer_cleanup.py`, `query_transforms.py`, `analytics_fields.py`, `errors.py` (the short error message and code the browser gets), `answer_cache.py`, `cache_warming.py`.
 - `app/retrieval/`: retrieval behind one interface: `base.py` (the `Retriever` interface, `Snippet`, the option descriptions, the shared score filter), `config.py`, `registry.py` (retriever types and the retrievers built from the instance config), `msearch.py`, `reranker.py` (the optional `[reranker]`), `links.py` (source-link rewrites), `pipeline.py` (retrieval and reranking for one request), `resolve.py` (a request's `retrieval` object to a retriever, collection and complete options), and `local/` (Qdrant + BM25, embeddings, chunking, ingestion). See [Retrieval](retrieval.md#how-retrieval-is-wired).
 - `app/stores/`: saved items: `shared_history.py`, `prompt_presets.py`, `placeholders.py` (also the placeholder engine and the `DEFAULT_PLACEHOLDERS` defaults), `files.py` (locking and atomic replacement of their JSON files).
-- `app/static/`: `index.html`, `app.js`, `styles.css`, the login page and the built `avatar.bundle.js`. `/` serves `index.html` with `Cache-Control: no-cache` and replaces each `static/<file>?v=...` token with that file's content hash, so the `?v=` tokens never need editing by hand.
-- `frontend/`: ES modules bundled into `app/static/avatar.bundle.js` (global `Avatar`) by `npm run build`, each with a `*.test.js` beside it. The entry point is `frontend/bundle.js`.
+- `app/static/`: `index.html`, `login.html`, `styles.css` and the built bundles (`avatar.bundle.js` for the app, `login.bundle.js` for the login page) with their source maps. `/` serves `index.html` with `Cache-Control: no-cache` and replaces each `static/<file>?v=...` token with that file's content hash, so the `?v=` tokens never need editing by hand.
+- `frontend/`: ES modules bundled into `app/static/` by `npm run build`. `frontend/app/` holds the page code that works with the DOM; its entry points are `main.js` (the app) and `login.js` (the login page). The modules directly in `frontend/` hold the logic they import, with `*.test.js` files beside them.
 - `scripts/`: command-line tools (see [Command-line scripts](#command-line-scripts)).
 - `deploy/`: pull-based deployment (see [Deployment](deployment.md)).
 - `instance.example.toml`: the documented template for an instance config.
@@ -114,15 +114,15 @@ npm test
 
 The Python tests never read `.env`: `tests/conftest.py` sets up a fake LLM provider, the synthetic instance config `tests/fixtures/instance.toml` and the in-memory `FakeRetriever` (`tests/fake_retriever.py`), and turns the answer cache off. They need no network, no gitignored file and no torch; the local-retrieval tests are skipped when the `local` extra is not installed.
 
-`tests/test_browser_smoke.py` starts the app with these fakes in a scratch folder and clicks through the main paths in headless Chromium (Playwright): asking, retrieving sources only, history, a conversation, settings, the storage dialog, and with accounts on the account and answer cache dialogs. Any error in the browser console fails it. It tests the committed `app/static/avatar.bundle.js`, so rebuild the bundle before running it. Without a Playwright browser it is skipped; CI sets `REQUIRE_BROWSER_TESTS=1` so it fails there instead.
+`tests/test_browser_smoke.py` starts the app with these fakes in a scratch folder and clicks through the main paths in headless Chromium (Playwright): asking, retrieving sources only, history, a conversation, settings, the storage dialog, and with accounts on the account and answer cache dialogs. Any error in the browser console fails it. It tests the committed bundles in `app/static/`, so rebuild them before running it. Without a Playwright browser it is skipped; CI sets `REQUIRE_BROWSER_TESTS=1` so it fails there instead.
 
 Qdrant, BM25 and the embedding model are imported only when a local retriever is built, and torch only inside `app/retrieval/local/embeddings.py` and `app/retrieval/reranker.py`. `tests/test_retriever_registry.py` fails when an mSearch-only app imports any of them.
 
-GitHub Actions (`.github/workflows/tests.yml`) runs ruff and both test suites (the browser smoke test included) on every push and pull request, from a clean checkout without torch, and fails when `app/static/avatar.bundle.js` does not match the sources under `frontend/`.
+GitHub Actions (`.github/workflows/tests.yml`) runs ruff and both test suites (the browser smoke test included) on every push and pull request, from a clean checkout without torch, and fails when the bundles in `app/static/` do not match the sources under `frontend/`.
 
 ### Frontend
 
-The deployed app serves the committed `app/static/avatar.bundle.js` and needs no Node.js. After changing a module under `frontend/`, rebuild the bundle and commit it with the change:
+The deployed app serves the committed bundles in `app/static/` and needs no Node.js. After changing a module under `frontend/`, rebuild them and commit the `*.bundle.js` and `*.bundle.js.map` files with the change:
 
 ```bash
 npm ci
@@ -162,7 +162,7 @@ Warming generates and pins the answers to prepared questions in advance, as a vi
 - In the Cache dialog (`Předgenerovat odpovědi`): `POST /answer-cache/warm` (with `dry_run` it only counts the requests) starts the run inside the app, with 1 to 20 requests at a time; `GET /answer-cache/warm` reports progress and `POST /answer-cache/warm/cancel` drops the requests not started yet. One run at a time; a restart ends it, and with several uvicorn workers each has its own. `CACHE_WARM_LLM_TIMEOUT_SECONDS` replaces the usual LLM timeout for these requests.
 - From the shell: `scripts/warm_cache.py` sends the same requests to the running app over HTTP (prepared questions or a file, for chosen WPs, profiles and models, the WP's default collection or `--collection`; `__no_sources__` for answers without sources) and pins the entries in the cache file. Run it on the server from the app's checkout, so it opens the same cache file. It does not work with accounts on. Default options can be kept in `data/warm_cache.json` (gitignored; see `scripts/warm_cache.example.json`). `--force` generates the answers again. Its requests appear in analytics with `source=api`.
 - A profile whose query transformation runs automatically gets it run first, and the transformed query goes into the request, as the browser does it. Without sources a transformation that only changes the search query is skipped, by the browser and by warming alike.
-- Both build their requests in `app/chat/cache_warming.py` and spread them round-robin over the models, so parallel requests go to different models. `tests/test_warm_cache.py` checks that warming produces the same keys as the browser (`buildRequestPayload` in `app.js`).
+- Both build their requests in `app/chat/cache_warming.py` and spread them round-robin over the models, so parallel requests go to different models. `tests/test_warm_cache.py` checks that warming produces the same keys as the browser (`buildRequestPayload` in `frontend/app/main.js`).
 
 ### How the key is built
 

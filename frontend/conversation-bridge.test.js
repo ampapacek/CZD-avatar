@@ -97,7 +97,7 @@ describe("conversationFromSingleTurn", () => {
 });
 
 describe("continue-in-conversation wiring", () => {
-  const appSource = readFileSync("app/static/app.js", "utf8");
+  const appSource = readFileSync("frontend/app/main.js", "utf8");
 
   it("offers the action beside the other answer actions, hidden until there is one", () => {
     const document = new JSDOM(readFileSync("app/static/index.html", "utf8")).window.document;
@@ -141,7 +141,7 @@ describe("continue-in-conversation wiring", () => {
     );
 
     expect(body).toContain("turn = currentAnswerContinuation");
-    expect(body).toContain("Avatar.conversationFromSingleTurn(turn");
+    expect(body).toContain("conversationFromSingleTurn(turn");
     expect(body).toContain("storeNewConversation(conversation)");
     expect(body).toContain("setAppMode(APP_MODE_CONVERSATION)");
     // Storage can refuse the thread under quota pressure; do not switch then.

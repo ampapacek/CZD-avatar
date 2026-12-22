@@ -54,10 +54,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Committed bundle matches the sources
+      - name: Committed bundles match the sources
         run: |
           npm run build
-          if ! git diff --quiet -- app/static/avatar.bundle.js; then
-            echo "::error::app/static/avatar.bundle.js is stale: run 'npm run build' and commit it"
+          if ! git diff --quiet -- 'app/static/*.bundle.js' 'app/static/*.bundle.js.map'; then
+            echo "::error::the bundles in app/static/ are stale: run 'npm run build' and commit them"
             exit 1
           fi

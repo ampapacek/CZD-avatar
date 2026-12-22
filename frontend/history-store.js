@@ -1,9 +1,9 @@
 // History and conversations when they do not live in the browser's
 // localStorage: on the server, per account ("na serveru"), or only in this
 // page until it closes ("neukládat"). The browser mode keeps its own code in
-// app.js (quota handling, storage dialog); this store covers the other two.
+// main.js (quota handling, storage dialog); this store covers the other two.
 //
-// The page keeps a working copy in memory, so app.js can keep reading and
+// The page keeps a working copy in memory, so main.js can keep reading and
 // writing whole lists synchronously. With a `request` function, every save is
 // diffed against that copy and only the changed entries are sent, one request
 // per entry, a little later: a conversation rewritten on every streamed token

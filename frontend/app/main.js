@@ -1,3 +1,144 @@
+import {
+  PASSWORD_MIN_LENGTH,
+  REGISTRATION_MODE_LABELS,
+  USER_STATUS_LABELS,
+  accountWithRemaining,
+  defaultAuthorName,
+  formatAccountDate,
+  passwordProblem,
+  quotaText,
+} from "../account.js";
+import {
+  cacheCountOptions,
+  cacheDeleteConfirmations,
+  cacheFilterBody,
+  cacheFilterOptions,
+  cacheFilterQuery,
+  cacheListModeButtonLabel,
+  cacheProfileLabel,
+  cacheSettingsSummary,
+  cacheStatsText,
+  cacheWarmBody,
+  cacheWarmConfirmText,
+  cacheWarmStatusText,
+  cachedAnswerStatus,
+  formatBytes,
+  formatCachedAt,
+  isCachedAnswer,
+  nextCacheListMode,
+  normalizeCacheListMode,
+} from "../answer-cache.js";
+import { answerForCopy } from "../answer-export.js";
+import { createCitationReturn } from "../citation-return.js";
+import {
+  continuationFromHistoryEntry,
+  conversationFromSingleTurn,
+} from "../conversation-bridge.js";
+import {
+  CONVERSATION_SETTINGS_VERSION,
+  effectiveConversationSettings,
+  hasCurrentConversationSettings,
+  mergeChangedSettings,
+} from "../conversation-settings.js";
+import {
+  assistantMessageIndexes,
+  conversationSourcesBinding,
+  conversationTurnRailItems,
+  conversationTurnRailSignature as turnRailSignature,
+  conversationTurnTarget,
+} from "../conversation-turns.js";
+import {
+  HISTORY_GROUPINGS,
+  HISTORY_PERIODS,
+  facetOptions,
+  filterHistory,
+  groupHistory,
+} from "../history-filters.js";
+import {
+  HISTORY_MODE_NOTES,
+  HISTORY_MODE_SHORT,
+  PageHistoryStore,
+  browserHistoryNotice,
+  browserHoldsHistory,
+  conversationStorageHint as storageHintText,
+  conversationsWithMessages,
+  defaultHistoryMode,
+  entriesMissingOnServer,
+  historyImportText as formatHistoryImport,
+  historyUsageText,
+} from "../history-store.js";
+import { extractCitationIds, renderMarkdown } from "../markdown-renderer.js";
+import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
+import { modelSelectorView, restoredModel } from "../model-filter.js";
+import {
+  captureReasoningPanels,
+  restoreReasoningPanels,
+  updateStreamingReasoning,
+} from "../reasoning-panel.js";
+import {
+  collectionKey,
+  declaredOptions,
+  findRetriever,
+  matchingCollectionKey,
+  optionValues,
+  parseCollectionKey,
+  readOptionControls,
+  renderOptionControls,
+  upgradeLegacyEntry,
+} from "../retrieval-options.js";
+import { safeHttpUrl } from "../safe-url.js";
+import { updateFollowingBottom } from "../scroll-follow.js";
+import {
+  NO_SOURCES_COLLECTION,
+  NO_SOURCES_LABEL,
+  collectionUsesSources,
+  promptUsesSources,
+  queryTransformNeeded,
+  retrievalEnabled,
+} from "../source-mode.js";
+import {
+  CITATION_ORDER,
+  RETRIEVED_ORDER,
+  abandonedSourcesView,
+  completedSourcesView,
+  createSourcesView,
+  extractOrderedCitationIds,
+  layoutSources,
+  sourceCardLabel,
+  sourceScoreParts,
+} from "../sources-panel.js";
+import {
+  STORAGE_BUDGET_BYTES,
+  bytesFreed,
+  conversationBreakdown,
+  dropByIds,
+  dropOldest,
+  formatMiB,
+  historyBreakdown,
+  jsonBytes,
+  rankBySize,
+  storagePressure,
+  stripConversationReasoning,
+  stripHistoryReasoning,
+  textBytes,
+  withoutSharedEntries,
+} from "../storage-usage.js";
+import {
+  approximateLocalStorageMiB,
+  compactConversationForStorage,
+  saveJsonEntryList,
+} from "../storage.js";
+import {
+  conversationQueryRewriteView,
+  formatRequestErrorDetail,
+  isTokenBudgetErrorDetail,
+  removeLegacyTokenBudgetRejectedTurns,
+  requestStatusMessage,
+  rollbackRejectedTurn,
+  tokenBudgetView,
+} from "../token-budget.js";
+import { nextTabIndex, sourcePanelPresentation, wpTopicLabel } from "../ui-state.js";
+
 const form = document.querySelector("#chatForm");
 const shellEl = document.querySelector(".shell");
 const question = document.querySelector("#question");
@@ -314,7 +455,7 @@ let currentAccount = { enabled: false };
 // accounts), "server" (the account's rows) or "none" (this page only). Until
 // /settings tells which, it is "pending" and entries wait in memory.
 let historyMode = "pending";
-let pageHistory = new Avatar.PageHistoryStore();
+let pageHistory = new PageHistoryStore();
 let serverHistoryUsageData = null;
 
 function newAnalyticsId() {
@@ -396,7 +537,7 @@ let currentReasoning = "";
 // Sources-panel view state (order + uncited visibility). One object per panel,
 // passed into renderSourceCards rather than read from it, so the main panel,
 // conversation mode and history cannot desync.
-let mainSourcesView = Avatar.createSourcesView();
+let mainSourcesView = createSourcesView();
 // The main Sources column is a session view only. A new request starts open;
 // hiding the column never mutates the ordering/citation view above.
 let mainSourcesCollapsed = false;
@@ -413,7 +554,7 @@ let conversationSourcesCollapsed = false;
 // [A1] in turn 1 and [A1] in turn 3 stop resolving to the same cards.
 let conversationSelectedAssistantIndex = null;
 // The baseline column is a rank-vs-rank comparison, so it never flips.
-const STATIC_SOURCES_VIEW = Avatar.createSourcesView({ canFlip: false, complete: true });
+const STATIC_SOURCES_VIEW = createSourcesView({ canFlip: false, complete: true });
 let currentBaselineChunks = [];
 let baselineVisible = false;
 // Whether the last query asked mSearch to rescore server-side; drives the small
@@ -1008,7 +1149,7 @@ function pendingAutomaticQueryTransform() {
   // Without sources ("Bez zdrojů" or 0 documents) a search-only transform
   // changes nothing, and the answer-cache key leaves its query out anyway.
   const useForAnswer = state ? state.useForAnswer : action.use_transformed_for_answer;
-  return Avatar.queryTransformNeeded({ retrievalEnabled: currentRetrievalEnabled(), useForAnswer }) ? action : null;
+  return queryTransformNeeded({ retrievalEnabled: currentRetrievalEnabled(), useForAnswer }) ? action : null;
 }
 
 async function prepareAutomaticQueryTransform(signal, turnId) {
@@ -1032,7 +1173,7 @@ function wpDefaultCollectionKey(wp) {
   }
   const collections = wp.collections || [];
   const chosen = collections.find((collection) => collection.id === wp.default_collection_id) || collections[0];
-  return chosen ? Avatar.collectionKey(chosen.retriever, chosen.collection) : "";
+  return chosen ? collectionKey(chosen.retriever, chosen.collection) : "";
 }
 
 function populateWpSelect() {
@@ -1147,7 +1288,7 @@ function selectWp(wpId, { promptId, collectionId } = {}) {
   // Switching WP keeps "Bez zdrojů" on; otherwise the WP's default collection.
   const keepNoSources = !collectionId && !currentUsesSources();
   populateCollections(
-    collectionId || (keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionKey(wp)),
+    collectionId || (keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(wp)),
   );
   const targetPrompt = promptId && promptPresetExists(promptId)
     ? promptId
@@ -1179,7 +1320,7 @@ async function loadSettings() {
   const settings = await response.json();
   logLlmModelRefresh("page-load", settings);
   appSettings = settings;
-  Avatar.setModelDisplayNames(settings.llm_providers);
+  setModelDisplayNames(settings.llm_providers);
   applyAccount(settings.account);
   const historyReady = activateHistoryMode(accountHistoryMode(settings.account), { initial: true });
   localPlaceholderDefs = loadLocalPlaceholderDefs();
@@ -1299,7 +1440,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   const settingsSnapshot = captureSettingsSnapshot();
   renderReasoning("");
   // `Pouze vyhledat zdroje` produces no answer, so there is nothing to reorder by.
-  mainSourcesView = Avatar.createSourcesView({ canFlip: !retrieveOnlyMode });
+  mainSourcesView = createSourcesView({ canFlip: !retrieveOnlyMode });
   activeCitation = null;
   renderAnswer("");
   sourcesEl.innerHTML = "";
@@ -1416,8 +1557,8 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
           currentRetrievalQuery = doneData.retrieval_query || currentRetrievalQuery;
           currentAnswerQuestion = doneData.answer_question || currentAnswerQuestion;
           const modelLabel = formatModelUsageLabel(doneData.model, doneData.upstream_model);
-          if (Avatar.isCachedAnswer(doneData)) {
-            statusEl.textContent = Avatar.cachedAnswerStatus(doneData, modelLabel);
+          if (isCachedAnswer(doneData)) {
+            statusEl.textContent = cachedAnswerStatus(doneData, modelLabel);
             statusEl.append(" ", regenerateAnswerButton());
           } else {
             statusEl.textContent = formatTimingLabel(doneData, modelLabel);
@@ -1495,14 +1636,14 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
         response_time_seconds: data.response_time_seconds,
         rerank_time_seconds: data.rerank_time_seconds ?? null,
         generation_time_seconds: data.generation_time_seconds ?? null,
-        cache_hit: Avatar.isCachedAnswer(data),
+        cache_hit: isCachedAnswer(data),
       });
       renderAnswerShare();
     }
   } catch (error) {
     // The answer will not finish, so the sources keep their retrieved order
     // and lose the "will be reordered" notice.
-    mainSourcesView = Avatar.abandonedSourcesView(mainSourcesView);
+    mainSourcesView = abandonedSourcesView(mainSourcesView);
     renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
     if (error.name === "AbortError") {
       statusEl.className = "status";
@@ -1739,7 +1880,7 @@ function renderWelcomeState(wpId, preparedQuestions = []) {
     answerWelcomeGuide.hidden = false;
   }
   if (answerWelcomeWp) {
-    answerWelcomeWp.textContent = Avatar.wpTopicLabel(getWpConfig(wpId)?.label);
+    answerWelcomeWp.textContent = wpTopicLabel(getWpConfig(wpId)?.label);
   }
   const currentQuestion = question.value.trim();
   const examples = preparedQuestions
@@ -1847,7 +1988,7 @@ settingsCategoryTabs?.addEventListener("keydown", (event) => {
   if (currentIndex < 0) {
     return;
   }
-  const nextIndex = Avatar.nextTabIndex(currentIndex, event.key, settingsCategoryButtons.length);
+  const nextIndex = nextTabIndex(currentIndex, event.key, settingsCategoryButtons.length);
   if (nextIndex === currentIndex && !["Home", "End"].includes(event.key)) {
     return;
   }
@@ -2065,7 +2206,7 @@ conversationTurnRail?.addEventListener("click", (event) => {
   if (!mark) {
     return;
   }
-  const target = Avatar.conversationTurnTarget(mark.dataset);
+  const target = conversationTurnTarget(mark.dataset);
   if (!target) {
     return;
   }
@@ -2135,10 +2276,10 @@ function handleRetrievalOptionEdit(event) {
     return;
   }
   const retriever = currentRetrieverDescriptor();
-  retrievalOptionState = { ...retrievalOptionState, values: Avatar.readOptionControls(box, retriever) };
+  retrievalOptionState = { ...retrievalOptionState, values: readOptionControls(box, retriever) };
   const other = box === retrievalOptionsBox ? convRetrievalOptionsBox : retrievalOptionsBox;
   if (other) {
-    Avatar.renderOptionControls(other, retriever, retrievalOptionState.values, { compact: other === convRetrievalOptionsBox });
+    renderOptionControls(other, retriever, retrievalOptionState.values, { compact: other === convRetrievalOptionsBox });
     updateSourceModeUi();
   }
   if (box === convRetrievalOptionsBox) {
@@ -2856,7 +2997,7 @@ function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
     all_model_presets: Array.isArray(data.all_model_presets) ? data.all_model_presets : appSettings.all_model_presets,
     llm_policy: data.llm_policy && typeof data.llm_policy === "object" ? data.llm_policy : appSettings.llm_policy,
   };
-  Avatar.setModelDisplayNames(appSettings.llm_providers);
+  setModelDisplayNames(appSettings.llm_providers);
   const providers = getLlmProviders(appSettings);
   const selectedProvider = providers.some((provider) => provider.id === normalizeProviderId(preferredProvider))
     ? normalizeProviderId(preferredProvider)
@@ -3071,7 +3212,7 @@ function renderReasoning(text, { streaming = false } = {}) {
   const trimmed = String(text || "").trim();
   reasoningPanel.hidden = !trimmed;
   if (streaming) {
-    Avatar.updateStreamingReasoning(reasoningPanel, reasoningText, trimmed);
+    updateStreamingReasoning(reasoningPanel, reasoningText, trimmed);
   } else {
     reasoningText.textContent = trimmed;
   }
@@ -3382,7 +3523,7 @@ function providerLabelForId(providerId) {
 function populateModels(presets, currentModel, allowCustom = false) {
   const uniqueModels = Array.from(new Set(presets.filter(Boolean)));
   // Compact labels as in conversation mode; the raw id stays as the value and tooltip.
-  const labels = Avatar.modelDisplayLabels(uniqueModels);
+  const labels = modelDisplayLabels(uniqueModels);
   const options = uniqueModels.map((modelName, index) => (
     `<option value="${escapeHtml(modelName)}" title="${escapeHtml(modelName)}">${escapeHtml(labels[index] || modelName)}</option>`
   ));
@@ -3417,7 +3558,7 @@ function refreshModelOptions(settings = appSettings, { currentModel: forcedModel
   const currentModel = forcedModel !== null
     ? forcedModel
     : model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || rememberedModelForProvider(provider);
-  const view = Avatar.modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
+  const view = modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
   curatedModelFilter.hidden = !view.filterAvailable;
   curatedModelFilterNote.hidden = !view.filterAvailable || showAllCuratedModels.checked;
   curatedModelFilterNote.textContent = "V seznamu zobrazeno: Nejnovější GPT, Gemini, Claude Sonnet/Haiku a DeepSeek"
@@ -3436,12 +3577,12 @@ function rememberedModelForProvider(provider) {
   const storedModel = String(stored.model || "");
   const storedCustomModel = String(stored.custom_model || "");
   const unlocked = customModelAllowed(provider);
-  const view = Avatar.modelSelectorView(provider, {
+  const view = modelSelectorView(provider, {
     unlocked,
     showAll: showAllCuratedModels.checked,
     currentModel: storedModel === CUSTOM_MODEL_VALUE ? storedCustomModel : storedModel,
   });
-  return Avatar.restoredModel(provider, view.models, {
+  return restoredModel(provider, view.models, {
     storedModel,
     storedCustomModel,
     allowCustom: unlocked,
@@ -5434,7 +5575,7 @@ function populateCollections(currentCollection) {
   const wpGated = !wpAllowsSelectedProvider(wp);
   const collectionOptions = collections
     .map((collection) => {
-      const value = Avatar.collectionKey(collection.retriever, collection.collection);
+      const value = collectionKey(collection.retriever, collection.collection);
       const label = collection.label || collection.collection || collection.id;
       const disabled = wpGated ? " disabled" : "";
       return `<option value="${escapeHtml(value)}"${disabled}>${escapeHtml(label)}</option>`;
@@ -5442,24 +5583,24 @@ function populateCollections(currentCollection) {
     .join("");
   // "Bez zdrojů" sends nothing from a collection, so the provider restriction
   // never disables it.
-  retrievalCollection.innerHTML = `${collectionOptions}<option value="${Avatar.NO_SOURCES_COLLECTION}">${escapeHtml(Avatar.NO_SOURCES_LABEL)}</option>`;
+  retrievalCollection.innerHTML = `${collectionOptions}<option value="${NO_SOURCES_COLLECTION}">${escapeHtml(NO_SOURCES_LABEL)}</option>`;
   const options = Array.from(retrievalCollection.options);
-  const realOptions = options.filter((option) => Avatar.collectionUsesSources(option.value));
-  if (currentCollection === Avatar.NO_SOURCES_COLLECTION) {
-    retrievalCollection.value = Avatar.NO_SOURCES_COLLECTION;
+  const realOptions = options.filter((option) => collectionUsesSources(option.value));
+  if (currentCollection === NO_SOURCES_COLLECTION) {
+    retrievalCollection.value = NO_SOURCES_COLLECTION;
   } else {
     // A gated WP keeps showing its (disabled) collection rather than silently
     // falling back to "Bez zdrojů".
     const enabledCurrent = realOptions.find((option) => option.value === currentCollection && !option.disabled);
     const firstEnabled = realOptions.find((option) => !option.disabled);
-    retrievalCollection.value = enabledCurrent?.value || firstEnabled?.value || realOptions[0]?.value || Avatar.NO_SOURCES_COLLECTION;
+    retrievalCollection.value = enabledCurrent?.value || firstEnabled?.value || realOptions[0]?.value || NO_SOURCES_COLLECTION;
   }
   syncRetrievalOptionsToCollection();
   updateSourceModeUi();
 }
 
 function currentUsesSources() {
-  return Avatar.collectionUsesSources(retrievalCollection.value);
+  return collectionUsesSources(retrievalCollection.value);
 }
 
 // The retriever whose options are drawn and their values. "Bez zdrojů" keeps
@@ -5471,7 +5612,7 @@ function retrieverDescriptors() {
 }
 
 function currentRetrieverDescriptor() {
-  return Avatar.findRetriever(retrieverDescriptors(), retrievalOptionState.retriever);
+  return findRetriever(retrieverDescriptors(), retrievalOptionState.retriever);
 }
 
 function currentRetrievalOptionValues() {
@@ -5480,9 +5621,9 @@ function currentRetrievalOptionValues() {
 
 function renderRetrievalOptions() {
   const retriever = currentRetrieverDescriptor();
-  Avatar.renderOptionControls(retrievalOptionsBox, retriever, retrievalOptionState.values);
+  renderOptionControls(retrievalOptionsBox, retriever, retrievalOptionState.values);
   if (convRetrievalOptionsBox) {
-    Avatar.renderOptionControls(convRetrievalOptionsBox, retriever, retrievalOptionState.values, { compact: true });
+    renderOptionControls(convRetrievalOptionsBox, retriever, retrievalOptionState.values, { compact: true });
   }
 }
 
@@ -5490,16 +5631,16 @@ function renderRetrievalOptions() {
 // draws that retriever's options, keeping the values of the options both
 // have. `values` (a restored entry's) replace the current ones.
 function syncRetrievalOptionsToCollection(values = null) {
-  const selected = Avatar.parseCollectionKey(retrievalCollection.value);
+  const selected = parseCollectionKey(retrievalCollection.value);
   const retrieverId = selected?.retriever ?? retrievalOptionState.retriever
-    ?? Avatar.parseCollectionKey(wpDefaultCollectionKey(getWpConfig(activeWpId)))?.retriever ?? null;
+    ?? parseCollectionKey(wpDefaultCollectionKey(getWpConfig(activeWpId)))?.retriever ?? null;
   if (retrieverId === retrievalOptionState.retriever && values === null) {
     return;
   }
-  const retriever = Avatar.findRetriever(retrieverDescriptors(), retrieverId);
+  const retriever = findRetriever(retrieverDescriptors(), retrieverId);
   retrievalOptionState = {
     retriever: retrieverId,
-    values: Avatar.optionValues(retriever, values ?? retrievalOptionState.values),
+    values: optionValues(retriever, values ?? retrievalOptionState.values),
   };
   renderRetrievalOptions();
 }
@@ -5512,7 +5653,7 @@ function snapshotRetrieval({ retriever, collection, top_k: count, options }) {
 // What the request sends as `retrieval`: the selected collection's retriever,
 // the shown options and no reranker (the browser never offers one).
 function currentRetrievalPayload() {
-  const selected = Avatar.parseCollectionKey(retrievalCollection.value);
+  const selected = parseCollectionKey(retrievalCollection.value);
   return {
     retriever: selected?.retriever ?? retrievalOptionState.retriever ?? null,
     collection: selected?.collection ?? null,
@@ -5528,10 +5669,10 @@ function applyRetrievalSettings(retrieval, useSources) {
   const saved = retrieval || {};
   const wp = getWpConfig(activeWpId);
   const key = useSources === false
-    ? Avatar.NO_SOURCES_COLLECTION
-    : Avatar.matchingCollectionKey(wp?.collections, saved) || wpDefaultCollectionKey(wp);
+    ? NO_SOURCES_COLLECTION
+    : matchingCollectionKey(wp?.collections, saved) || wpDefaultCollectionKey(wp);
   populateCollections(key);
-  if (saved.retriever && !Avatar.parseCollectionKey(retrievalCollection.value)) {
+  if (saved.retriever && !parseCollectionKey(retrievalCollection.value)) {
     retrievalOptionState = { ...retrievalOptionState, retriever: saved.retriever };
   }
   syncRetrievalOptionsToCollection(saved.options || {});
@@ -5543,12 +5684,12 @@ function applyRetrievalSettings(retrieval, useSources) {
 
 // "Bez zdrojů" and zero documents both mean no retrieval at all.
 function currentRetrievalEnabled() {
-  return Avatar.retrievalEnabled({ collection: retrievalCollection.value, topK: topK.value });
+  return retrievalEnabled({ collection: retrievalCollection.value, topK: topK.value });
 }
 
 // The prompt in the editor is the active one.
 function activePromptUsesSources() {
-  return Avatar.promptUsesSources(
+  return promptUsesSources(
     { systemPrompt: systemPrompt.value, userPromptTemplate: userPromptTemplate.value },
     appSettings.prompt_defaults,
   );
@@ -5590,10 +5731,10 @@ function syncCollectionWithPrompt() {
   if (!usesSources) {
     if (currentUsesSources()) {
       collectionBeforePromptLock = { wpId: activeWpId, collection: retrievalCollection.value };
-      populateCollections(Avatar.NO_SOURCES_COLLECTION);
+      populateCollections(NO_SOURCES_COLLECTION);
       return;
     }
-    collectionBeforePromptLock ??= { wpId: activeWpId, collection: Avatar.NO_SOURCES_COLLECTION };
+    collectionBeforePromptLock ??= { wpId: activeWpId, collection: NO_SOURCES_COLLECTION };
   } else if (collectionBeforePromptLock !== null) {
     const previous = collectionBeforePromptLock;
     collectionBeforePromptLock = null;
@@ -5644,7 +5785,7 @@ function nullableNumber(value) {
 }
 
 function formatErrorDetail(detail) {
-  return Avatar.formatRequestErrorDetail(detail);
+  return formatRequestErrorDetail(detail);
 }
 
 function requestError(detail, fallback) {
@@ -5706,7 +5847,7 @@ function refreshConversationStorageStatus() {
     messages.push(conversationStorageFailure);
   }
   if (legacyHistory) {
-    const sizeMiB = Avatar.approximateLocalStorageMiB(legacyHistory).toFixed(1);
+    const sizeMiB = approximateLocalStorageMiB(legacyHistory).toFixed(1);
     messages.push(
       `Stará, už nezobrazovaná historie zabírá přibližně ${sizeMiB} MiB. `
       + "Před smazáním ji můžete exportovat.",
@@ -5783,7 +5924,7 @@ function saveHistoryEntriesSafely(entries) {
 }
 
 function compactStoredConversation(entry) {
-  return Avatar.compactConversationForStorage(entry, {
+  return compactConversationForStorage(entry, {
     chunkTextLimit: COMPACT_STORED_CHUNK_TEXT_LIMIT,
   });
 }
@@ -5794,7 +5935,7 @@ function saveEntryListSafely(key, entries, compactEntry, label) {
     storageSaveSucceeded.set(key, true);
     return pageHistory.save(historyKindForKey(key), entries, compactEntry);
   }
-  const result = Avatar.saveJsonEntryList(localStorage, key, entries, compactEntry);
+  const result = saveJsonEntryList(localStorage, key, entries, compactEntry);
   if (result.saved) {
     storageSaveSucceeded.set(key, true);
     storagePendingSaves.delete(key);
@@ -5838,15 +5979,15 @@ function measureStorage() {
       if (STORAGE_KEYS_TRACKED.has(key)) {
         continue;
       }
-      otherBytes += Avatar.textBytes(key) + Avatar.textBytes(localStorage.getItem(key));
+      otherBytes += textBytes(key) + textBytes(localStorage.getItem(key));
     }
   } catch {
     // Storage may be unavailable; report what we can.
   }
   const history = storageWorkingList(HISTORY_STORAGE_KEY);
   const conversations = storageWorkingList(CONVERSATION_STORAGE_KEY);
-  const historyStats = Avatar.historyBreakdown(history);
-  const conversationStats = Avatar.conversationBreakdown(conversations);
+  const historyStats = historyBreakdown(history);
+  const conversationStats = conversationBreakdown(conversations);
   const used = otherBytes + historyStats.total + conversationStats.total;
   return {
     history,
@@ -5855,7 +5996,7 @@ function measureStorage() {
     conversationStats,
     otherBytes,
     used,
-    pressure: Avatar.storagePressure(used),
+    pressure: storagePressure(used),
   };
 }
 
@@ -5869,8 +6010,8 @@ function scheduleStoragePressureRefresh(key) {
 }
 
 function storageUsageText(measured) {
-  const percent = Math.round((measured.used / Avatar.STORAGE_BUDGET_BYTES) * 100);
-  return `${Avatar.formatMiB(measured.used)} z ${Avatar.formatMiB(Avatar.STORAGE_BUDGET_BYTES)} (${percent} %)`;
+  const percent = Math.round((measured.used / STORAGE_BUDGET_BYTES) * 100);
+  return `${formatMiB(measured.used)} z ${formatMiB(STORAGE_BUDGET_BYTES)} (${percent} %)`;
 }
 
 function refreshStoragePressure({ autoOpen = false } = {}) {
@@ -5897,7 +6038,7 @@ function refreshStoragePressure({ autoOpen = false } = {}) {
       : `Úložiště prohlížeče je téměř plné: ${storageUsageText(measured)}. Než se zaplní, uvolněte místo.`;
   }
   if (historyStorageButton) {
-    historyStorageButton.textContent = `Úložiště ${Math.round((measured.used / Avatar.STORAGE_BUDGET_BYTES) * 100)} %`;
+    historyStorageButton.textContent = `Úložiště ${Math.round((measured.used / STORAGE_BUDGET_BYTES) * 100)} %`;
     historyStorageButton.title = "Kolik místa v prohlížeči zabírá historie a konverzace, a jak ho uvolnit";
   }
   if (measured.pressure === "ok" && !pending) {
@@ -5912,27 +6053,27 @@ function refreshStoragePressure({ autoOpen = false } = {}) {
 }
 
 function storageRow(label, bytes, { sub = false, count = null } = {}) {
-  return `<tr class="${sub ? "sub" : "head"}"><td>${escapeHtml(label)}</td><td class="num">${count === null ? "" : count}</td><td class="num">${Avatar.formatMiB(bytes)}</td></tr>`;
+  return `<tr class="${sub ? "sub" : "head"}"><td>${escapeHtml(label)}</td><td class="num">${count === null ? "" : count}</td><td class="num">${formatMiB(bytes)}</td></tr>`;
 }
 
 function storagePlan(action, param) {
   const historyKey = HISTORY_STORAGE_KEY;
   const conversationKey = CONVERSATION_STORAGE_KEY;
   const plans = {
-    "history-reasoning": [historyKey, (list) => Avatar.stripHistoryReasoning(list, param), "reasoning z historie"],
-    "history-shared": [historyKey, (list) => Avatar.withoutSharedEntries(list), "lokální kopie sdílených položek"],
-    "history-oldest": [historyKey, (list) => Avatar.dropOldest(list, param), "nejstarší položky historie"],
+    "history-reasoning": [historyKey, (list) => stripHistoryReasoning(list, param), "reasoning z historie"],
+    "history-shared": [historyKey, (list) => withoutSharedEntries(list), "lokální kopie sdílených položek"],
+    "history-oldest": [historyKey, (list) => dropOldest(list, param), "nejstarší položky historie"],
     "conversation-reasoning": [
       conversationKey,
-      (list) => Avatar.stripConversationReasoning(list, param),
+      (list) => stripConversationReasoning(list, param),
       "reasoning z konverzací",
     ],
-    "conversation-oldest": [conversationKey, (list) => Avatar.dropOldest(list, param), "nejstarší konverzace"],
+    "conversation-oldest": [conversationKey, (list) => dropOldest(list, param), "nejstarší konverzace"],
   };
   const [key, transform, label] = plans[action];
   const before = storageWorkingList(key);
   const next = transform(before);
-  return { key, before, next, label, freed: Avatar.bytesFreed(before, next), removed: before.length - next.length };
+  return { key, before, next, label, freed: bytesFreed(before, next), removed: before.length - next.length };
 }
 
 function renderStorageDialog(measured = null) {
@@ -5949,7 +6090,7 @@ function renderStorageDialog(measured = null) {
   }
   measured ??= measureStorage();
   const { historyStats: h, conversationStats: c } = measured;
-  const fraction = Math.min(1, measured.used / Avatar.STORAGE_BUDGET_BYTES);
+  const fraction = Math.min(1, measured.used / STORAGE_BUDGET_BYTES);
   storageSummary.textContent = `Využito ${storageUsageText(measured)}. Odhad: prohlížeč dává stránce zhruba 5 MiB.`;
   storageMeterFill.style.width = `${(fraction * 100).toFixed(1)}%`;
   storageMeterFill.dataset.pressure = measured.pressure;
@@ -5978,23 +6119,23 @@ function renderStorageDialog(measured = null) {
   for (const row of storageActions.querySelectorAll(".storage-action")) {
     const plan = storagePlan(row.dataset.action, Number(row.querySelector("[data-param]")?.value));
     row.querySelector("[data-hint]").textContent = plan.removed
-      ? `Dotčených položek: ${plan.removed}, uvolní ${Avatar.formatMiB(plan.freed)}.`
-      : `Uvolní ${Avatar.formatMiB(plan.freed)}.`;
+      ? `Dotčených položek: ${plan.removed}, uvolní ${formatMiB(plan.freed)}.`
+      : `Uvolní ${formatMiB(plan.freed)}.`;
     row.querySelector("[data-run]").disabled = plan.freed === 0 && plan.removed === 0;
   }
 
-  const rows = Avatar.rankBySize([
+  const rows = rankBySize([
     ...measured.history.map((entry) => ({
       ref: `h:${entry.id}`,
       kind: "Historie",
       label: shortenText(entry.question, 70) || "(bez otázky)",
-      bytes: Avatar.jsonBytes(entry),
+      bytes: jsonBytes(entry),
     })),
     ...measured.conversations.map((entry) => ({
       ref: `c:${entry.id}`,
       kind: "Konverzace",
       label: conversationDisplayTitle(entry),
-      bytes: Avatar.jsonBytes(entry),
+      bytes: jsonBytes(entry),
     })),
   ]);
   const known = new Set(rows.map((row) => row.ref));
@@ -6009,14 +6150,14 @@ function renderStorageDialog(measured = null) {
           (row) => `<label class="storage-manual-row">
             <input type="checkbox" data-ref="${escapeHtml(row.ref)}"${storageManualSelection.has(row.ref) ? " checked" : ""} />
             <span><span class="kind">${row.kind}</span>${escapeHtml(row.label)}</span>
-            <span class="size">${Avatar.formatMiB(row.bytes)}</span>
+            <span class="size">${formatMiB(row.bytes)}</span>
           </label>`,
         )
         .join("")
     : '<p class="storage-hint" style="padding:8px 10px">Nic uloženo.</p>';
   const selectedBytes = rows.filter((row) => storageManualSelection.has(row.ref)).reduce((sum, row) => sum + row.bytes, 0);
   storageManualCount.textContent = storageManualSelection.size
-    ? `Vybráno ${storageManualSelection.size} (${Avatar.formatMiB(selectedBytes)})`
+    ? `Vybráno ${storageManualSelection.size} (${formatMiB(selectedBytes)})`
     : "";
   storageManualDelete.disabled = storageManualSelection.size === 0;
 }
@@ -6058,7 +6199,7 @@ storageActions?.addEventListener("click", (event) => {
   const row = run.closest(".storage-action");
   const plan = storagePlan(row.dataset.action, Number(row.querySelector("[data-param]")?.value));
   const what = plan.removed ? `${plan.removed} položek (${plan.label})` : plan.label;
-  if (!window.confirm(`Smazat ${what}? Uvolní ${Avatar.formatMiB(plan.freed)}. Tuto akci nelze vrátit zpět.`)) {
+  if (!window.confirm(`Smazat ${what}? Uvolní ${formatMiB(plan.freed)}. Tuto akci nelze vrátit zpět.`)) {
     return;
   }
   commitStorageChange([[plan.key, plan.next]]);
@@ -6088,12 +6229,12 @@ storageManualDelete?.addEventListener("click", () => {
   }
   const changes = [];
   if (historyIds.length) {
-    changes.push([HISTORY_STORAGE_KEY, Avatar.dropByIds(storageWorkingList(HISTORY_STORAGE_KEY), historyIds)]);
+    changes.push([HISTORY_STORAGE_KEY, dropByIds(storageWorkingList(HISTORY_STORAGE_KEY), historyIds)]);
   }
   if (conversationIds.length) {
     changes.push([
       CONVERSATION_STORAGE_KEY,
-      Avatar.dropByIds(storageWorkingList(CONVERSATION_STORAGE_KEY), conversationIds),
+      dropByIds(storageWorkingList(CONVERSATION_STORAGE_KEY), conversationIds),
     ]);
   }
   storageManualSelection.clear();
@@ -6148,11 +6289,11 @@ function accountHistoryMode(account = currentAccount) {
   if (!account?.enabled || !account.user) {
     return "browser";
   }
-  const holds = Avatar.browserHoldsHistory(
+  const holds = browserHoldsHistory(
     readBrowserEntries(HISTORY_STORAGE_KEY),
     readBrowserEntries(CONVERSATION_STORAGE_KEY),
   );
-  return Avatar.defaultHistoryMode(account.user.history_mode, holds);
+  return defaultHistoryMode(account.user.history_mode, holds);
 }
 
 let historyPageHiding = false;
@@ -6194,7 +6335,7 @@ function reportServerHistoryError(error, { kind, deleted }) {
 }
 
 function newServerHistoryStore() {
-  return new Avatar.PageHistoryStore({
+  return new PageHistoryStore({
     request: historyRequest,
     onError: reportServerHistoryError,
     onSaved: ({ kind }) => {
@@ -6218,7 +6359,7 @@ async function activateHistoryMode(mode, { initial = false } = {}) {
   historyMode = mode;
   const conversationStorageHint = document.querySelector("#conversationStorageHint");
   if (conversationStorageHint) {
-    conversationStorageHint.textContent = Avatar.conversationStorageHint(mode);
+    conversationStorageHint.textContent = storageHintText(mode);
   }
   serverHistoryUsageData = null;
   if (mode === "server") {
@@ -6235,14 +6376,14 @@ async function activateHistoryMode(mode, { initial = false } = {}) {
       );
     }
   } else if (mode === "none") {
-    pageHistory = initial ? earlier : new Avatar.PageHistoryStore();
+    pageHistory = initial ? earlier : new PageHistoryStore();
   } else {
-    pageHistory = new Avatar.PageHistoryStore();
+    pageHistory = new PageHistoryStore();
     if (initial) {
       for (const key of [HISTORY_STORAGE_KEY, CONVERSATION_STORAGE_KEY]) {
         const made = earlier.get(historyKindForKey(key));
         if (made.length) {
-          const kept = Avatar.entriesMissingOnServer(readBrowserEntries(key), made);
+          const kept = entriesMissingOnServer(readBrowserEntries(key), made);
           const compact = key === HISTORY_STORAGE_KEY ? compactStoredHistoryEntry : compactStoredConversation;
           saveEntryListSafely(key, [...made, ...kept], compact, "history entries");
         }
@@ -6261,15 +6402,15 @@ function setHistoryModeStatus(message, variant = "") {
 function renderAccountHistoryMode() {
   const line = document.querySelector("#accountHistoryMode");
   if (line) {
-    line.textContent = Avatar.HISTORY_MODE_SHORT[historyMode] || Avatar.HISTORY_MODE_SHORT[accountHistoryMode()];
+    line.textContent = HISTORY_MODE_SHORT[historyMode] || HISTORY_MODE_SHORT[accountHistoryMode()];
   }
 }
 
 // Browser entries the server copy lacks, for the "Nahrát" button.
 function browserEntriesMissingOnServer() {
   return {
-    history: Avatar.entriesMissingOnServer(readBrowserEntries(HISTORY_STORAGE_KEY), pageHistory.get("history")),
-    conversations: Avatar.entriesMissingOnServer(
+    history: entriesMissingOnServer(readBrowserEntries(HISTORY_STORAGE_KEY), pageHistory.get("history")),
+    conversations: entriesMissingOnServer(
       readBrowserEntries(CONVERSATION_STORAGE_KEY),
       pageHistory.get("conversation"),
     ),
@@ -6292,13 +6433,13 @@ function renderHistoryModeSection() {
     input.checked = input.value === historyMode;
   }
   for (const note of historyModeOptions.querySelectorAll("[data-mode-note]")) {
-    note.textContent = Avatar.HISTORY_MODE_NOTES[note.dataset.modeNote] || "";
+    note.textContent = HISTORY_MODE_NOTES[note.dataset.modeNote] || "";
   }
   serverHistoryUsage.hidden = historyMode !== "server";
-  serverHistoryUsage.textContent = Avatar.historyUsageText(serverHistoryUsageData);
+  serverHistoryUsage.textContent = historyUsageText(serverHistoryUsageData);
   const missing = historyMode === "server" && pageHistory.loaded ? browserEntriesMissingOnServer() : null;
   if (missing) {
-    missing.conversations = Avatar.conversationsWithMessages(missing.conversations);
+    missing.conversations = conversationsWithMessages(missing.conversations);
   }
   const count = missing ? missing.history.length + missing.conversations.length : 0;
   historyImportBox.hidden = count === 0;
@@ -6326,7 +6467,7 @@ async function saveHistoryModeChoice(mode, { importBrowser = false } = {}) {
       method: "POST",
       body: {
         history: readBrowserEntries(HISTORY_STORAGE_KEY),
-        conversations: Avatar.conversationsWithMessages(readBrowserEntries(CONVERSATION_STORAGE_KEY)),
+        conversations: conversationsWithMessages(readBrowserEntries(CONVERSATION_STORAGE_KEY)),
       },
     });
   }
@@ -6347,8 +6488,8 @@ async function saveHistoryModeChoice(mode, { importBrowser = false } = {}) {
   renderHistory();
   renderAccountHistoryMode();
   renderHistoryBrowserNotice();
-  const message = `Historie se teď ukládá ${Avatar.HISTORY_MODE_SHORT[mode]}.`;
-  return imported ? `${message} ${Avatar.historyImportText(imported)}` : message;
+  const message = `Historie se teď ukládá ${HISTORY_MODE_SHORT[mode]}.`;
+  return imported ? `${message} ${formatHistoryImport(imported)}` : message;
 }
 
 async function changeHistoryMode(mode) {
@@ -6395,7 +6536,7 @@ function renderHistoryBrowserNotice() {
   }
   let notice = null;
   if (historyModeChoiceAvailable() && activeHistoryTab === "mine") {
-    notice = Avatar.browserHistoryNotice({
+    notice = browserHistoryNotice({
       chosenMode: currentAccount.user.history_mode,
       mode: historyMode,
       browser: historyMode === "browser"
@@ -6450,7 +6591,7 @@ historyBrowserNoticeSecondary?.addEventListener("click", () => runHistoryBrowser
 // Copies browser entries the server lacks; returns the status message.
 async function importBrowserHistory() {
   const missing = browserEntriesMissingOnServer();
-  missing.conversations = Avatar.conversationsWithMessages(missing.conversations);
+  missing.conversations = conversationsWithMessages(missing.conversations);
   await pageHistory.flush();
   const result = await accountRequest("me/history/import", { method: "POST", body: missing });
   await pageHistory.load();
@@ -6458,7 +6599,7 @@ async function importBrowserHistory() {
   renderHistory();
   renderConversationWorkspace();
   renderHistoryBrowserNotice();
-  return Avatar.historyImportText(result);
+  return formatHistoryImport(result);
 }
 
 async function importBrowserHistoryFromDialog() {
@@ -6571,7 +6712,7 @@ function withOmittedChunks(sources, chunks, omittedChunks) {
 function updateMainSourcesPanel(layout = lastMainSourcesLayout) {
   lastMainSourcesLayout = layout;
   const count = layout?.entries?.length || 0;
-  const presentation = Avatar.sourcePanelPresentation(count, mainSourcesCollapsed);
+  const presentation = sourcePanelPresentation(count, mainSourcesCollapsed);
   if (!presentation.hasSources) {
     mainSourcesCollapsed = false;
   }
@@ -6615,8 +6756,8 @@ sourcesReopenButton?.addEventListener("click", () => setMainSourcesCollapsed(fal
 function renderSources(sources, chunks, answerText = streamedAnswerText) {
   renderQueryUsedInfo();
   const combined = withOmittedChunks(sources, chunks, currentOmittedChunks);
-  const layout = Avatar.layoutSources(combined.sources, mainSourcesView, {
-    orderedCitationIds: Avatar.extractOrderedCitationIds(answerText),
+  const layout = layoutSources(combined.sources, mainSourcesView, {
+    orderedCitationIds: extractOrderedCitationIds(answerText),
     omittedCitationIds: combined.omittedCitationIds,
   });
   updateMainSourcesPanel(layout);
@@ -6640,7 +6781,7 @@ function renderSources(sources, chunks, answerText = streamedAnswerText) {
 // and collapse the uncited group. Never called for an aborted or errored stream,
 // where the citation set is incomplete.
 function completeMainSources(sources, chunks, answerText) {
-  mainSourcesView = Avatar.completedSourcesView(mainSourcesView, Avatar.extractOrderedCitationIds(answerText));
+  mainSourcesView = completedSourcesView(mainSourcesView, extractOrderedCitationIds(answerText));
   renderSources(sources, chunks, answerText);
 }
 
@@ -6667,7 +6808,7 @@ function renderBaselineComparison() {
       baselineSources,
       currentBaselineChunks,
       currentRetrievalQuery || question.value,
-      Avatar.layoutSources(baselineSources, STATIC_SOURCES_VIEW),
+      layoutSources(baselineSources, STATIC_SOURCES_VIEW),
       "baseline-source",
     );
   } else {
@@ -6752,7 +6893,7 @@ function showCopyStatus(statusEl, message, isError = false) {
 }
 
 async function copyAnswerText(answerText, sources, { includeSources, statusEl }) {
-  const text = Avatar.answerForCopy(answerText, sources, { includeSources });
+  const text = answerForCopy(answerText, sources, { includeSources });
   if (!text) {
     showCopyStatus(statusEl, "Není co kopírovat.", true);
     return;
@@ -6869,8 +7010,8 @@ function renderAnswerShare() {
 function renderAnswer(text) {
   renderQueryUsedInfo();
   updateAnswerActions();
-  answerEl.innerHTML = Avatar.renderMarkdown(text, currentAnswerSources, "main-source");
-  updateUsedSourceHighlights(sourcesEl, Avatar.extractCitationIds(text));
+  answerEl.innerHTML = renderMarkdown(text, currentAnswerSources, "main-source");
+  updateUsedSourceHighlights(sourcesEl, extractCitationIds(text));
 }
 
 const CITE_TOGGLE_TITLE = "Zvýraznit místa v odpovědi, kde je zdroj citován";
@@ -6891,7 +7032,7 @@ function sourcesOrderControlHtml(layout) {
     return "";
   }
   const label =
-    layout.order === Avatar.CITATION_ORDER ? "Seřadit podle relevance" : "Seřadit podle citací";
+    layout.order === CITATION_ORDER ? "Seřadit podle relevance" : "Seřadit podle citací";
   return `<button type="button" class="ghost-button sources-order-toggle">${escapeHtml(label)}</button>`;
 }
 
@@ -6909,7 +7050,7 @@ function sourcesUncitedControlHtml(layout) {
 /**
  * Render one sources panel.
  *
- * `layout` comes from `Avatar.layoutSources` and carries the whole view
+ * `layout` comes from `layoutSources` and carries the whole view
  * decision (order, which cards are visible, which are cited).
  * `onViewChange` receives a patch for the caller's own view state; panels that
  * have no controls (the baseline column, history) simply omit it.
@@ -6936,8 +7077,8 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
       const page = source.page_number ? `str. ${escapeHtml(source.page_number)}` : "";
       const citationText = source.source_citation || chunk?.metadata?.source_citation || "";
       const citationLine = citationText ? `<p class="source-citation">${escapeHtml(citationText)}</p>` : "";
-      const documentUrl = Avatar.safeHttpUrl(source.document_url) || Avatar.safeHttpUrl(source.url);
-      const sourceUrl = source.source_url && source.source_url !== documentUrl ? Avatar.safeHttpUrl(source.source_url) : "";
+      const documentUrl = safeHttpUrl(source.document_url) || safeHttpUrl(source.url);
+      const sourceUrl = source.source_url && source.source_url !== documentUrl ? safeHttpUrl(source.source_url) : "";
       const url = documentUrl ? `<a href="${escapeHtml(documentUrl)}" target="_blank" rel="noreferrer">Dokument</a>` : "";
       const metaUrl = sourceUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noreferrer">Zdroj</a>` : "";
       const locationLine = [path, page, url, metaUrl].filter(Boolean).join(" · ");
@@ -6947,7 +7088,7 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
       const fullChunk = highlightText(fullText, highlightTerms);
       const canExpand = fullText.length > 420;
       const citationId = entry.citationId;
-      const scoreLine = Avatar.sourceScoreParts(source, chunk).join(" · ");
+      const scoreLine = sourceScoreParts(source, chunk).join(" · ");
       const isUsed = entry.cited;
       // `cited-source` is the fact (click target, cite toggle); `used-source` is
       // the green, painted only where it tells the cited from the uncited.
@@ -6962,7 +7103,7 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
       // The label is the id the answer cites (`[Z3]`). Its button toggles the
       // highlight while the answer cites this source; otherwise it is disabled
       // and reads as plain text.
-      const label = escapeHtml(Avatar.sourceCardLabel(entry));
+      const label = escapeHtml(sourceCardLabel(entry));
       const citeButton = label
         ? `<button type="button" class="source-cite-btn" aria-pressed="false" title="${CITE_TOGGLE_TITLE}"${isUsed ? "" : " disabled"}>${label}</button> `
         : "";
@@ -6997,7 +7138,7 @@ function renderSourceCards(container, sources, chunks, highlightQuery, layout, i
   if (onViewChange) {
     container.querySelector(".sources-order-toggle")?.addEventListener("click", () => {
       onViewChange({
-        order: layout.order === Avatar.CITATION_ORDER ? Avatar.RETRIEVED_ORDER : Avatar.CITATION_ORDER,
+        order: layout.order === CITATION_ORDER ? RETRIEVED_ORDER : CITATION_ORDER,
       });
     });
     container.querySelector(".sources-uncited-toggle")?.addEventListener("click", () => {
@@ -7023,7 +7164,7 @@ function renderTokenBudgetDetails(
   tokenBudget,
   { conversationSummary = "", foldedMessages = 0, className = "", showCompactionThreshold = false } = {},
 ) {
-  const view = Avatar.tokenBudgetView(tokenBudget, { conversationSummary, foldedMessages });
+  const view = tokenBudgetView(tokenBudget, { conversationSummary, foldedMessages });
   if (!view) {
     return "";
   }
@@ -7306,7 +7447,7 @@ function pulseSourceCardFromCitation(event) {
 // The width at which styles.css stacks the sources under the answer.
 const stackedLayoutQuery = window.matchMedia("(max-width: 860px)");
 const citationReturnButton = document.querySelector("#citationReturnButton");
-const citationReturn = Avatar.createCitationReturn({
+const citationReturn = createCitationReturn({
   button: citationReturnButton,
   viewportHeight: () => window.innerHeight || document.documentElement.clientHeight,
 });
@@ -7478,7 +7619,7 @@ function getConversationEntries() {
 function readBrowserEntries(key) {
   try {
     const entries = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(entries) ? entries.map(Avatar.upgradeLegacyEntry) : [];
+    return Array.isArray(entries) ? entries.map(upgradeLegacyEntry) : [];
   } catch {
     return [];
   }
@@ -7534,7 +7675,7 @@ function continueInConversation(
   turn = currentAnswerContinuation,
   reportError = (message) => showCopyStatus(copyAnswerStatus, message, true),
 ) {
-  const conversation = Avatar.conversationFromSingleTurn(turn, { id: Date.now() });
+  const conversation = conversationFromSingleTurn(turn, { id: Date.now() });
   if (!conversation) {
     reportError("Není co převést do konverzace.");
     return false;
@@ -7564,7 +7705,7 @@ function continueInConversation(
 // A stored answer (local entry or shared item) as a turn to continue. Fields
 // an older entry never recorded come from the current main-page settings.
 function continuationFromStoredEntry(entry) {
-  return Avatar.continuationFromHistoryEntry(entry, {
+  return continuationFromHistoryEntry(entry, {
     baseSettings: currentMainSettings(),
     title: shortenText(entry?.question || "", 64),
   });
@@ -7672,7 +7813,7 @@ function renderConversationWorkspace() {
 function captureSettingsSnapshot() {
   const activePrompt = activePromptPresetMetadata();
   return {
-    settings_version: Avatar.CONVERSATION_SETTINGS_VERSION,
+    settings_version: CONVERSATION_SETTINGS_VERSION,
     wp_id: activeWpId,
     prompt_preset_id: activePromptPresetId,
     prompt_preset_name: activePrompt.name,
@@ -7749,7 +7890,7 @@ function syncSettingsDialogEditToOwners() {
   const current = editingOwnerPrompt
     ? observed
     : settingsWithPromptFrom(observed, settingsDialogOwnerPromptSnapshot);
-  mainSettingsSnapshot = Avatar.mergeChangedSettings(
+  mainSettingsSnapshot = mergeChangedSettings(
     mainSettingsSnapshot,
     settingsDialogPreviousSnapshot,
     current,
@@ -7841,7 +7982,7 @@ function applyConvWp(wpId) {
   syncProviderOptionsToWp();
   loadPredefinedQuestions(activeWpId);
   populateCollections(
-    keepNoSources ? Avatar.NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(activeWpId)),
+    keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(activeWpId)),
   );
   applyPromptPresetById(defaultPromptPresetId(activeWpId));
 }
@@ -7878,7 +8019,7 @@ function copyConversationSelectOptions(source, target, mode = "raw") {
 
 function conversationModelLabelMap(options = Array.from(model?.options || [])) {
   const modelOptions = options.filter((option) => option.value !== CUSTOM_MODEL_VALUE);
-  const labels = Avatar.modelDisplayLabels(modelOptions.map((option) => option.value));
+  const labels = modelDisplayLabels(modelOptions.map((option) => option.value));
   return new Map(modelOptions.map((option, index) => [option.value, labels[index]]));
 }
 
@@ -8022,7 +8163,7 @@ function updateConvModelContextWindowNote() {
 // conversation settings bar. Called only on selection changes (open, switch,
 // new), never during streaming re-renders.
 function applyConversationSettings(conversation) {
-  const settings = Avatar.effectiveConversationSettings(conversation?.settings, currentMainSettings());
+  const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
   if (!settings) {
     return;
   }
@@ -8320,9 +8461,9 @@ conversationList?.addEventListener("click", (event) => {
 function renderConversationDetail(conversation) {
   const messages = conversation?.messages || [];
   const settingsUsable = Boolean(
-    Avatar.effectiveConversationSettings(conversation?.settings, currentMainSettings()),
+    effectiveConversationSettings(conversation?.settings, currentMainSettings()),
   );
-  const settingsCurrent = Avatar.hasCurrentConversationSettings(conversation?.settings);
+  const settingsCurrent = hasCurrentConversationSettings(conversation?.settings);
   if (!settingsUsable) {
     setConversationSettingsPopover(false);
   }
@@ -8341,7 +8482,7 @@ function renderConversationDetail(conversation) {
   if (conversationRewriteQuery) {
     conversationRewriteQuery.disabled = !settingsUsable;
   }
-  const assistantIndexes = Avatar.assistantMessageIndexes(messages);
+  const assistantIndexes = assistantMessageIndexes(messages);
   const latestAssistantIndex = assistantIndexes.length ? assistantIndexes[assistantIndexes.length - 1] : null;
   if (conversationRewriteQuery) {
     conversationRewriteQuery.checked = conversationRewriteEnabled(conversation);
@@ -8363,10 +8504,10 @@ function renderConversationDetail(conversation) {
     // Every streamed delta lands here, so a panel the reader folded or scrolled
     // back up must survive the rebuild — within the same conversation only.
     const sameConversation = conversationMessageList.dataset.conversationId === String(conversation?.id);
-    const reasoningPanels = sameConversation ? Avatar.captureReasoningPanels(conversationMessageList) : new Map();
+    const reasoningPanels = sameConversation ? captureReasoningPanels(conversationMessageList) : new Map();
     const scrollToEnd = !sameConversation || conversationScrollToEndOnRender;
     conversationScrollToEndOnRender = false;
-    Avatar.updateFollowingBottom(
+    updateFollowingBottom(
       conversationMessages,
       () => {
         conversationMessageList.dataset.conversationId = String(conversation?.id);
@@ -8378,7 +8519,7 @@ function renderConversationDetail(conversation) {
               index === latestAssistantIndex ? conversation.conversation_summary || "" : "",
             ))
           .join("");
-        Avatar.restoreReasoningPanels(conversationMessageList, reasoningPanels);
+        restoreReasoningPanels(conversationMessageList, reasoningPanels);
       },
       { force: scrollToEnd },
     );
@@ -8393,8 +8534,8 @@ function renderConversationTurnRail(conversationId, messages) {
   if (!conversationTurnRailMarks) {
     return;
   }
-  const items = Avatar.conversationTurnRailItems(messages);
-  const signature = Avatar.conversationTurnRailSignature(conversationId, messages);
+  const items = conversationTurnRailItems(messages);
+  const signature = turnRailSignature(conversationId, messages);
   if (signature === conversationTurnRailSignature) {
     return;
   }
@@ -8443,7 +8584,7 @@ function setConversationSourcesCollapsed(collapsed, { focus = false } = {}) {
 // citation click can rebind the panel without re-rendering (and detaching) the
 // message the click came from.
 function renderConversationSelectedTurn(conversation) {
-  const binding = Avatar.conversationSourcesBinding(
+  const binding = conversationSourcesBinding(
     conversation?.messages || [],
     conversationSelectedAssistantIndex,
   );
@@ -8518,7 +8659,7 @@ conversationMessages?.addEventListener("click", (event) => {
 // The composer answers "which settings apply?" where the question arises, so the
 // chips mirror the conversation's own settings rather than the main page's.
 function updateConversationChips(conversation) {
-  const settings = Avatar.effectiveConversationSettings(conversation?.settings, currentMainSettings());
+  const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
   const chips = [
     [conversationChipModel, settings?.model, "Model", true],
     [conversationChipWp, getWpConfig(settings?.wp_id)?.label || settings?.wp_id, "Oblast", false],
@@ -8539,7 +8680,7 @@ function updateConversationChips(conversation) {
 // Uses the select's collision-aware labels when the model is offered there.
 function modelDisplayName(rawModel) {
   const raw = String(rawModel || "").trim();
-  return conversationModelLabelMap().get(raw) || Avatar.shortenModelName(raw);
+  return conversationModelLabelMap().get(raw) || shortenModelName(raw);
 }
 
 // Same panel machinery as the main page, driven by conversationSourcesView so
@@ -8547,14 +8688,14 @@ function modelDisplayName(rawModel) {
 // the source column instead of the whole conversation detail.
 function renderConversationSourceCards(selectedAssistant, sources, chunks) {
   const combined = withOmittedChunks(sources, chunks, selectedAssistant?.omitted_chunks || []);
-  const orderedCitationIds = Avatar.extractOrderedCitationIds(selectedAssistant?.content || "");
+  const orderedCitationIds = extractOrderedCitationIds(selectedAssistant?.content || "");
   if (!conversationSourcesView) {
-    conversationSourcesView = Avatar.completedSourcesView(
-      Avatar.createSourcesView({ canFlip: Boolean(selectedAssistant) }),
+    conversationSourcesView = completedSourcesView(
+      createSourcesView({ canFlip: Boolean(selectedAssistant) }),
       orderedCitationIds,
     );
   }
-  const layout = Avatar.layoutSources(combined.sources, conversationSourcesView, {
+  const layout = layoutSources(combined.sources, conversationSourcesView, {
     orderedCitationIds,
     omittedCitationIds: combined.omittedCitationIds,
   });
@@ -8594,7 +8735,7 @@ function renderConversationRetrievalInfo(message) {
   }
   const originalQuestion = conversationOriginalQuestion(message);
   const retrievalQuery = conversationRetrievalQuery(message);
-  const rewriteView = Avatar.conversationQueryRewriteView(message);
+  const rewriteView = conversationQueryRewriteView(message);
   if ((!originalQuestion && !retrievalQuery) || (!rewriteView.showQueries && !rewriteView.skippedMessage)) {
     conversationRetrievalInfo.hidden = true;
     conversationRetrievalInfo.innerHTML = "";
@@ -8648,7 +8789,7 @@ function renderConversationMessage(message, index = 0, conversationSummary = "")
   const messageClass = message.role === "assistant" ? "assistant" : "user";
   const body =
     message.role === "assistant"
-      ? Avatar.renderMarkdown(message.content || "", message.sources || [], "conversation-source")
+      ? renderMarkdown(message.content || "", message.sources || [], "conversation-source")
       : `<p>${escapeHtml(message.content || "")}</p>`;
   const metaParts = [];
   if (message.role === "assistant" && message.model_used) {
@@ -8724,7 +8865,7 @@ function renderConversationContextStatus(message, conversationSummary = "") {
   if (trimmedChunks > 0) {
     visibleParts.push(`${trimmedChunks} zkráceno`);
   }
-  const budgetView = Avatar.tokenBudgetView(budget, { foldedMessages, conversationSummary: summary });
+  const budgetView = tokenBudgetView(budget, { foldedMessages, conversationSummary: summary });
   const totalInputTokens = budgetView?.totalInput ?? null;
   const usagePercent = budgetView?.windowUsagePercent ?? null;
   if (totalInputTokens !== null) {
@@ -8762,7 +8903,7 @@ function setConversationRequestStatus(message, { error = false } = {}) {
   }
   // An error is shown even to a reader who scrolled up; a progress message
   // follows the thread's bottom like the streamed text.
-  Avatar.updateFollowingBottom(
+  updateFollowingBottom(
     message ? conversationMessages : null,
     () => {
       conversationRequestStatus.textContent = message || "";
@@ -8782,7 +8923,7 @@ async function submitConversationTurn() {
   }
   flushActiveConversationSettingsPersist();
   const storedConversation = ensureSelectedConversation();
-  const convSettings = Avatar.effectiveConversationSettings(storedConversation?.settings, currentMainSettings());
+  const convSettings = effectiveConversationSettings(storedConversation?.settings, currentMainSettings());
   if (!convSettings) {
     renderConversationWorkspace();
     return;
@@ -8791,7 +8932,7 @@ async function submitConversationTurn() {
   const turnId = newAnalyticsId();
   activeConversationController = controller;
   let requestFailed = false;
-  setConversationRequestStatus(Avatar.requestStatusMessage("thinking"));
+  setConversationRequestStatus(requestStatusMessage("thinking"));
   conversationSubmitButton.disabled = true;
   if (conversationCancelButton) {
     conversationCancelButton.hidden = false;
@@ -8799,7 +8940,7 @@ async function submitConversationTurn() {
   }
   // A new turn is the one the panel should follow, whatever was selected before.
   conversationSelectedAssistantIndex = null;
-  const cleanedMessages = Avatar.removeLegacyTokenBudgetRejectedTurns(storedConversation.messages);
+  const cleanedMessages = removeLegacyTokenBudgetRejectedTurns(storedConversation.messages);
   const conversation =
     cleanedMessages.length === storedConversation.messages.length
       ? storedConversation
@@ -8926,8 +9067,8 @@ async function submitConversationTurn() {
     use_sources: convSettings.use_sources !== false,
     retrieval: {
       ...(convSettings.retrieval || {}),
-      options: Avatar.declaredOptions(
-        Avatar.findRetriever(retrieverDescriptors(), savedRetrieverId(convSettings)),
+      options: declaredOptions(
+        findRetriever(retrieverDescriptors(), savedRetrieverId(convSettings)),
         convSettings.retrieval?.options,
       ),
       rerank: { enabled: false },
@@ -8940,7 +9081,7 @@ async function submitConversationTurn() {
 
   try {
     // A new turn puts the panel back in retrieved order until the answer settles.
-    conversationSourcesView = Avatar.createSourcesView();
+    conversationSourcesView = createSourcesView();
     const handleConversationSources = (data) => {
       latestRetrievalInfo = retrievalInfoFromEvent(data, prompt, latestRetrievalInfo);
       latestChunks = data.retrieved_chunks || [];
@@ -8981,14 +9122,14 @@ async function submitConversationTurn() {
     };
     await chatRequest(payload, {
       onStatus(data) {
-        setConversationRequestStatus(Avatar.requestStatusMessage(data.phase));
+        setConversationRequestStatus(requestStatusMessage(data.phase));
       },
       onPreliminarySources(data) {
-        setConversationRequestStatus(Avatar.requestStatusMessage("thinking"));
+        setConversationRequestStatus(requestStatusMessage("thinking"));
         handleConversationSources(data);
       },
       onSources(data) {
-        setConversationRequestStatus(Avatar.requestStatusMessage("thinking"));
+        setConversationRequestStatus(requestStatusMessage("thinking"));
         handleConversationSources(data);
       },
       onReasoning(delta) {
@@ -9025,7 +9166,7 @@ async function submitConversationTurn() {
           model_used: data.model || payload.model,
           upstream_model: data.upstream_model || null,
           response_time_seconds: data.response_time_seconds,
-          cache_hit: Avatar.isCachedAnswer(data),
+          cache_hit: isCachedAnswer(data),
           createdAt: new Date().toISOString(),
         };
         if (messages[messages.length - 1]?.role === "assistant") {
@@ -9033,9 +9174,9 @@ async function submitConversationTurn() {
         } else {
           messages.push(assistantMessage);
         }
-        conversationSourcesView = Avatar.completedSourcesView(
+        conversationSourcesView = completedSourcesView(
           conversationSourcesView,
-          Avatar.extractOrderedCitationIds(assistantMessage.content || ""),
+          extractOrderedCitationIds(assistantMessage.content || ""),
         );
         // The server folded this many of the messages we uploaded, so stop
         // uploading them. The marker only ever moves forward.
@@ -9057,14 +9198,14 @@ async function submitConversationTurn() {
     }
     requestFailed = true;
     const failedConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id) || workingConversation;
-    const tokenBudgetRejected = Avatar.isTokenBudgetErrorDetail(error.detail);
+    const tokenBudgetRejected = isTokenBudgetErrorDetail(error.detail);
     if (tokenBudgetRejected) {
       updateStreamingConversation({
         ...failedConversation,
         title: conversation.messages.length ? failedConversation.title : conversation.title,
         updatedAt: new Date().toISOString(),
         rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-        messages: Avatar.rollbackRejectedTurn(failedConversation.messages, turnId),
+        messages: rollbackRejectedTurn(failedConversation.messages, turnId),
       });
       if (!conversationQuestion.value.trim()) {
         conversationQuestion.value = prompt;
@@ -9174,7 +9315,7 @@ function sanitizeHistorySettings(settings) {
 // The requested id carries a host prefix ("LLM3.") the upstream server never
 // echoes back, so the same model would otherwise be listed twice.
 function sameModelId(requestedModel, upstreamModel) {
-  return Avatar.shortenModelName(requestedModel) === Avatar.shortenModelName(upstreamModel);
+  return shortenModelName(requestedModel) === shortenModelName(upstreamModel);
 }
 
 function formatModelUsageLabel(requestedModel, upstreamModel) {
@@ -9309,10 +9450,10 @@ function applyHistoryFilters(items) {
       .join("");
     historyFilterWp.value = historyFilters.wp;
   }
-  const inWp = Avatar.filterHistory(items, historyFacets, { wp: historyFilters.wp });
-  fillHistoryFilterSelect(historyFilterAuthor, Avatar.facetOptions(inWp, historyFacets, "author"), "Všichni autoři", "author");
-  fillHistoryFilterSelect(historyFilterPrompt, Avatar.facetOptions(inWp, historyFacets, "prompt"), "Všechny profily", "prompt");
-  fillHistoryFilterSelect(historyFilterModel, Avatar.facetOptions(inWp, historyFacets, "model"), "Všechny modely", "model");
+  const inWp = filterHistory(items, historyFacets, { wp: historyFilters.wp });
+  fillHistoryFilterSelect(historyFilterAuthor, facetOptions(inWp, historyFacets, "author"), "Všichni autoři", "author");
+  fillHistoryFilterSelect(historyFilterPrompt, facetOptions(inWp, historyFacets, "prompt"), "Všechny profily", "prompt");
+  fillHistoryFilterSelect(historyFilterModel, facetOptions(inWp, historyFacets, "model"), "Všechny modely", "model");
   if (historyFilterAuthor) {
     historyFilterAuthor.hidden = !shared;
   }
@@ -9320,14 +9461,14 @@ function applyHistoryFilters(items) {
     historyFilters.groupBy = "none";
   }
   if (historyFilterGroup) {
-    historyFilterGroup.innerHTML = Avatar.HISTORY_GROUPINGS
+    historyFilterGroup.innerHTML = HISTORY_GROUPINGS
       .filter((key) => shared || key !== "author")
       .map((key) => `<option value="${key}">${escapeHtml(HISTORY_GROUP_LABELS[key])}</option>`)
       .join("");
     historyFilterGroup.value = historyFilters.groupBy;
   }
   if (historyFilterPeriod && !historyFilterPeriod.options.length) {
-    historyFilterPeriod.innerHTML = Avatar.HISTORY_PERIODS
+    historyFilterPeriod.innerHTML = HISTORY_PERIODS
       .map((key) => `<option value="${key}">${escapeHtml(HISTORY_PERIOD_LABELS[key])}</option>`)
       .join("");
   }
@@ -9338,7 +9479,7 @@ function applyHistoryFilters(items) {
     historyFilterText.value = historyFilters.text;
   }
 
-  const filtered = Avatar.filterHistory(items, historyFacets, historyFilters);
+  const filtered = filterHistory(items, historyFacets, historyFilters);
   if (historyFilterCount) {
     historyFilterCount.textContent = `${filtered.length} z ${items.length}`;
   }
@@ -9346,7 +9487,7 @@ function applyHistoryFilters(items) {
     historyFiltersToggle.textContent =
       filtered.length < items.length ? `Filtry · ${filtered.length} z ${items.length}` : "Filtry";
   }
-  const groups = Avatar.groupHistory(filtered, historyFacets, historyFilters.groupBy, {
+  const groups = groupHistory(filtered, historyFacets, historyFilters.groupBy, {
     emptyLabel: "—",
     dayLabel: historyDayLabel,
     otherLabel: "Ostatní (položené jednou)",
@@ -9509,7 +9650,7 @@ function getLocalAuthorName() {
 // name typed in this browser before, or the part of the email before the @.
 function getAuthorName() {
   if (historyModeChoiceAvailable()) {
-    return currentAccount.user.author_name || getLocalAuthorName() || Avatar.defaultAuthorName(currentAccount.user.email);
+    return currentAccount.user.author_name || getLocalAuthorName() || defaultAuthorName(currentAccount.user.email);
   }
   return getLocalAuthorName();
 }
@@ -10526,7 +10667,7 @@ function renderHistoryAnswer(entry, { share = false } = {}) {
       </div>
       ${share ? renderHistorySharePanel(entry) : ""}
       ${renderStoredReasoning(entry.reasoning)}
-      <div class="history-answer">${Avatar.renderMarkdown(entry.answer, sources, "history-source")}</div>
+      <div class="history-answer">${renderMarkdown(entry.answer, sources, "history-source")}</div>
     </section>
   `;
 }
@@ -10545,7 +10686,7 @@ function renderStoredReasoning(reasoning) {
 
 function historyCollectionLabel(settings) {
   if (settings?.use_sources === false) {
-    return Avatar.NO_SOURCES_LABEL;
+    return NO_SOURCES_LABEL;
   }
   const retrieval = settings?.retrieval;
   if (retrieval?.collection) {
@@ -10572,14 +10713,14 @@ function savedRetrieverId(settings) {
 }
 
 function retrieverLabel(id) {
-  return Avatar.findRetriever(retrieverDescriptors(), id)?.label || id;
+  return findRetriever(retrieverDescriptors(), id)?.label || id;
 }
 
 // The saved retriever options, each under its label when the retriever still
 // describes it.
 function renderRetrievalOptionSettings(settings) {
   const retrieval = settings?.retrieval || {};
-  const retriever = Avatar.findRetriever(retrieverDescriptors(), savedRetrieverId(settings));
+  const retriever = findRetriever(retrieverDescriptors(), savedRetrieverId(settings));
   return Object.entries(retrieval.options || {})
     .map(([name, value]) => {
       const label = retriever?.options?.find((option) => option.name === name)?.label || name;
@@ -10707,9 +10848,9 @@ function mountHistoryDetailSources(entry) {
   const retrievalQuery = entry.retrieval_query || entry.settings?.retrieval_query || entry.question;
   // History replays a finished answer, so it opens directly in the settled
   // state: citation order, uncited collapsed, no streaming notice.
-  const orderedCitationIds = Avatar.extractOrderedCitationIds(entry.answer || "");
-  let historyView = Avatar.completedSourcesView(
-    Avatar.createSourcesView({ canFlip: entry.mode !== "retrieve" }),
+  const orderedCitationIds = extractOrderedCitationIds(entry.answer || "");
+  let historyView = completedSourcesView(
+    createSourcesView({ canFlip: entry.mode !== "retrieve" }),
     orderedCitationIds,
   );
   const combined = withOmittedChunks(sources, chunks, omittedChunks);
@@ -10719,7 +10860,7 @@ function mountHistoryDetailSources(entry) {
       combined.sources,
       combined.chunks,
       retrievalQuery,
-      Avatar.layoutSources(combined.sources, historyView, {
+      layoutSources(combined.sources, historyView, {
         orderedCitationIds,
         omittedCitationIds: combined.omittedCitationIds,
       }),
@@ -10925,7 +11066,7 @@ function restoreAnswerFromHistoryEntry(entry) {
   renderAnswer(streamedAnswerText);
   // A stored answer is final, so the panel opens in the settled state rather
   // than replaying the streaming notice.
-  mainSourcesView = Avatar.createSourcesView({ canFlip: entry.mode !== "retrieve" });
+  mainSourcesView = createSourcesView({ canFlip: entry.mode !== "retrieve" });
   // renderSources internally re-applies renderBudgetNotes from the current* state
   // vars set above, mirroring the live flow.
   completeMainSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
@@ -11007,7 +11148,7 @@ function applyAccount(account) {
 }
 
 function renderAccountQuota() {
-  accountQuota.textContent = Avatar.quotaText(currentAccount);
+  accountQuota.textContent = quotaText(currentAccount);
 }
 
 function goToLogin() {
@@ -11023,7 +11164,7 @@ function handleAccountResponse(response) {
   }
   const remaining = response.headers.get("X-Daily-Requests-Remaining");
   if (remaining !== null && currentAccount.enabled) {
-    currentAccount = Avatar.accountWithRemaining(currentAccount, remaining);
+    currentAccount = accountWithRemaining(currentAccount, remaining);
     renderAccountQuota();
   }
 }
@@ -11065,7 +11206,7 @@ async function openAccountDialog() {
 
 async function changeOwnPassword(event) {
   event.preventDefault();
-  const problem = Avatar.passwordProblem(newPasswordInput.value, newPasswordConfirmInput.value);
+  const problem = passwordProblem(newPasswordInput.value, newPasswordConfirmInput.value);
   if (problem) {
     setAccountStatus(passwordChangeStatus, problem, "error");
     return;
@@ -11091,7 +11232,7 @@ async function logoutAccount() {
 
 function populateRegistrationModes(selected) {
   registrationModeSelect.replaceChildren(
-    ...Object.entries(Avatar.REGISTRATION_MODE_LABELS).map(([value, label]) => new Option(label, value, false, value === selected)),
+    ...Object.entries(REGISTRATION_MODE_LABELS).map(([value, label]) => new Option(label, value, false, value === selected)),
   );
 }
 
@@ -11121,12 +11262,12 @@ function adminUserRow(user) {
 
   const email = document.createElement("td");
   email.textContent = user.email;
-  email.title = user.last_login_at ? `Naposledy přihlášen(a): ${Avatar.formatAccountDate(user.last_login_at)}` : "Ještě se nepřihlásil(a).";
+  email.title = user.last_login_at ? `Naposledy přihlášen(a): ${formatAccountDate(user.last_login_at)}` : "Ještě se nepřihlásil(a).";
 
   const statusCell = document.createElement("td");
   const status = document.createElement("select");
   status.setAttribute("aria-label", `Stav účtu ${user.email}`);
-  status.append(...Object.entries(Avatar.USER_STATUS_LABELS).map(([value, label]) => new Option(label, value, false, value === user.status)));
+  status.append(...Object.entries(USER_STATUS_LABELS).map(([value, label]) => new Option(label, value, false, value === user.status)));
   status.disabled = isSelf;
   status.addEventListener("change", () => updateAdminUser(user, { status: status.value }));
   statusCell.append(status);
@@ -11144,7 +11285,7 @@ function adminUserRow(user) {
   usage.textContent = `${user.requests_today} / ${user.requests_total}`;
 
   const created = document.createElement("td");
-  created.textContent = Avatar.formatAccountDate(user.created_at);
+  created.textContent = formatAccountDate(user.created_at);
 
   const actions = document.createElement("td");
   const actionWrap = document.createElement("div");
@@ -11193,11 +11334,11 @@ function updateAdminUser(user, changes) {
 }
 
 function resetAdminUserPassword(user) {
-  const password = window.prompt(`Nové heslo pro ${user.email} (alespoň ${Avatar.PASSWORD_MIN_LENGTH} znaků). Předej ho uživateli sám/sama.`);
+  const password = window.prompt(`Nové heslo pro ${user.email} (alespoň ${PASSWORD_MIN_LENGTH} znaků). Předej ho uživateli sám/sama.`);
   if (password === null) {
     return;
   }
-  const problem = Avatar.passwordProblem(password);
+  const problem = passwordProblem(password);
   if (problem) {
     setAccountStatus(adminUsersStatus, problem, "error");
     return;
@@ -11311,7 +11452,7 @@ function populateCacheWpFilter() {
 }
 
 function populateCacheModelFilters() {
-  const options = Avatar.cacheFilterOptions(cacheModels, {
+  const options = cacheFilterOptions(cacheModels, {
     provider: cacheProviderFilter.value,
     model: cacheModelFilter.value,
   });
@@ -11324,14 +11465,14 @@ function populateCacheModelFilters() {
     }));
   };
   fill(cacheProviderFilter, options.providers, providerLabelForId);
-  fill(cacheModelFilter, options.models, (model) => Avatar.shortenModelName(model) || model, (model) => model);
+  fill(cacheModelFilter, options.models, (model) => shortenModelName(model) || model, (model) => model);
 }
 
 function populateCacheCountFilter(select, items, valueKey, labelOf) {
   const selected = select.value;
   select.replaceChildren(
     new Option("Vše", ""),
-    ...Avatar.cacheCountOptions(items, valueKey, { selected, labelOf }).map(([value, label, count]) => {
+    ...cacheCountOptions(items, valueKey, { selected, labelOf }).map(([value, label, count]) => {
       const option = new Option(`${label} (${count})`, value, false, value === selected);
       option.title = value;
       return option;
@@ -11351,16 +11492,16 @@ function populateCacheProfileCollectionFilters() {
 
 function readCacheListMode() {
   try {
-    return Avatar.normalizeCacheListMode(localStorage.getItem(CACHE_LIST_MODE_STORAGE_KEY));
+    return normalizeCacheListMode(localStorage.getItem(CACHE_LIST_MODE_STORAGE_KEY));
   } catch {
-    return Avatar.normalizeCacheListMode(null);
+    return normalizeCacheListMode(null);
   }
 }
 
 function applyCacheListMode(mode) {
-  const normalized = Avatar.normalizeCacheListMode(mode);
+  const normalized = normalizeCacheListMode(mode);
   cacheEntriesWrap.dataset.mode = normalized;
-  cacheListModeButton.textContent = Avatar.cacheListModeButtonLabel(normalized);
+  cacheListModeButton.textContent = cacheListModeButtonLabel(normalized);
   cacheListModeButton.setAttribute("aria-expanded", String(normalized !== "collapsed"));
   try {
     localStorage.setItem(CACHE_LIST_MODE_STORAGE_KEY, normalized);
@@ -11383,7 +11524,7 @@ async function loadCacheEntries() {
   const sequence = ++cacheLoadSequence;
   setAccountStatus(cacheStatus, "Načítám…");
   try {
-    const query = Avatar.cacheFilterQuery(cacheFilter());
+    const query = cacheFilterQuery(cacheFilter());
     const data = await cacheRequest(query ? `answer-cache?${query}` : "answer-cache");
     if (sequence !== cacheLoadSequence) {
       return;
@@ -11395,7 +11536,7 @@ async function loadCacheEntries() {
     populateCacheModelFilters();
     populateCacheProfileCollectionFilters();
     cacheMatchingCount = Number.isFinite(data.matching) ? data.matching : entries.length;
-    cacheStats.textContent = Avatar.cacheStatsText(data.stats, data.matching, entries.length);
+    cacheStats.textContent = cacheStatsText(data.stats, data.matching, entries.length);
     cacheEntriesBody.replaceChildren(...entries.map((entry) => cacheEntryRow(entry)));
     setAccountStatus(cacheStatus, entries.length ? "" : "Žádné uložené odpovědi.");
   } catch (error) {
@@ -11442,7 +11583,7 @@ function cacheEntryRow(entry) {
     question.prepend(badge);
   }
 
-  const lastHit = entry.last_hit_at ? `Naposledy použito ${Avatar.formatCachedAt(entry.last_hit_at)}` : "Zatím nepoužito";
+  const lastHit = entry.last_hit_at ? `Naposledy použito ${formatCachedAt(entry.last_hit_at)}` : "Zatím nepoužito";
   const pinnedCell = document.createElement("td");
   const pinned = document.createElement("input");
   pinned.type = "checkbox";
@@ -11466,12 +11607,12 @@ function cacheEntryRow(entry) {
   row.append(
     question,
     cacheCell(wpLabel(entry.wp_id)),
-    cacheCell(Avatar.cacheProfileLabel(entry), entry.prompt_preset_id || ""),
+    cacheCell(cacheProfileLabel(entry), entry.prompt_preset_id || ""),
     cacheCell(entry.collection ? collectionLabel(entry.collection) : "—", entry.collection || ""),
-    cacheCell(Avatar.shortenModelName(entry.model) || "—", [entry.llm_provider, entry.model].filter(Boolean).join(" / ")),
-    cacheCell(Avatar.formatCachedAt(entry.created_at)),
+    cacheCell(shortenModelName(entry.model) || "—", [entry.llm_provider, entry.model].filter(Boolean).join(" / ")),
+    cacheCell(formatCachedAt(entry.created_at)),
     cacheCell(String(entry.hit_count), lastHit),
-    cacheCell(Avatar.formatBytes(entry.size)),
+    cacheCell(formatBytes(entry.size)),
     pinnedCell,
     actions,
   );
@@ -11506,7 +11647,7 @@ function deleteCacheEntry(entry) {
 function deleteMatchingCacheEntries() {
   const filter = cacheFilter();
   // An empty filter deletes everything: name the count and ask twice.
-  for (const message of Avatar.cacheDeleteConfirmations(filter, cacheMatchingCount)) {
+  for (const message of cacheDeleteConfirmations(filter, cacheMatchingCount)) {
     if (!window.confirm(message)) {
       return;
     }
@@ -11515,15 +11656,15 @@ function deleteMatchingCacheEntries() {
   let deleted = 0;
   return runCacheAction(
     async () => {
-      deleted = (await cacheRequest("answer-cache/delete", { method: "POST", body: Avatar.cacheFilterBody(filter) })).deleted;
+      deleted = (await cacheRequest("answer-cache/delete", { method: "POST", body: cacheFilterBody(filter) })).deleted;
     },
     () => `Smazáno ${deleted}.`,
   );
 }
 
 function collectionLabel(collectionId) {
-  if (collectionId === Avatar.NO_SOURCES_COLLECTION) {
-    return Avatar.NO_SOURCES_LABEL;
+  if (collectionId === NO_SOURCES_COLLECTION) {
+    return NO_SOURCES_LABEL;
   }
   const collection = (appSettings.wps || [])
     .flatMap((wp) => wp.collections || [])
@@ -11543,9 +11684,9 @@ async function showCachePreview(entry) {
     if (cachePreview.dataset.key !== entry.key) {
       return;
     }
-    const profile = `Profil: ${Avatar.cacheProfileLabel(entry)}`;
-    cachePreviewSettings.textContent = [profile, Avatar.cacheSettingsSummary(data.settings, collectionLabel)].join(" · ");
-    cachePreviewAnswer.innerHTML = Avatar.renderMarkdown(data.answer, data.sources || []);
+    const profile = `Profil: ${cacheProfileLabel(entry)}`;
+    cachePreviewSettings.textContent = [profile, cacheSettingsSummary(data.settings, collectionLabel)].join(" · ");
+    cachePreviewAnswer.innerHTML = renderMarkdown(data.answer, data.sources || []);
     cachePreviewSources.replaceChildren(...(data.sources || []).map((source) => cachePreviewSource(source)));
     cachePreview.scrollIntoView({ block: "nearest" });
   } catch (error) {
@@ -11622,7 +11763,7 @@ function populateCacheWarmCollections() {
     // The server finds a collection by the retriever's own id, or by its
     // configured id on a retriever that is one corpus.
     ...collections.map((collection) => new Option(collection.label || collection.id, collection.collection || collection.id)),
-    new Option(Avatar.NO_SOURCES_LABEL, Avatar.NO_SOURCES_COLLECTION),
+    new Option(NO_SOURCES_LABEL, NO_SOURCES_COLLECTION),
   ];
   cacheWarmCollection.replaceChildren(...options);
   cacheWarmCollection.value = options.some((option) => option.value === selected) ? selected : "";
@@ -11634,8 +11775,8 @@ function populateCacheWarmModels() {
   if (!selected.size && provider?.default_model) {
     selected.add(provider.default_model);
   }
-  const models = Avatar.modelSelectorView(provider, { unlocked: true, currentModel: provider?.default_model || "" }).models;
-  const labels = Avatar.modelDisplayLabels(models);
+  const models = modelSelectorView(provider, { unlocked: true, currentModel: provider?.default_model || "" }).models;
+  const labels = modelDisplayLabels(models);
   cacheWarmModels.replaceChildren(...models.map((name, index) => {
     const option = new Option(labels[index] || name, name, false, selected.has(name));
     option.title = name;
@@ -11659,19 +11800,19 @@ function cacheWarmForm() {
 
 async function startCacheWarm() {
   const form = cacheWarmForm();
-  if (form.questions === "custom" && !Avatar.cacheWarmBody(form).questions.length) {
+  if (form.questions === "custom" && !cacheWarmBody(form).questions.length) {
     setAccountStatus(cacheWarmStatus, "Zadej aspoň jednu otázku.", "error");
     return;
   }
   cacheWarmStart.disabled = true;
   try {
-    const count = await cacheRequest("answer-cache/warm", { method: "POST", body: Avatar.cacheWarmBody(form, { dryRun: true }) });
-    const body = Avatar.cacheWarmBody(form);
+    const count = await cacheRequest("answer-cache/warm", { method: "POST", body: cacheWarmBody(form, { dryRun: true }) });
+    const body = cacheWarmBody(form);
     if (!count.jobs) {
       setAccountStatus(cacheWarmStatus, "Výběru neodpovídá žádný požadavek.", "error");
       return;
     }
-    if (!window.confirm(Avatar.cacheWarmConfirmText(count, body))) {
+    if (!window.confirm(cacheWarmConfirmText(count, body))) {
       return;
     }
     renderCacheWarmStatus(await cacheRequest("answer-cache/warm", { method: "POST", body }));
@@ -11712,7 +11853,7 @@ function renderCacheWarmStatus(status) {
   cacheWarmProgress.hidden = status.state === "idle";
   cacheWarmProgress.max = Math.max(status.total || 0, 1);
   cacheWarmProgress.value = status.done || 0;
-  setAccountStatus(cacheWarmStatus, Avatar.cacheWarmStatusText(status), status.failed ? "error" : "");
+  setAccountStatus(cacheWarmStatus, cacheWarmStatusText(status), status.failed ? "error" : "");
   cacheWarmErrors.replaceChildren(...(status.errors || []).map((item) => {
     const line = document.createElement("li");
     line.textContent = `${item.job}: ${item.error}`;
@@ -11762,13 +11903,13 @@ document.querySelector("#cachePreviewClose").addEventListener("click", () => clo
 cacheFilterForm.addEventListener("submit", (event) => event.preventDefault());
 cacheProviderFilter.addEventListener("change", () => {
   // A model of another provider would match nothing.
-  const { models } = Avatar.cacheFilterOptions(cacheModels, { provider: cacheProviderFilter.value });
+  const { models } = cacheFilterOptions(cacheModels, { provider: cacheProviderFilter.value });
   if (!models.some(([model]) => model === cacheModelFilter.value)) {
     cacheModelFilter.value = "";
   }
   loadCacheEntries();
 });
-cacheListModeButton.addEventListener("click", () => applyCacheListMode(Avatar.nextCacheListMode(cacheEntriesWrap.dataset.mode)));
+cacheListModeButton.addEventListener("click", () => applyCacheListMode(nextCacheListMode(cacheEntriesWrap.dataset.mode)));
 for (const select of [cacheWpFilter, cacheModelFilter, cacheProfileFilter, cacheCollectionFilter, cachePinnedFilter, cacheStaleFilter]) {
   select.addEventListener("change", () => loadCacheEntries());
 }

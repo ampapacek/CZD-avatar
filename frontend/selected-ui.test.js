@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const dom = new JSDOM(readFileSync("app/static/index.html", "utf8"));
 const document = dom.window.document;
 const css = readFileSync("app/static/styles.css", "utf8");
-const appSource = readFileSync("app/static/app.js", "utf8");
+const appSource = readFileSync("frontend/app/main.js", "utf8");
 
 describe("selected main-screen structure", () => {
   it("keeps Oblast visible and groups response choices in a matching disclosure", () => {

@@ -2,6 +2,8 @@
 // AUTH_ENABLED is on. On success it sends the browser on to the app, keeping
 // the app's query string (e.g. ?shared=<id>) that the server passed along.
 
+import { isValidEmail, passwordProblem, registrationNote } from "../account.js";
+
 const loginTab = document.querySelector("#loginTab");
 const registerTab = document.querySelector("#registerTab");
 const loginForm = document.querySelector("#loginForm");
@@ -28,13 +30,13 @@ function setRegistering(value) {
   loginConfirmField.hidden = !registering;
   loginPassword.autocomplete = registering ? "new-password" : "current-password";
   loginSubmit.textContent = registering ? "Registrovat" : "Přihlásit se";
-  const note = registering || registrationMode === "closed" ? Avatar.registrationNote(registrationMode) : "";
+  const note = registering || registrationMode === "closed" ? registrationNote(registrationMode) : "";
   registrationNoteEl.textContent = note;
   registrationNoteEl.hidden = !note;
   setStatus("");
 }
 
-// The app's random browser id (BROWSER_OWNER_ID_STORAGE_KEY in app.js). The
+// The app's random browser id (BROWSER_OWNER_ID_STORAGE_KEY in main.js). The
 // server links it to the account at login, so what this browser shared before
 // logging in stays the user's.
 function browserOwnerId() {
@@ -67,13 +69,13 @@ async function submit(event) {
   event.preventDefault();
   const email = loginEmail.value;
   const password = loginPassword.value;
-  if (!Avatar.isValidEmail(email)) {
+  if (!isValidEmail(email)) {
     setStatus("Zadej platnou e-mailovou adresu.", "error");
     loginEmail.focus();
     return;
   }
   if (registering) {
-    const problem = Avatar.passwordProblem(password, loginConfirm.value);
+    const problem = passwordProblem(password, loginConfirm.value);
     if (problem) {
       setStatus(problem, "error");
       return;

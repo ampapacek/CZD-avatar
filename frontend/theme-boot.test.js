@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const html = readFileSync("app/static/index.html", "utf8");
 
-// `resources` stays at its default so JSDOM never fetches static/app.js or the
+// `resources` stays at its default so JSDOM never fetches the
 // bundle: whatever the theme ends up as here was set by the inline boot script.
 function boot(storedTheme) {
   return new JSDOM(html, {
@@ -57,7 +57,7 @@ describe("theme boot script", () => {
     expect(others.length).toBeGreaterThan(0);
     for (const script of others) {
       expect(bootScript.compareDocumentPosition(script) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      // app.js and the bundle were never fetched, so they cannot be what set the theme.
+      // the bundle was never fetched, so it cannot be what set the theme.
       expect(script.src).not.toBe("");
     }
   });

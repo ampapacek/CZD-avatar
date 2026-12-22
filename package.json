@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild frontend/bundle.js --bundle --minify --format=iife --global-name=Avatar --outfile=app/static/avatar.bundle.js",
+    "build": "esbuild avatar.bundle=frontend/app/main.js login.bundle=frontend/app/login.js --bundle --minify --sourcemap --format=iife --outdir=app/static",
     "test": "vitest run",
     "test:watch": "vitest"
   },

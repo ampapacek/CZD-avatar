@@ -26,7 +26,7 @@ class IndexPageTests(unittest.TestCase):
     def test_assets_carry_their_content_hash(self) -> None:
         html = self.client.get("/").text
 
-        for name in ("styles.css", "avatar.bundle.js", "app.js"):
+        for name in ("styles.css", "avatar.bundle.js"):
             expected = hashlib.sha256((pages.static_dir / name).read_bytes()).hexdigest()[:12]
             self.assertIn(f"static/{name}?v={expected}", html)
         self.assertNotIn("?v=auto", html)

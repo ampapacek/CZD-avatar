@@ -1,5 +1,5 @@
 // Pure helpers behind the history dialog's filter bar and the per-WP cap on the
-// locally stored history. `app.js` maps each entry to a flat facet record
+// locally stored history. `main.js` maps each entry to a flat facet record
 // ({ wp, author, prompt, model, time, text }) so these never read entry shapes.
 
 export const HISTORY_PERIODS = ["all", "today", "7d", "30d"];
