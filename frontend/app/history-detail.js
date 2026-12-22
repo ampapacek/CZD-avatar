@@ -38,27 +38,20 @@ import {
 import { collectionLabel } from "./labels.js";
 import {
   CUSTOM_MODEL_VALUE,
-  applyPromptPresetById,
   applyQueryTransformRowResult,
   applyRetrievalSettings,
   collapseOtherRows,
   customModelAllowed,
-  defaultPromptPresetId,
   dismissWelcome,
   formatModelUsageLabel,
-  getPromptPresetById,
   getWpConfig,
   loadProviderValues,
-  normalizePromptPresetId,
   normalizeProviderId,
   persistLlmSettings,
-  promptPresetExists,
-  promptPresetNote,
   providerLabelForId,
   queryTransformRowState,
   rawModelUsageLabel,
   refreshModelOptions,
-  renderPromptPresets,
   renderQueryTransformSection,
   resolveWpId,
   retrieverDescriptors,
@@ -73,6 +66,15 @@ import {
   renderPlaceholderControls,
   updatePromptTemplateWarning,
 } from "./placeholders.js";
+import {
+  applyPromptPresetById,
+  defaultPromptPresetId,
+  getPromptPresetById,
+  normalizePromptPresetId,
+  promptPresetExists,
+  promptPresetNote,
+  renderPromptPresets,
+} from "./prompt-presets.js";
 import {
   bindHistorySharePanel,
   bindNoteField,

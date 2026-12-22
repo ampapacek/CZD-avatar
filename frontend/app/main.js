@@ -47,10 +47,9 @@ import {
   renderReasoning,
   updateAnswerActions,
 } from "./answer-view.js";
-import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
+import { ownerQuery } from "./browser-id.js";
 import {
   LLM_SETTINGS_STORAGE_KEY,
-  LOCAL_PROMPT_PRESETS_STORAGE_KEY,
   TOKEN_BUDGET_STORAGE_KEY,
   initBrowserStorage,
   trySetLocalStorageJson,
@@ -73,7 +72,6 @@ import { initConversationTurn } from "./conversation-turn.js";
 import { initConversationView, renderConversationWorkspace } from "./conversation-view.js";
 import { initConversations } from "./conversation.js";
 import {
-  activePromptPreset,
   baselineSourcesEl,
   contextWindowTokens,
   convContextWindowTokens,
@@ -86,7 +84,6 @@ import {
   llmProvider,
   llmUnlockPassword,
   model,
-  newInlinePlaceholderButton,
   promptPreset,
   question,
   reasoningEffort,
@@ -119,7 +116,6 @@ import {
   renderInlinePlaceholderDefs,
 } from "./placeholder-editor.js";
 import {
-  activePromptInlinePlaceholderDefs,
   applyPlaceholderSelections,
   effectivePlaceholderDefsForRequest,
   loadLocalPlaceholderDefs,
@@ -127,6 +123,26 @@ import {
   renderPlaceholderControls,
   updatePromptTemplateWarning,
 } from "./placeholders.js";
+import {
+  initPromptEditor,
+  promptEditorDirty,
+  resolvePendingPromptEdits,
+  setPromptEditMode,
+  setPromptPresetStatus,
+} from "./prompt-editor.js";
+import {
+  activePromptPresetId,
+  activePromptPresetMetadata,
+  applyPromptPresetById,
+  defaultPromptPresetId,
+  getPromptPresetById,
+  loadPromptPresets,
+  presetWpId,
+  promptPresetExists,
+  renderPromptPresets,
+  settingsWpScope,
+  updatePromptActionButtonStates,
+} from "./prompt-presets.js";
 import {
   initQueryTransformEditor,
   renderQueryTransformSettings,
@@ -196,25 +212,7 @@ const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap")
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
 const settingsWpSelect = document.querySelector("#settingsWpSelect");
-const newPromptButton = document.querySelector("#newPromptButton");
-const editPromptButton = document.querySelector("#editPromptButton");
-const promptNameField = document.querySelector("#promptNameField");
-const promptNoteField = document.querySelector("#promptNoteField");
-const newPromptDialog = document.querySelector("#newPromptDialog");
-const newPromptForm = document.querySelector("#newPromptForm");
-const newPromptName = document.querySelector("#newPromptName");
-const newPromptCopyLabel = document.querySelector("#newPromptCopyLabel");
-const newPromptError = document.querySelector("#newPromptError");
-const cancelNewPromptButton = document.querySelector("#cancelNewPromptButton");
-const savePromptButton = document.querySelector("#savePromptButton");
-const sharePromptButton = document.querySelector("#sharePromptButton");
-const promptScopeBadge = document.querySelector("#promptScopeBadge");
-const promptShareNote = document.querySelector("#promptShareNote");
-const promptPresetStatus = document.querySelector("#promptPresetStatus");
-const deletePromptButton = document.querySelector("#deletePromptButton");
 const llmPolicyNote = document.querySelector("#llmPolicyNote");
-const promptName = document.querySelector("#promptName");
-const promptNote = document.querySelector("#promptNote");
 const promptSourcesLockNote = document.querySelector("#promptSourcesLockNote");
 const convPromptSourcesLockNote = document.querySelector("#convPromptSourcesLockNote");
 const submitButton = document.querySelector("#submitButton");
@@ -242,20 +240,12 @@ installAnalyticsFetch({ onResponse: handleAccountResponse });
 
 const CUSTOM_PROVIDER_ID = "custom";
 const DEFAULT_CUSTOM_PROVIDER_LABEL = "Custom provider";
-const LEGACY_DEFAULT_PROMPT_PRESET_ID = "default";
-const LOCAL_PROMPT_PREFIX = "local-";
-// Profiles are read-only in Settings until "Upravit" turns edit mode on; any
-// (re)load of a profile turns it off again.
-let promptEditMode = false;
 export const CUSTOM_MODEL_VALUE = "__custom__";
 
 let welcomeDismissed = false;
 // Per-action UI state for the inline "Upravit dotaz" rows, keyed by action id.
 // Rebuilt whenever the question text or the resolved set of actions changes.
 export let queryTransformRowState = {};
-let promptPresets = [];
-let localPromptPresets = [];
-export let activePromptPresetId = "";
 // The collection a prompt without {retrieved_snippets} replaced with "Bez
 // zdrojů" ({ wpId, collection }), restored when a prompt with sources returns.
 let collectionBeforePromptLock = null;
@@ -1670,7 +1660,7 @@ settingsDialog.addEventListener("close", () => {
   // queries, so the stored text comes back and the editor is locked again.
   if (promptEditorDirty()) {
     applyPromptPresetById(activePromptPresetId);
-  } else if (promptEditMode) {
+  } else if (appState.promptEditMode) {
     setPromptEditMode(false);
   }
   // If the user edited a different WP in Settings, restore the shared editor to the
@@ -1704,6 +1694,7 @@ initBrowserStorage();
 initCitationsView();
 initPlaceholderEditor();
 initQueryTransformEditor();
+initPromptEditor();
 question.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, form));
 
 topK.addEventListener("input", () => {
@@ -1739,19 +1730,6 @@ for (const box of [retrievalOptionsBox, convRetrievalOptionsBox]) {
   box?.addEventListener("change", handleRetrievalOptionEdit);
 }
 
-// Editing the prompt text can change which {tokens} are used, so re-render the
-// main-page controls (resetting values to the resolved defaults) and refresh the
-// unknown-variable warning.
-systemPrompt.addEventListener("input", () => {
-  renderPlaceholderControls();
-  updatePromptTemplateWarning();
-  syncCollectionWithPrompt();
-});
-userPromptTemplate.addEventListener("input", () => {
-  renderPlaceholderControls();
-  updatePromptTemplateWarning();
-  syncCollectionWithPrompt();
-});
 wpSelect.addEventListener("change", async () => {
   const nextWpId = wpSelect.value;
   if (!(await resolvePendingPromptEdits())) {
@@ -1772,26 +1750,6 @@ settingsWpSelect?.addEventListener("change", async () => {
 retrievalCollection.addEventListener("change", () => {
   syncRetrievalOptionsToCollection();
   updateSourceModeUi();
-});
-activePromptPreset.addEventListener("change", () => switchPromptPreset(activePromptPreset.value));
-promptPreset.addEventListener("change", () => switchPromptPreset(promptPreset.value));
-newPromptButton.addEventListener("click", openNewPromptDialog);
-newPromptForm.addEventListener("submit", submitNewPromptDialog);
-cancelNewPromptButton.addEventListener("click", () => {
-  newPromptDialog.hidden = true;
-});
-editPromptButton.addEventListener("click", startPromptEdit);
-savePromptButton.addEventListener("click", () => runPromptAction(savePromptButton, saveSelectedPrompt));
-sharePromptButton.addEventListener("click", () => runPromptAction(sharePromptButton, toggleSelectedPromptSharing));
-deletePromptButton.addEventListener("click", async () => {
-  deletePromptButton.disabled = true;
-  try {
-    await deleteSelectedPromptPreset();
-  } catch (error) {
-    setPromptPresetStatus(error.message, "error");
-  } finally {
-    updateDeletePromptButtonState(promptPreset.value);
-  }
 });
 
 themeToggle.addEventListener("click", () => {
@@ -2986,700 +2944,11 @@ function rememberedModelForProvider(provider) {
   });
 }
 
-// Minimal user template for a new blank prompt: keeps the {question} and
-// {retrieved_snippets} system tokens so the draft works without manual setup.
-const BLANK_USER_PROMPT_TEMPLATE = "Otázka:\n{question}\n\nNalezený kontext:\n{retrieved_snippets}";
-
-async function loadPromptPresets(selectedId = activePromptPresetId || defaultPromptPresetId()) {
-  localPromptPresets = loadLocalPromptPresets();
-  try {
-    const response = await fetch(`prompt-presets?${ownerQuery()}`);
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.detail || "Prompt presets request failed");
-    }
-    promptPresets = Array.isArray(data) ? data : [];
-  } catch (error) {
-    promptPresets = [];
-    console.warn("Could not load prompt presets", error);
-  }
-  applyPromptPresetById(selectedId);
-}
-
-export function renderPromptPresets(selectedId = activePromptPresetId || defaultPromptPresetId()) {
-  const resolvedId = normalizePromptPresetId(selectedId);
-  // The main-page select lists the active WP's prompts; the Settings select lists
-  // the Settings-scoped WP's prompts (defaults to activeWpId until the user
-  // switches the Settings WP). Both reflect the same loaded prompt (resolvedId).
-  renderPromptPresetSelect(activePromptPreset, resolvedId, appState.activeWpId);
-  renderPromptPresetSelect(promptPreset, resolvedId, settingsWpScope());
-  activePromptPresetId = resolvedId;
-  updatePromptActionButtonStates(resolvedId);
-  if (newInlinePlaceholderButton) {
-    newInlinePlaceholderButton.disabled = !canEditPromptSpecificPlaceholders(resolvedId);
-  }
-}
-
-function renderPromptPresetSelect(selectEl, selectedId, wpId = appState.activeWpId) {
-  const builtinIds = new Set(builtInPromptPresets(wpId).map((preset) => preset.id));
-  const serverIds = new Set(promptPresets.map((preset) => preset.id));
-  const wpLocal = localPromptPresets.filter((preset) => (
-    presetWpId(preset) === wpId
-    && !builtinIds.has(preset.id)
-    && !serverIds.has(preset.id)
-  ));
-  const wpServer = promptPresets.filter((preset) => presetWpId(preset) === wpId && !builtinIds.has(preset.id));
-  const builtinOptions = builtInPromptPresets(wpId)
-    .map((preset) => {
-      const effective = getPromptPresetById(preset.id) || preset;
-      return `<option value="${escapeHtml(preset.id)}"${promptNoteTitleAttribute(effective)}>${escapeHtml(effective.name || preset.name)}</option>`;
-    })
-    .join("");
-  const localOptions = wpLocal.length
-    ? `<optgroup label="Lokální profily">${wpLocal
-        .map((preset) => `<option value="${escapeHtml(preset.id)}"${promptNoteTitleAttribute(preset)}>${escapeHtml(preset.name)}</option>`)
-        .join("")}</optgroup>`
-    : "";
-  const serverOptions = wpServer.length
-    ? `<optgroup label="Sdílené profily">${wpServer
-        .map((preset) => {
-          const ownedSuffix = isOwnedServerPromptPreset(preset.id) ? " (tvůj)" : "";
-          return `<option value="${escapeHtml(preset.id)}"${promptNoteTitleAttribute(preset)}>${escapeHtml(preset.name)}${ownedSuffix}</option>`;
-        })
-        .join("")}</optgroup>`
-    : "";
-  selectEl.innerHTML = `<optgroup label="Vestavěné profily">${builtinOptions}</optgroup>${localOptions}${serverOptions}`;
-  selectEl.value = normalizePromptPresetId(selectedId);
-  selectEl.title = promptPresetNote(getPromptPresetById(selectEl.value));
-}
-
-export function promptPresetNote(preset) {
-  return String(preset?.note || "").trim();
-}
-
-function promptNoteTitleAttribute(preset) {
-  const note = promptPresetNote(preset);
-  return note ? ` title="${escapeHtml(note)}"` : "";
-}
-
-function presetWpId(preset) {
-  // A WP this server does not offer is kept, so such a preset is listed under
-  // no WP here instead of landing under the default one.
-  const wpId = String(preset?.wp_id || "").trim();
-  return wpId || resolveWpId("");
-}
-
-export function promptPresetExists(presetId) {
-  return Boolean(getPromptPresetById(presetId));
-}
-
-export function normalizePromptPresetId(presetId) {
-  if (presetId === LEGACY_DEFAULT_PROMPT_PRESET_ID) {
-    return defaultPromptPresetId();
-  }
-  return promptPresetExists(presetId) ? presetId : defaultPromptPresetId();
-}
-
-function isBuiltInPromptPreset(presetId) {
-  return allBuiltInPromptPresets().some((preset) => preset.id === presetId);
-}
-
-export function isUnshadowedBuiltInPromptPreset(presetId) {
-  return isBuiltInPromptPreset(presetId)
-    && !isLocalPromptPreset(presetId)
-    && !isServerPromptPreset(presetId);
-}
-
-export function isLocalPromptPreset(presetId) {
-  return localPromptPresets.some((preset) => preset.id === presetId);
-}
-
-export function isServerPromptPreset(presetId) {
-  return promptPresets.some((preset) => preset.id === presetId);
-}
-
-function canDeletePromptPreset(presetId) {
-  return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
-}
-
-function updateDeletePromptButtonState(presetId) {
-  deletePromptButton.hidden = !canDeletePromptPreset(presetId);
-  // The click handler disables it while the delete runs; this re-enables it.
-  deletePromptButton.disabled = false;
-}
-
-function canUpdatePromptPreset(presetId) {
-  return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
-}
-
-function promptScopeInfo(presetId) {
-  if (isLocalPromptPreset(presetId)) {
-    return {
-      scope: "local",
-      badge: "Lokální",
-      note: "Uložený jen v tomto prohlížeči. Tlačítkem „Sdílet s ostatními“ ho uložíš na server.",
-    };
-  }
-  if (isServerPromptPreset(presetId)) {
-    if (canUpdatePromptPreset(presetId)) {
-      return {
-        scope: "server-own",
-        badge: isOwnedServerPromptPreset(presetId) ? "Sdílený (tvůj)" : "Sdílený (admin)",
-        note: "Uložený na serveru, vidí ho všichni uživatelé. Upravovat ho může jen vlastník nebo administrátor.",
-      };
-    }
-    return {
-      scope: "server-foreign",
-      badge: "Sdílený (cizí)",
-      note: "Cizí sdílený profil nelze upravit. Tlačítkem „Nový profil“ si vytvoř vlastní kopii.",
-    };
-  }
-  return {
-    scope: "builtin",
-    badge: "Vestavěný",
-    note: "Vestavěný profil nelze upravit. Tlačítkem „Nový profil“ si vytvoř vlastní kopii.",
-  };
-}
-
-// Shows what the selected profile allows: read-only text for everything, plus
-// Upravit / Sdílet for editable ones, and Uložit while editing.
-function updatePromptSaveShareState(presetId) {
-  const info = promptScopeInfo(presetId);
-  const editable = info.scope === "local" || info.scope === "server-own";
-  const editing = promptEditMode && editable;
-  promptScopeBadge.textContent = info.badge;
-  promptShareNote.textContent = info.note;
-  editPromptButton.hidden = !editable || editing;
-  savePromptButton.hidden = !editing;
-  // The instance config can turn shared presets off for the whole server.
-  sharePromptButton.hidden = !editable || editing || appState.appSettings.shared_presets === false;
-  // runPromptAction disables a button while its request runs; this re-enables it.
-  savePromptButton.disabled = false;
-  sharePromptButton.disabled = false;
-  sharePromptButton.textContent = info.scope === "server-own" ? "Přestat sdílet" : "Sdílet s ostatními";
-  for (const field of [promptNote, systemPrompt, userPromptTemplate]) {
-    field.readOnly = !editing;
-  }
-  promptNameField.hidden = !editing;
-  promptNoteField.hidden = !editing && !promptNote.value.trim();
-}
-
-function updatePromptActionButtonStates(presetId) {
-  updateDeletePromptButtonState(presetId);
-  updatePromptSaveShareState(presetId);
-}
-
-export function canEditPromptSpecificPlaceholders(presetId) {
-  return promptEditMode && presetId === activePromptPresetId && canUpdatePromptPreset(presetId);
-}
-
-// Built-in prompts are shipped per WP by the backend (appSettings.wps). Each may
-// carry an inline `placeholders` map that overrides the global defs wholesale.
-function wpBuiltInPromptPresets(wp) {
-  if (!wp) {
-    return [];
-  }
-  return (wp.builtin_prompts || []).map((preset) => {
-    const normalized = {
-      id: preset.id,
-      name: preset.name,
-      wp_id: wp.id,
-      note: String(preset.note || ""),
-      system_prompt: preset.system_prompt || "",
-      user_prompt_template: preset.user_prompt_template || "",
-      placeholders: preset.placeholders && typeof preset.placeholders === "object" ? preset.placeholders : {},
-    };
-    if (Object.prototype.hasOwnProperty.call(preset, "query_transform")) {
-      normalized.query_transform = preset.query_transform;
-    }
-    return normalized;
-  });
-}
-
-function builtInPromptPresets(wpId = appState.activeWpId) {
-  return wpBuiltInPromptPresets(getWpConfig(wpId));
-}
-
-function allBuiltInPromptPresets() {
-  return getWpConfigs().flatMap((wp) => wpBuiltInPromptPresets(wp));
-}
-
-export function defaultPromptPresetId(wpId = appState.activeWpId) {
-  const wp = getWpConfig(wpId);
-  return wp?.default_prompt_id || wpBuiltInPromptPresets(wp)[0]?.id || "";
-}
-
-export function getPromptPresetById(presetId) {
-  if (presetId === LEGACY_DEFAULT_PROMPT_PRESET_ID) {
-    return getPromptPresetById(defaultPromptPresetId());
-  }
-  return localPromptPresets.find((preset) => preset.id === presetId)
-    || promptPresets.find((preset) => preset.id === presetId)
-    || allBuiltInPromptPresets().find((preset) => preset.id === presetId)
-    || null;
-}
-
-export function applyPromptPresetById(presetId) {
-  newPromptDialog.hidden = true;
-  promptEditMode = false;
-  const resolvedId = normalizePromptPresetId(presetId);
-  activePromptPresetId = resolvedId;
-  const preset = getPromptPresetById(resolvedId);
-  if (!preset) {
-    resetPromptEditorValues();
-    renderPromptPresets(defaultPromptPresetId());
-    return;
-  }
-  promptName.value = preset.name || "";
-  promptNote.value = preset.note || "";
-  systemPrompt.value = preset.system_prompt || "";
-  userPromptTemplate.value = preset.user_prompt_template || "";
-  syncCollectionWithPrompt();
-  clearAppliedQueryTransform({ refreshButton: false });
-  // Switching prompts resets controls to the new prompt's resolved defaults; no
-  // prior values (including text placeholders) are preserved across the switch.
-  renderPlaceholderControls();
-  updatePromptTemplateWarning();
-  renderInlinePlaceholderDefs();
-  renderQueryTransformSettings();
-  renderPromptPresets(resolvedId);
-  renderQueryTransformSection();
-}
-
-export function activePromptPresetMetadata() {
-  const preset = getPromptPresetById(activePromptPresetId);
-  return {
-    id: preset?.id || activePromptPresetId || defaultPromptPresetId(),
-    name: preset?.name || activePromptPresetId || "Výchozí",
-    note: promptPresetNote(preset),
-  };
-}
-
-function currentPromptDraft({ id = null, name }) {
-  const draft = {
-    id,
-    name: name.trim(),
-    wp_id: activePromptWpId(),
-    note: promptNote.value,
-    system_prompt: systemPrompt.value,
-    user_prompt_template: userPromptTemplate.value,
-    // Inline placeholder defs come from the live preset object, which the inline
-    // def editor (14d) mutates in place; saving the prompt persists them.
-    placeholders: structuredClone(activePromptInlinePlaceholderDefs()),
-  };
-  const sourcePreset = getPromptPresetById(promptPreset.value);
-  if (sourcePreset && Object.prototype.hasOwnProperty.call(sourcePreset, "query_transform")) {
-    draft.query_transform = structuredClone(sourcePreset.query_transform);
-  }
-  return draft;
-}
-
-function settingsWpScope() {
-  // The Settings dialog edits the Settings-scoped WP; before it has been opened
-  // (settingsWpId empty) it mirrors the active WP.
-  return resolveWpId(appState.settingsWpId || appState.activeWpId);
-}
-
-function activePromptWpId() {
-  // Drafts are saved under the WP currently selected in the Settings dialog.
-  return settingsWpScope();
-}
-
-// Saves the editor to the shared server store. "update" rewrites the selected
-// prompt in place; "create" stores it under a new id and, when `replacesLocalId`
-// is given, drops that browser-local copy so the prompt exists in one place only.
-async function saveCurrentPromptPreset({ mode, name = null, replacesLocalId = null }) {
-  const isUpdate = mode === "update";
-  const currentPreset = isUpdate ? getPromptPresetById(promptPreset.value) : null;
-  if (isUpdate && !currentPreset) {
-    throw new Error("Vyber uložený profil, který chceš aktualizovat.");
-  }
-  const resolvedName = String(name ?? promptName.value).trim();
-  if (!resolvedName) {
-    throw new Error("Zadej název profilu.");
-  }
-  // Only an admin may save under a built-in id (the server refuses others), so a
-  // non-admin's update of a server copy of a built-in is saved as a new copy.
-  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !appState.llmModelsUnlocked;
-  const payload = {
-    ...currentPromptDraft({ id: isUpdate && !savesAsCopy ? currentPreset.id : null, name: resolvedName }),
-    owner_id: getBrowserOwnerId(),
-    admin_password: llmUnlockPassword.value.trim() || null,
-  };
-  const response = await fetch("prompt-presets", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await safeJson(response);
-  if (!response.ok) {
-    throw new Error(data.detail || `Sdílený profil se nepodařilo uložit (HTTP ${response.status}).`);
-  }
-  removeLocalPromptPreset(data.id);
-  removeLocalPromptPreset(replacesLocalId);
-  await loadPromptPresets(data.id);
-  setPromptPresetStatus(
-    savesAsCopy
-      ? "Vestavěný profil může přepsat jen správce. Změny jsou uložené sdíleně jako nová kopie."
-      : "Uloženo sdíleně na serveru.",
-    "success",
-  );
-  syncSettingsDialogEditToOwners();
-  return data;
-}
-
-// Local counterpart of saveCurrentPromptPreset: "update" rewrites the selected
-// local prompt, "create" stores the editor under a fresh local id.
-function saveCurrentPromptPresetLocally({ mode, name = null, draft = null }) {
-  const isUpdate = mode === "update";
-  const currentPreset = isUpdate ? getPromptPresetById(promptPreset.value) : null;
-  if (isUpdate && !currentPreset) {
-    throw new Error("Vyber profil, který chceš aktualizovat.");
-  }
-  const resolvedName = String(name ?? promptName.value).trim();
-  if (!resolvedName) {
-    throw new Error("Zadej název profilu.");
-  }
-  const id = isUpdate ? currentPreset.id : createLocalPromptPresetId();
-  const nextPreset = draft ? { ...draft, id, name: resolvedName } : currentPromptDraft({ id, name: resolvedName });
-  const hasExistingLocal = localPromptPresets.some((preset) => preset.id === id);
-  localPromptPresets = hasExistingLocal
-    ? localPromptPresets.map((preset) => (preset.id === id ? nextPreset : preset))
-    : [...localPromptPresets, nextPreset];
-  persistLocalPromptPresets();
-  applyPromptPresetById(id);
-  setPromptPresetStatus("Uloženo lokálně v tomto prohlížeči.", "success");
-  syncSettingsDialogEditToOwners();
-  return id;
-}
-
-async function runPromptAction(button, action) {
-  button.disabled = true;
-  try {
-    await action();
-  } catch (error) {
-    setPromptPresetStatus(error.message, "error");
-  } finally {
-    updatePromptActionButtonStates(promptPreset.value);
-  }
-}
-
-async function saveSelectedPrompt() {
-  const id = promptPreset.value;
-  if (isLocalPromptPreset(id)) {
-    saveCurrentPromptPresetLocally({ mode: "update" });
-  } else if (isServerPromptPreset(id) && canUpdatePromptPreset(id)) {
-    await saveCurrentPromptPreset({ mode: "update" });
-  } else {
-    throw new Error("Tento profil nejde upravit. Vytvoř si kopii tlačítkem „Nový profil“.");
-  }
-}
-
-// Variable and query-transform changes save the whole profile straight away
-// and leave the editor in edit mode.
-export async function savePromptMidEdit() {
-  await saveSelectedPrompt();
-  setPromptEditMode(true);
-}
-
-async function toggleSelectedPromptSharing() {
-  const id = promptPreset.value;
-  const name = promptName.value.trim();
-  if (!name) {
-    throw new Error("Zadej název profilu.");
-  }
-  if (isLocalPromptPreset(id)) {
-    if (!window.confirm(`Sdílet profil „${name}“ s ostatními?\n\nUloží se na server a uvidí ho všichni uživatelé.`)) {
-      return;
-    }
-    await saveCurrentPromptPreset({ mode: "create", name, replacesLocalId: id });
-    setPromptPresetStatus("Profil je sdílený s ostatními.", "success");
-    return;
-  }
-  if (isServerPromptPreset(id) && canUpdatePromptPreset(id)) {
-    const message = isOwnedServerPromptPreset(id)
-      ? `Přestat sdílet profil „${name}“?\n\nOstatním uživatelům zmizí ze seznamu. Tobě zůstane lokální kopie v tomto prohlížeči.`
-      : `Profil „${name}“ patří jinému uživateli. Přestat ho sdílet?\n\nZmizí ze serveru všem, i jeho autorovi. Lokální kopie zůstane jen tobě v tomto prohlížeči.`;
-    if (!window.confirm(message)) {
-      return;
-    }
-    // Keep a local copy first so a failed server delete can never lose the prompt.
-    const localId = createLocalPromptPresetId();
-    const previousLocal = localPromptPresets;
-    localPromptPresets = [...localPromptPresets, currentPromptDraft({ id: localId, name })];
-    try {
-      persistLocalPromptPresets();
-      await deleteServerPromptPreset(id);
-    } catch (error) {
-      localPromptPresets = previousLocal;
-      try {
-        persistLocalPromptPresets();
-      } catch {
-        // Storage already refused the write; the in-memory list is restored.
-      }
-      throw error;
-    }
-    await loadPromptPresets(localId);
-    setPromptPresetStatus("Sdílení ukončeno. Profil je teď jen lokální.", "success");
-    syncSettingsDialogEditToOwners();
-  }
-}
-
-function promptEditorDirty() {
-  if (!promptEditMode) {
-    return false;
-  }
-  const preset = getPromptPresetById(activePromptPresetId);
-  if (!preset) {
-    return false;
-  }
-  return promptName.value.trim() !== String(preset.name || "").trim()
-    || promptNote.value !== String(preset.note || "")
-    || systemPrompt.value !== String(preset.system_prompt || "")
-    || userPromptTemplate.value !== String(preset.user_prompt_template || "");
-}
-
-// Leaving a profile with unsaved edits (switching profile or WP, closing
-// Settings) asks once: OK saves them, Cancel drops them. Returns false only
-// when the save failed, so the caller stays on the profile.
-async function resolvePendingPromptEdits() {
-  if (!promptEditorDirty()) {
-    return true;
-  }
-  const name = promptName.value.trim() || getPromptPresetById(activePromptPresetId)?.name || "";
-  if (!window.confirm(`Profil „${name}“ má neuložené změny. Uložit je?\n\nOK změny uloží, Zrušit je zahodí.`)) {
-    return true;
-  }
-  try {
-    // A profile switch has already moved the selects to the new choice, and the
-    // save reads them, so point them back at the profile being edited first.
-    renderPromptPresets(activePromptPresetId);
-    await saveSelectedPrompt();
-    return true;
-  } catch (error) {
-    setPromptPresetStatus(error.message, "error");
-    return false;
-  }
-}
-
-async function switchPromptPreset(presetId) {
-  if (!(await resolvePendingPromptEdits())) {
-    renderPromptPresets(activePromptPresetId);
-    return;
-  }
-  setPromptPresetStatus("");
-  applyPromptPresetById(presetId);
-}
-
-function startPromptEdit() {
-  if (!canUpdatePromptPreset(promptPreset.value)) {
-    return;
-  }
-  setPromptPresetStatus("");
-  setPromptEditMode(true);
-  systemPrompt.focus();
-}
-
-function setPromptEditMode(on) {
-  promptEditMode = on;
-  updatePromptActionButtonStates(promptPreset.value);
-  renderInlinePlaceholderDefs();
-  renderQueryTransformSettings();
-}
-
-// "Nový profil" asks for a name and whether to start from a copy of the editor
-// (new profiles are mostly small variations of an existing one, so unsaved
-// edits and the profile's own variables come along) or from a blank profile.
-function openNewPromptDialog() {
-  const baseName = promptName.value.trim() || getPromptPresetById(promptPreset.value)?.name || "";
-  newPromptName.value = baseName ? `${baseName} (kopie)` : "";
-  newPromptCopyLabel.textContent = baseName
-    ? `Kopie vybraného profilu („${baseName}“)`
-    : "Kopie vybraného profilu";
-  newPromptForm.elements.newPromptSource.value = "copy";
-  newPromptError.hidden = true;
-  newPromptDialog.hidden = false;
-  newPromptName.focus();
-  newPromptName.select();
-}
-
-function submitNewPromptDialog(event) {
-  event.preventDefault();
-  const name = newPromptName.value.trim();
-  if (!name) {
-    newPromptError.textContent = "Zadej název profilu.";
-    newPromptError.hidden = false;
-    return;
-  }
-  const blank = newPromptForm.elements.newPromptSource.value === "blank";
-  try {
-    saveCurrentPromptPresetLocally({
-      mode: "create",
-      name,
-      draft: blank
-        ? {
-            wp_id: activePromptWpId(),
-            note: "",
-            system_prompt: "",
-            user_prompt_template: BLANK_USER_PROMPT_TEMPLATE,
-            placeholders: {},
-          }
-        : null,
-    });
-  } catch (error) {
-    newPromptError.textContent = error.message;
-    newPromptError.hidden = false;
-    return;
-  }
-  newPromptDialog.hidden = true;
-  setPromptEditMode(true);
-  setPromptPresetStatus("Nový lokální profil je vytvořený. Uprav ho a potvrď tlačítkem Uložit.", "success");
-  systemPrompt.focus();
-}
-
-export function setPromptPresetStatus(message, variant = "") {
-  if (!promptPresetStatus) {
-    return;
-  }
-  promptPresetStatus.textContent = message || "";
-  promptPresetStatus.classList.toggle("success", variant === "success");
-  promptPresetStatus.classList.toggle("error", variant === "error");
-}
-
-function removeLocalPromptPreset(presetId) {
-  if (!presetId || !localPromptPresets.some((preset) => preset.id === presetId)) {
-    return;
-  }
-  localPromptPresets = localPromptPresets.filter((preset) => preset.id !== presetId);
-  persistLocalPromptPresets();
-}
-
-function createLocalPromptPresetId() {
-  const randomPart = Math.random().toString(36).slice(2, 8);
-  return `${LOCAL_PROMPT_PREFIX}${Date.now().toString(36)}-${randomPart}`;
-}
-
 // The typed shared admin password for a request without a body. It goes in a
 // header, never the URL, which ends up in access logs.
 export function adminPasswordHeaders() {
   const password = llmUnlockPassword.value.trim();
   return password ? { "X-Admin-Password": password } : {};
-}
-
-function isOwnedServerPromptPreset(presetId) {
-  if (!isServerPromptPreset(presetId)) {
-    return false;
-  }
-  const preset = promptPresets.find((item) => item.id === presetId);
-  return Boolean(preset?.mine);
-}
-
-function loadLocalPromptPresets() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LOCAL_PROMPT_PRESETS_STORAGE_KEY) || "[]");
-    return Array.isArray(raw) ? raw.map(normalizeLocalPromptPreset).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
-
-function normalizeLocalPromptPreset(item) {
-  if (!item || typeof item !== "object") {
-    return null;
-  }
-  const id = String(item.id || "");
-  const name = String(item.name || "").trim();
-  if (!id || id.startsWith("draft-") || !name) {
-    return null;
-  }
-  const normalized = {
-    id,
-    name,
-    wp_id: String(item.wp_id || appState.appSettings.default_wp || ""),
-    note: String(item.note || ""),
-    system_prompt: String(item.system_prompt || ""),
-    user_prompt_template: String(item.user_prompt_template || ""),
-    // Inline placeholder defs are passed through as-is; the inline def editor
-    // (14d) mutates them and persists via persistLocalPromptPresets().
-    placeholders: item.placeholders && typeof item.placeholders === "object" && !Array.isArray(item.placeholders)
-      ? item.placeholders
-      : {},
-  };
-  if (Object.prototype.hasOwnProperty.call(item, "query_transform")) {
-    normalized.query_transform = item.query_transform;
-  }
-  return normalized;
-}
-
-function persistLocalPromptPresets() {
-  localStorage.setItem(LOCAL_PROMPT_PRESETS_STORAGE_KEY, JSON.stringify(localPromptPresets));
-}
-
-function resetPromptEditors() {
-  resetPromptEditorValues();
-  renderPromptPresets(defaultPromptPresetId(settingsWpScope()));
-}
-
-function resetPromptEditorValues() {
-  promptEditMode = false;
-  activePromptPresetId = defaultPromptPresetId(settingsWpScope());
-  const defaultPrompt = getPromptPresetById(defaultPromptPresetId(settingsWpScope()));
-  if (defaultPrompt) {
-    promptName.value = defaultPrompt.name || "";
-    promptNote.value = defaultPrompt.note || "";
-    systemPrompt.value = defaultPrompt.system_prompt || "";
-    userPromptTemplate.value = defaultPrompt.user_prompt_template || "";
-    renderPlaceholderControls();
-    updatePromptTemplateWarning();
-  } else {
-    promptName.value = "";
-    promptNote.value = "";
-  }
-}
-
-async function deleteServerPromptPreset(presetId) {
-  const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const response = await fetch(
-    `prompt-presets/${encodeURIComponent(presetId)}?${params.toString()}`,
-    { method: "DELETE", headers: adminPasswordHeaders() },
-  );
-  if (!response.ok && response.status !== 404) {
-    const data = await safeJson(response);
-    throw new Error(data.detail || "Prompt preset delete failed");
-  }
-}
-
-function confirmPromptDelete(presetId) {
-  const name = getPromptPresetById(presetId)?.name || "";
-  let detail = "Tuto akci nelze vrátit zpět.";
-  if (isServerPromptPreset(presetId)) {
-    detail = isOwnedServerPromptPreset(presetId)
-      ? "Profil je sdílený, zmizí i ostatním uživatelům. Tuto akci nelze vrátit zpět."
-      : "Profil patří jinému uživateli a zmizí všem, i jeho autorovi. Tuto akci nelze vrátit zpět.";
-  }
-  return window.confirm(`Smazat profil „${name}“?\n\n${detail}`);
-}
-
-async function deleteSelectedPromptPreset() {
-  if (!confirmPromptDelete(promptPreset.value)) {
-    return;
-  }
-  if (isLocalPromptPreset(promptPreset.value)) {
-    localPromptPresets = localPromptPresets.filter((preset) => preset.id !== promptPreset.value);
-    persistLocalPromptPresets();
-    resetPromptEditors();
-    setPromptPresetStatus("Lokální profil byl smazán.", "success");
-    return;
-  }
-  if (!isServerPromptPreset(promptPreset.value)) {
-    return;
-  }
-  await deleteServerPromptPreset(promptPreset.value);
-  resetPromptEditors();
-  setPromptPresetStatus("Sdílený profil byl smazán.", "success");
-  await loadPromptPresets(defaultPromptPresetId(settingsWpScope()));
 }
 
 // Collection options are scoped to the active WP. Each WP currently has a

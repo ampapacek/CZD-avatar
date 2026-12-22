@@ -39,21 +39,16 @@ import {
 import {
   CUSTOM_MODEL_VALUE,
   REASONING_DEFAULT_VALUE,
-  activePromptPresetId,
-  activePromptPresetMetadata,
-  applyPromptPresetById,
   applyRetrievalSettings,
   currentRetrievalPayload,
   currentUsesSources,
   customModelAllowed,
   defaultContextWindowTokens,
-  defaultPromptPresetId,
   getWpConfig,
   loadPredefinedQuestions,
   loadProviderValues,
   normalizeProviderId,
   populateCollections,
-  promptPresetExists,
   refreshModelOptions,
   refreshReasoningEffortOptions,
   resolveWpId,
@@ -75,6 +70,13 @@ import {
   renderPlaceholderControls,
   updatePromptTemplateWarning,
 } from "./placeholders.js";
+import {
+  activePromptPresetId,
+  activePromptPresetMetadata,
+  applyPromptPresetById,
+  defaultPromptPresetId,
+  promptPresetExists,
+} from "./prompt-presets.js";
 import { appState } from "./state.js";
 
 const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");

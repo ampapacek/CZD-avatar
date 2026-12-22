@@ -3,19 +3,20 @@
 import { escapeHtml, safeJson } from "../util.js";
 import { llmUnlockPassword } from "./dom.js";
 import {
-  activePromptPresetId,
   adminPasswordHeaders,
-  canEditPromptSpecificPlaceholders,
   clearAppliedQueryTransform,
-  getPromptPresetById,
   getWpConfigs,
+  renderQueryTransformSection,
+} from "./main.js";
+import { savePromptMidEdit, setPromptPresetStatus } from "./prompt-editor.js";
+import {
+  activePromptPresetId,
+  canEditPromptSpecificPlaceholders,
+  getPromptPresetById,
   isLocalPromptPreset,
   isServerPromptPreset,
   isUnshadowedBuiltInPromptPreset,
-  renderQueryTransformSection,
-  savePromptMidEdit,
-  setPromptPresetStatus,
-} from "./main.js";
+} from "./prompt-presets.js";
 import { appState } from "./state.js";
 
 const queryTransformEnabledToggle = document.querySelector("#queryTransformEnabledToggle");

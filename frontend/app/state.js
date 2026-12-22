@@ -92,4 +92,8 @@ export const appState = {
   conversationScrollToEndOnRender: false,
   // Browser-local global placeholder defs (name -> def), loaded from localStorage.
   localPlaceholderDefs: {},
+  // Profiles are read-only in Settings until "Upravit" turns edit mode on; any
+  // (re)load of a profile turns it off again.
+  promptEditMode: false,
+  localPromptPresets: [],
 };
