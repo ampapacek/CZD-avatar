@@ -80,27 +80,6 @@ import {
   sourceScoreParts,
 } from "../sources-panel.js";
 import {
-  STORAGE_BUDGET_BYTES,
-  bytesFreed,
-  conversationBreakdown,
-  dropByIds,
-  dropOldest,
-  formatMiB,
-  historyBreakdown,
-  jsonBytes,
-  rankBySize,
-  storagePressure,
-  stripConversationReasoning,
-  stripHistoryReasoning,
-  textBytes,
-  withoutSharedEntries,
-} from "../storage-usage.js";
-import {
-  approximateLocalStorageMiB,
-  compactConversationForStorage,
-  saveJsonEntryList,
-} from "../storage.js";
-import {
   conversationQueryRewriteView,
   isTokenBudgetErrorDetail,
   removeLegacyTokenBudgetRejectedTurns,
@@ -132,6 +111,24 @@ import {
 } from "./account.js";
 import { installAnalyticsFetch, newAnalyticsId } from "./analytics.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
+import {
+  CONVERSATION_STORAGE_KEY,
+  HISTORY_STORAGE_KEY,
+  LLM_SETTINGS_STORAGE_KEY,
+  LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY,
+  LOCAL_PROMPT_PRESETS_STORAGE_KEY,
+  TOKEN_BUDGET_STORAGE_KEY,
+  clearStorageSaveFailure,
+  compactStoredConversation,
+  compactStoredHistoryEntry,
+  initBrowserStorage,
+  refreshConversationStorageStatus,
+  saveEntryListSafely,
+  saveHistoryEntriesSafely,
+  storageSaveSucceeded,
+  stripStoredChunkText,
+  trySetLocalStorageJson,
+} from "./browser-storage.js";
 import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
 import {
   accountDialog,
@@ -165,6 +162,7 @@ import {
   shareSelectedListedButton,
   sourcesEl,
   statusEl,
+  storageDialog,
   systemPrompt,
   topK,
   topKValue,
@@ -173,6 +171,12 @@ import {
 } from "./dom.js";
 import { collectionLabel } from "./labels.js";
 import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
+import {
+  initStorageDialog,
+  openStorageDialog,
+  refreshStoragePressure,
+  renderStorageDialog,
+} from "./storage-dialog.js";
 
 const form = document.querySelector("#chatForm");
 const shellEl = document.querySelector(".shell");
@@ -360,29 +364,8 @@ const conversationRequestStatus = document.querySelector("#conversationRequestSt
 // to its end even if they had scrolled up. Otherwise the thread follows new
 // text only while the reader is at its bottom.
 let conversationScrollToEndOnRender = false;
-const conversationStorageStatus = document.querySelector("#conversationStorageStatus");
-const conversationStorageStatusText = document.querySelector("#conversationStorageStatusText");
 const conversationCompatibilityStatus = document.querySelector("#conversationCompatibilityStatus");
-const legacyHistoryStorageActions = document.querySelector("#legacyHistoryStorageActions");
-const exportLegacyHistoryButton = document.querySelector("#exportLegacyHistoryButton");
-const deleteLegacyHistoryButton = document.querySelector("#deleteLegacyHistoryButton");
-const storagePressureNotice = document.querySelector("#storagePressureNotice");
-const storagePressureText = document.querySelector("#storagePressureText");
-const storagePressureOpen = document.querySelector("#storagePressureOpen");
-const storageDialog = document.querySelector("#storageDialog");
-const closeStorageButton = document.querySelector("#closeStorageButton");
-const historyStorageButton = document.querySelector("#historyStorageButton");
-const storageSummary = document.querySelector("#storageSummary");
-const storageMeterFill = document.querySelector("#storageMeterFill");
-const storagePendingWarning = document.querySelector("#storagePendingWarning");
-const storageExportPending = document.querySelector("#storageExportPending");
-const storageBreakdown = document.querySelector("#storageBreakdown");
-const storageActions = document.querySelector("#storageActions");
-const storageManualList = document.querySelector("#storageManualList");
-const storageManualCount = document.querySelector("#storageManualCount");
-const storageManualDelete = document.querySelector("#storageManualDelete");
 const storageTitle = document.querySelector("#storageTitle");
-const storageBrowserSection = document.querySelector("#storageBrowserSection");
 const historyModeSection = document.querySelector("#historyModeSection");
 const historyModeOptions = document.querySelector("#historyModeOptions");
 const historyModeStatus = document.querySelector("#historyModeStatus");
@@ -430,26 +413,13 @@ const helpDialog = document.querySelector("#helpDialog");
 const closeHelpButton = document.querySelector("#closeHelpButton");
 const themeToggle = document.querySelector("#themeToggle");
 const themeToggleLabel = document.querySelector("#themeToggleLabel");
-// History entries store placeholder choices in a `selections` map. Entries under
-// LEGACY_HISTORY_STORAGE_KEY are not loaded; conversation mode offers to export
-// and delete them while they still take up space.
-const HISTORY_STORAGE_KEY = "czdemos4ai-history-v2";
-const LEGACY_HISTORY_STORAGE_KEY = "czdemos4ai-history";
 // Display name attached to items this browser shares to /shared-history.
 const AUTHOR_NAME_STORAGE_KEY = "czdemos4ai-author-name";
-const CONVERSATION_STORAGE_KEY = "czdemos4ai-conversations";
-const LLM_SETTINGS_STORAGE_KEY = "czdemos4ai-llm-settings";
-const TOKEN_BUDGET_STORAGE_KEY = "czdemos4ai-token-budget";
-const LOCAL_PROMPT_PRESETS_STORAGE_KEY = "czdemos4ai-local-prompt-presets";
-// Browser-local global placeholder defs (name -> def). Private to this browser,
-// no password. In resolution they sit between inline (on the selected prompt) and
-// the shared server overlay: inline -> browser-local -> shared overlay -> code floor.
-const LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY = "czdemos4ai-local-placeholder-defs";
 // Where history and conversations live: "browser" (localStorage, as without
 // accounts), "server" (the account's rows) or "none" (this page only). Until
 // /settings tells which, it is "pending" and entries wait in memory.
-let historyMode = "pending";
-let pageHistory = new PageHistoryStore();
+export let historyMode = "pending";
+export let pageHistory = new PageHistoryStore();
 let serverHistoryUsageData = null;
 
 installAnalyticsFetch({ onResponse: handleAccountResponse });
@@ -461,7 +431,6 @@ const LOCAL_PROMPT_PREFIX = "local-";
 // Profiles are read-only in Settings until "Upravit" turns edit mode on; any
 // (re)load of a profile turns it off again.
 let promptEditMode = false;
-const COMPACT_STORED_CHUNK_TEXT_LIMIT = 1200;
 // System placeholders are filled by the server and never warned about; the two
 // parameter placeholders shipped in the code floor (length, custom_instructions)
 // are also "known" so they do not trigger the unknown-variable warning.
@@ -486,7 +455,7 @@ let sharedHistoryItems = [];
 // Batch mode shows the row checkboxes and the batch bar; off by default, since
 // most sharing is one item at a time from its detail.
 let historyBatchMode = false;
-const selectedShareIds = new Set();
+export const selectedShareIds = new Set();
 let lastMainSourcesLayout = null;
 let welcomeDismissed = false;
 // Collapsing conversation sources is one view preference for conversation mode,
@@ -2133,8 +2102,7 @@ conversationRewriteQuery?.addEventListener("change", () => {
   });
   renderConversationWorkspace();
 });
-exportLegacyHistoryButton?.addEventListener("click", exportLegacyHistory);
-deleteLegacyHistoryButton?.addEventListener("click", deleteLegacyHistory);
+initBrowserStorage();
 document.addEventListener("click", pulseSourceCardFromCitation);
 document.addEventListener("click", toggleCitationHighlightFromSource);
 question.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, form));
@@ -5623,461 +5591,11 @@ function updateLlmPolicyNote(policy, unlocked = false, browserApiKeyProvided = f
   llmPolicyNote.textContent = `Pro ${providerLabel} zadej API klíč v Nastavení, nebo nastav veřejné modely v .env.`;
 }
 
-function isStorageQuotaError(error) {
-  const message = String(error?.message || "").toLowerCase();
-  return (
-    error?.name === "QuotaExceededError" ||
-    error?.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-    error?.code === 22 ||
-    error?.code === 1014 ||
-    message.includes("quota")
-  );
-}
-
-function trySetLocalStorageJson(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) {
-      throw error;
-    }
-    return false;
-  }
-}
-
-const storageSaveSucceeded = new Map();
-
-function refreshConversationStorageStatus() {
-  if (!conversationStorageStatus || !conversationStorageStatusText) {
-    return;
-  }
-  let legacyHistory = "";
-  try {
-    legacyHistory = localStorage.getItem(LEGACY_HISTORY_STORAGE_KEY) || "";
-  } catch {
-    // Storage access itself may be disabled. The write failure below remains visible.
-  }
-  const messages = [];
-  if (appState.conversationStorageFailure) {
-    messages.push(appState.conversationStorageFailure);
-  }
-  if (legacyHistory) {
-    const sizeMiB = approximateLocalStorageMiB(legacyHistory).toFixed(1);
-    messages.push(
-      `Stará, už nezobrazovaná historie zabírá přibližně ${sizeMiB} MiB. `
-      + "Před smazáním ji můžete exportovat.",
-    );
-  }
-  conversationStorageStatus.hidden = messages.length === 0;
-  conversationStorageStatusText.textContent = messages.join(" ");
-  if (legacyHistoryStorageActions) {
-    legacyHistoryStorageActions.hidden = !legacyHistory;
-  }
-}
-
-function reportStorageSaveFailure(key, label) {
-  const message = "Změny se nepodařilo uložit: úložiště prohlížeče je plné. Žádná starší položka nebyla smazána. Otevřete Úložiště a uvolněte místo.";
-  console.warn(`[rag-avatar] Could not save ${label}; browser localStorage quota is full. Existing entries were preserved.`);
-  if (key === CONVERSATION_STORAGE_KEY) {
-    appState.conversationStorageFailure = message;
-    refreshConversationStorageStatus();
-  } else if (statusEl) {
-    statusEl.className = "status error";
-    statusEl.textContent = message;
-  }
-}
-
-function clearStorageSaveFailure(key) {
-  if (key !== CONVERSATION_STORAGE_KEY || !appState.conversationStorageFailure) {
-    return;
-  }
-  appState.conversationStorageFailure = "";
-  refreshConversationStorageStatus();
-}
-
-function compactStoredChunk(chunk) {
-  if (!chunk || typeof chunk !== "object") {
-    return chunk;
-  }
-  return {
-    ...chunk,
-    text: shortenText(chunk.text || "", COMPACT_STORED_CHUNK_TEXT_LIMIT),
-  };
-}
-
-// Persisted history keeps only what a source card needs — the name + link (from
-// metadata) and the score — never the passage text, which is by far the largest
-// field. The live in-memory view (currentRetrievedChunks) still has full text;
-// this only strips the localStorage copy. Detail/loaded-from-history source
-// cards therefore show title + link + score, but no excerpt/highlighting.
-function stripStoredChunkText(chunk) {
-  if (!chunk || typeof chunk !== "object") {
-    return chunk;
-  }
-  const metadata = { ...(chunk.metadata || {}) };
-  delete metadata.original_text;
-  return { ...chunk, text: "", metadata };
-}
-
-function compactStoredHistoryEntry(entry) {
-  return {
-    ...entry,
-    retrieved_chunks: (entry.retrieved_chunks || []).map(compactStoredChunk),
-    omitted_chunks: [],
-  };
-}
-
 function historyEntryWp(entry) {
   return resolveWpId(entry?.settings?.wp_id);
 }
 
-// There is no entry-count cap. When localStorage fills up nothing is
-// evicted: the entry waits in `storagePendingSaves` and the storage dialog asks
-// the user what to free (see "Browser storage pressure" below).
-function saveHistoryEntriesSafely(entries) {
-  return saveEntryListSafely(HISTORY_STORAGE_KEY, entries, compactStoredHistoryEntry, "history entries");
-}
-
-function compactStoredConversation(entry) {
-  return compactConversationForStorage(entry, {
-    chunkTextLimit: COMPACT_STORED_CHUNK_TEXT_LIMIT,
-  });
-}
-
-function saveEntryListSafely(key, entries, compactEntry, label) {
-  if (!usesBrowserHistory()) {
-    // The server copy is written in the background; a refused save is reported then.
-    storageSaveSucceeded.set(key, true);
-    return pageHistory.save(historyKindForKey(key), entries, compactEntry);
-  }
-  const result = saveJsonEntryList(localStorage, key, entries, compactEntry);
-  if (result.saved) {
-    storageSaveSucceeded.set(key, true);
-    storagePendingSaves.delete(key);
-    clearStorageSaveFailure(key);
-    scheduleStoragePressureRefresh(key);
-    return result.entries;
-  }
-
-  storageSaveSucceeded.set(key, false);
-  storagePendingSaves.set(key, (Array.isArray(entries) ? entries : []).map(compactEntry));
-  reportStorageSaveFailure(key, label);
-  scheduleStoragePressureRefresh(key);
-  return result.entries;
-}
-
-// ---------------------------------------------------------------------------
-// Browser storage pressure. localStorage is ~5 MiB; when history and
-// conversations approach it, the user is told how the space is used and asked
-// what to free. Nothing is ever dropped silently: a list that does not fit is
-// kept in `storagePendingSaves` (in memory only) until the user frees space.
-// ---------------------------------------------------------------------------
-
-const storagePendingSaves = new Map(); // storage key -> list that did not fit
-const STORAGE_KEYS_TRACKED = new Set([HISTORY_STORAGE_KEY, CONVERSATION_STORAGE_KEY]);
-const storageManualSelection = new Set(); // "h:<id>" / "c:<id>"
-let storageRefreshTimer = null;
-let storageAutoOpened = false;
-
-function storageWorkingList(key) {
-  if (storagePendingSaves.has(key)) {
-    return storagePendingSaves.get(key);
-  }
-  return key === HISTORY_STORAGE_KEY ? getHistoryEntries() : getConversationEntries();
-}
-
-function measureStorage() {
-  let otherBytes = 0;
-  try {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (STORAGE_KEYS_TRACKED.has(key)) {
-        continue;
-      }
-      otherBytes += textBytes(key) + textBytes(localStorage.getItem(key));
-    }
-  } catch {
-    // Storage may be unavailable; report what we can.
-  }
-  const history = storageWorkingList(HISTORY_STORAGE_KEY);
-  const conversations = storageWorkingList(CONVERSATION_STORAGE_KEY);
-  const historyStats = historyBreakdown(history);
-  const conversationStats = conversationBreakdown(conversations);
-  const used = otherBytes + historyStats.total + conversationStats.total;
-  return {
-    history,
-    conversations,
-    historyStats,
-    conversationStats,
-    otherBytes,
-    used,
-    pressure: storagePressure(used),
-  };
-}
-
-function scheduleStoragePressureRefresh(key) {
-  if (key && !STORAGE_KEYS_TRACKED.has(key)) {
-    return;
-  }
-  // Streaming rewrites the conversation on every update; measure once it settles.
-  window.clearTimeout(storageRefreshTimer);
-  storageRefreshTimer = window.setTimeout(() => refreshStoragePressure({ autoOpen: true }), 300);
-}
-
-function storageUsageText(measured) {
-  const percent = Math.round((measured.used / STORAGE_BUDGET_BYTES) * 100);
-  return `${formatMiB(measured.used)} z ${formatMiB(STORAGE_BUDGET_BYTES)} (${percent} %)`;
-}
-
-function refreshStoragePressure({ autoOpen = false } = {}) {
-  if (!usesBrowserHistory()) {
-    // The browser budget does not apply to history on the server or in the page.
-    if (storagePressureNotice) {
-      storagePressureNotice.hidden = true;
-    }
-    if (historyStorageButton) {
-      historyStorageButton.textContent = "Úložiště";
-      historyStorageButton.title = "Kam se ukládá historie a konverzace";
-    }
-    if (storageDialog.open) {
-      renderStorageDialog();
-    }
-    return;
-  }
-  const measured = measureStorage();
-  const pending = storagePendingSaves.size > 0;
-  if (storagePressureNotice) {
-    storagePressureNotice.hidden = !pending && measured.pressure === "ok";
-    storagePressureText.textContent = pending
-      ? "Poslední změna se nevešla do úložiště prohlížeče a zatím není uložena. Uvolněte místo."
-      : `Úložiště prohlížeče je téměř plné: ${storageUsageText(measured)}. Než se zaplní, uvolněte místo.`;
-  }
-  if (historyStorageButton) {
-    historyStorageButton.textContent = `Úložiště ${Math.round((measured.used / STORAGE_BUDGET_BYTES) * 100)} %`;
-    historyStorageButton.title = "Kolik místa v prohlížeči zabírá historie a konverzace, a jak ho uvolnit";
-  }
-  if (measured.pressure === "ok" && !pending) {
-    storageAutoOpened = false;
-  } else if (autoOpen && !storageAutoOpened && (pending || measured.pressure === "critical") && !storageDialog.open) {
-    storageAutoOpened = true;
-    storageDialog.showModal();
-  }
-  if (storageDialog.open) {
-    renderStorageDialog(measured);
-  }
-}
-
-function storageRow(label, bytes, { sub = false, count = null } = {}) {
-  return `<tr class="${sub ? "sub" : "head"}"><td>${escapeHtml(label)}</td><td class="num">${count === null ? "" : count}</td><td class="num">${formatMiB(bytes)}</td></tr>`;
-}
-
-function storagePlan(action, param) {
-  const historyKey = HISTORY_STORAGE_KEY;
-  const conversationKey = CONVERSATION_STORAGE_KEY;
-  const plans = {
-    "history-reasoning": [historyKey, (list) => stripHistoryReasoning(list, param), "reasoning z historie"],
-    "history-shared": [historyKey, (list) => withoutSharedEntries(list), "lokální kopie sdílených položek"],
-    "history-oldest": [historyKey, (list) => dropOldest(list, param), "nejstarší položky historie"],
-    "conversation-reasoning": [
-      conversationKey,
-      (list) => stripConversationReasoning(list, param),
-      "reasoning z konverzací",
-    ],
-    "conversation-oldest": [conversationKey, (list) => dropOldest(list, param), "nejstarší konverzace"],
-  };
-  const [key, transform, label] = plans[action];
-  const before = storageWorkingList(key);
-  const next = transform(before);
-  return { key, before, next, label, freed: bytesFreed(before, next), removed: before.length - next.length };
-}
-
-function renderStorageDialog(measured = null) {
-  renderHistoryModeSection();
-  const browser = usesBrowserHistory();
-  if (storageBrowserSection) {
-    storageBrowserSection.hidden = !browser;
-  }
-  if (!browser) {
-    storageSummary.textContent = historyMode === "none"
-      ? "Historie se neukládá: vydrží jen do zavření nebo obnovení stránky."
-      : "Historie a konverzace se ukládají u tvého účtu na serveru.";
-    return;
-  }
-  measured ??= measureStorage();
-  const { historyStats: h, conversationStats: c } = measured;
-  const fraction = Math.min(1, measured.used / STORAGE_BUDGET_BYTES);
-  storageSummary.textContent = `Využito ${storageUsageText(measured)}. Odhad: prohlížeč dává stránce zhruba 5 MiB.`;
-  storageMeterFill.style.width = `${(fraction * 100).toFixed(1)}%`;
-  storageMeterFill.dataset.pressure = measured.pressure;
-  storagePendingWarning.hidden = storagePendingSaves.size === 0;
-  storageBreakdown.innerHTML = `<table>
-    <thead><tr><th>Co</th><th class="num">Položek</th><th class="num">Místo</th></tr></thead>
-    <tbody>
-      ${storageRow("Historie", h.total, { count: h.count })}
-      ${storageRow("odpovědi", h.answers, { sub: true })}
-      ${storageRow("reasoning", h.reasoning, { sub: true })}
-      ${storageRow("zdroje", h.sources, { sub: true })}
-      ${storageRow("nastavení u položek", h.settings, { sub: true })}
-      ${storageRow("ostatní (otázky, rozpočty tokenů, metadata)", h.other, { sub: true })}
-      ${storageRow("z toho sdílené položky (už započteno výše)", h.sharedBytes, { sub: true, count: h.sharedCount })}
-    </tbody><tbody>
-      ${storageRow("Konverzace", c.total, { count: c.count })}
-      ${storageRow("texty zpráv", c.text, { sub: true })}
-      ${storageRow("reasoning", c.reasoning, { sub: true })}
-      ${storageRow("zdroje", c.sources, { sub: true })}
-      ${storageRow("nastavení (u konverzace a zpráv)", c.settings, { sub: true })}
-      ${storageRow("ostatní (souhrny, metadata)", c.other, { sub: true })}
-    </tbody><tbody>
-      ${storageRow("Ostatní (nastavení, prompty, stará historie)", measured.otherBytes)}
-    </tbody></table>`;
-
-  for (const row of storageActions.querySelectorAll(".storage-action")) {
-    const plan = storagePlan(row.dataset.action, Number(row.querySelector("[data-param]")?.value));
-    row.querySelector("[data-hint]").textContent = plan.removed
-      ? `Dotčených položek: ${plan.removed}, uvolní ${formatMiB(plan.freed)}.`
-      : `Uvolní ${formatMiB(plan.freed)}.`;
-    row.querySelector("[data-run]").disabled = plan.freed === 0 && plan.removed === 0;
-  }
-
-  const rows = rankBySize([
-    ...measured.history.map((entry) => ({
-      ref: `h:${entry.id}`,
-      kind: "Historie",
-      label: shortenText(entry.question, 70) || "(bez otázky)",
-      bytes: jsonBytes(entry),
-    })),
-    ...measured.conversations.map((entry) => ({
-      ref: `c:${entry.id}`,
-      kind: "Konverzace",
-      label: conversationDisplayTitle(entry),
-      bytes: jsonBytes(entry),
-    })),
-  ]);
-  const known = new Set(rows.map((row) => row.ref));
-  for (const ref of [...storageManualSelection]) {
-    if (!known.has(ref)) {
-      storageManualSelection.delete(ref);
-    }
-  }
-  storageManualList.innerHTML = rows.length
-    ? rows
-        .map(
-          (row) => `<label class="storage-manual-row">
-            <input type="checkbox" data-ref="${escapeHtml(row.ref)}"${storageManualSelection.has(row.ref) ? " checked" : ""} />
-            <span><span class="kind">${row.kind}</span>${escapeHtml(row.label)}</span>
-            <span class="size">${formatMiB(row.bytes)}</span>
-          </label>`,
-        )
-        .join("")
-    : '<p class="storage-hint" style="padding:8px 10px">Nic uloženo.</p>';
-  const selectedBytes = rows.filter((row) => storageManualSelection.has(row.ref)).reduce((sum, row) => sum + row.bytes, 0);
-  storageManualCount.textContent = storageManualSelection.size
-    ? `Vybráno ${storageManualSelection.size} (${formatMiB(selectedBytes)})`
-    : "";
-  storageManualDelete.disabled = storageManualSelection.size === 0;
-}
-
-// Writes a freed-up list back, then repaints whatever shows it.
-function commitStorageChange(changes) {
-  for (const [key, list] of changes) {
-    if (key === HISTORY_STORAGE_KEY) {
-      const saved = saveHistoryEntriesSafely(list);
-      if (!list.some((entry) => entry.id === appState.selectedHistoryId)) {
-        appState.selectedHistoryId = saved[0]?.id ?? null;
-      }
-      for (const id of [...selectedShareIds]) {
-        if (!saved.some((entry) => entry.id === id)) {
-          selectedShareIds.delete(id);
-        }
-      }
-    } else {
-      const saved = setConversationEntries(list);
-      if (!saved.some((entry) => entry.id === appState.selectedConversationId)) {
-        appState.selectedConversationId = saved[0]?.id ?? null;
-        appState.conversationSourcesView = null;
-        appState.conversationSelectedAssistantIndex = null;
-      }
-    }
-  }
-  renderHistory();
-  if (appState.activeAppMode === APP_MODE_CONVERSATION && changes.some(([key]) => key === CONVERSATION_STORAGE_KEY)) {
-    renderConversationWorkspace();
-  }
-  refreshStoragePressure();
-}
-
-storageActions?.addEventListener("click", (event) => {
-  const run = event.target.closest("[data-run]");
-  if (!run) {
-    return;
-  }
-  const row = run.closest(".storage-action");
-  const plan = storagePlan(row.dataset.action, Number(row.querySelector("[data-param]")?.value));
-  const what = plan.removed ? `${plan.removed} položek (${plan.label})` : plan.label;
-  if (!window.confirm(`Smazat ${what}? Uvolní ${formatMiB(plan.freed)}. Tuto akci nelze vrátit zpět.`)) {
-    return;
-  }
-  commitStorageChange([[plan.key, plan.next]]);
-});
-storageActions?.addEventListener("input", () => renderStorageDialog());
-
-storageManualList?.addEventListener("change", (event) => {
-  const box = event.target.closest("input[data-ref]");
-  if (!box) {
-    return;
-  }
-  if (box.checked) {
-    storageManualSelection.add(box.dataset.ref);
-  } else {
-    storageManualSelection.delete(box.dataset.ref);
-  }
-  renderStorageDialog();
-});
-
-storageManualDelete?.addEventListener("click", () => {
-  const idsOf = (prefix) =>
-    [...storageManualSelection].filter((ref) => ref.startsWith(prefix)).map((ref) => Number(ref.slice(2)));
-  const historyIds = idsOf("h:");
-  const conversationIds = idsOf("c:");
-  if (!window.confirm(`Smazat vybrané položky (${storageManualSelection.size})? Tuto akci nelze vrátit zpět.`)) {
-    return;
-  }
-  const changes = [];
-  if (historyIds.length) {
-    changes.push([HISTORY_STORAGE_KEY, dropByIds(storageWorkingList(HISTORY_STORAGE_KEY), historyIds)]);
-  }
-  if (conversationIds.length) {
-    changes.push([
-      CONVERSATION_STORAGE_KEY,
-      dropByIds(storageWorkingList(CONVERSATION_STORAGE_KEY), conversationIds),
-    ]);
-  }
-  storageManualSelection.clear();
-  commitStorageChange(changes);
-});
-
-storageExportPending?.addEventListener("click", () => {
-  const payload = {};
-  for (const [key, list] of storagePendingSaves) {
-    payload[key] = list;
-  }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `czdemos4ai-unsaved-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-});
-
-function openStorageDialog() {
-  renderStorageDialog();
-  if (!storageDialog.open) {
-    storageDialog.showModal();
-  }
-}
+initStorageDialog();
 
 // ---------------------------------------------------------------------------
 // Where history is kept. Without accounts it is always the browser. With an
@@ -6086,11 +5604,11 @@ function openStorageDialog() {
 // list is shown. See docs/accounts.md#history.
 // ---------------------------------------------------------------------------
 
-function usesBrowserHistory() {
+export function usesBrowserHistory() {
   return historyMode === "browser";
 }
 
-function historyKindForKey(key) {
+export function historyKindForKey(key) {
   return key === HISTORY_STORAGE_KEY ? "history" : "conversation";
 }
 
@@ -6233,7 +5751,7 @@ function browserEntriesMissingOnServer() {
   };
 }
 
-function renderHistoryModeSection() {
+export function renderHistoryModeSection() {
   const available = historyModeChoiceAvailable();
   if (storageTitle) {
     storageTitle.textContent = available ? "Úložiště historie" : "Úložiště prohlížeče";
@@ -6448,15 +5966,6 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", () => {
   historyPageHiding = false;
-});
-
-storagePressureOpen?.addEventListener("click", openStorageDialog);
-historyStorageButton?.addEventListener("click", openStorageDialog);
-closeStorageButton?.addEventListener("click", () => storageDialog.close());
-storageDialog?.addEventListener("click", (event) => {
-  if (event.target === storageDialog) {
-    storageDialog.close();
-  }
 });
 
 function updateCustomModelVisibility(unlocked) {
@@ -7414,7 +6923,7 @@ function autoGrowTextarea(textarea, maxHeight = 220) {
   textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
-function getConversationEntries() {
+export function getConversationEntries() {
   if (!usesBrowserHistory()) {
     return pageHistory.get("conversation");
   }
@@ -7432,7 +6941,7 @@ function readBrowserEntries(key) {
   }
 }
 
-function setConversationEntries(entries) {
+export function setConversationEntries(entries) {
   return saveEntryListSafely(
     CONVERSATION_STORAGE_KEY,
     entries,
@@ -7595,7 +7104,7 @@ function deleteConversation(id) {
   }
 }
 
-function renderConversationWorkspace() {
+export function renderConversationWorkspace() {
   const conversations = getConversationEntries();
   if (!conversations.length) {
     createConversation();
@@ -8109,40 +7618,6 @@ function setConversationSettingsPopover(open) {
   conversationSettingsToggle?.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
-function exportLegacyHistory() {
-  const raw = localStorage.getItem(LEGACY_HISTORY_STORAGE_KEY) || "";
-  if (!raw) {
-    refreshConversationStorageStatus();
-    return;
-  }
-  const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `czdemos4ai-history-legacy-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-function deleteLegacyHistory() {
-  const raw = localStorage.getItem(LEGACY_HISTORY_STORAGE_KEY) || "";
-  if (!raw) {
-    refreshConversationStorageStatus();
-    return;
-  }
-  const confirmed = window.confirm(
-    "Smazat starou místní historii? Tato data už aplikace nezobrazuje. "
-    + "Pokud je chcete zachovat, nejdříve použijte Exportovat starou historii.",
-  );
-  if (!confirmed) {
-    return;
-  }
-  localStorage.removeItem(LEGACY_HISTORY_STORAGE_KEY);
-  appState.conversationStorageFailure = "";
-  refreshConversationStorageStatus();
-}
-
 // Restore the main page's own settings after the conversation modal closes.
 function restoreMainSettings() {
   saveCurrentSettingsSession();
@@ -8157,7 +7632,7 @@ function restoreMainSettings() {
 
 // A thread is named by the question that started it; the stored title is only
 // used once it has been set to something other than the placeholder.
-function conversationDisplayTitle(conversation) {
+export function conversationDisplayTitle(conversation) {
   const stored = String(conversation?.title || "").trim();
   if (stored && stored !== "Nová konverzace") {
     return stored;
@@ -9055,7 +8530,7 @@ async function submitConversationTurn() {
   }
 }
 
-function getHistoryEntries() {
+export function getHistoryEntries() {
   if (!usesBrowserHistory()) {
     return pageHistory.get("history");
   }
@@ -9328,7 +8803,7 @@ function rerenderHistoryTab() {
   }
 }
 
-function renderHistory() {
+export function renderHistory() {
   const history = getHistoryEntries();
   // Drop selections whose entry no longer exists (deleted/cleared).
   for (const id of [...selectedShareIds]) {

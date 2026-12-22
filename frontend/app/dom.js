@@ -36,3 +36,4 @@ export const convContextWindowTokens = document.querySelector("#convContextWindo
 export const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
 export const settingsDialog = document.querySelector("#settingsDialog");
 export const accountDialog = document.querySelector("#accountDialog");
+export const storageDialog = document.querySelector("#storageDialog");
