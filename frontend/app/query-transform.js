@@ -4,7 +4,6 @@ import { queryTransformNeeded } from "../source-mode.js";
 import { escapeHtml, nullableString, safeJson } from "../util.js";
 import { newAnalyticsId } from "./analytics.js";
 import { llmProvider, llmUnlockPassword, question, statusEl } from "./dom.js";
-import { currentRetrievalEnabled } from "./main.js";
 import {
   activePromptPresetId,
   activePromptPresetMetadata,
@@ -15,6 +14,7 @@ import {
   selectedProviderApiKey,
   selectedProviderBaseUrl,
 } from "./providers.js";
+import { currentRetrievalEnabled } from "./retrieval-controls.js";
 import { appState } from "./state.js";
 
 const queryTransformSection = document.querySelector("#queryTransformSection");

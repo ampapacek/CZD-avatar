@@ -21,9 +21,9 @@ import {
   reasoningEffortField,
   showAllCuratedModels,
 } from "./dom.js";
-import { getWpConfig } from "./main.js";
 import { appState } from "./state.js";
 import { updateContextWindowForSelectedModel } from "./token-budget-fields.js";
+import { getWpConfig } from "./wp-select.js";
 
 const curatedModelFilter = document.querySelector("#curatedModelFilter");
 const curatedModelFilterNote = document.querySelector("#curatedModelFilterNote");

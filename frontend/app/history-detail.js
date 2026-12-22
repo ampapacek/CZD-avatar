@@ -36,14 +36,7 @@ import {
   showHistoryPane,
 } from "./history.js";
 import { collectionLabel } from "./labels.js";
-import {
-  applyRetrievalSettings,
-  dismissWelcome,
-  getWpConfig,
-  resolveWpId,
-  retrieverDescriptors,
-  syncCollectionWithPrompt,
-} from "./main.js";
+import { dismissWelcome } from "./main.js";
 import {
   applyPlaceholderSelections,
   globalPlaceholderDefs,
@@ -80,6 +73,11 @@ import {
   updateQueryTransformRowSelectionUi,
 } from "./query-transform.js";
 import {
+  applyRetrievalSettings,
+  retrieverDescriptors,
+  syncCollectionWithPrompt,
+} from "./retrieval-controls.js";
+import {
   bindHistorySharePanel,
   bindNoteField,
   refreshLocalSharedEntry,
@@ -96,6 +94,7 @@ import {
   withOmittedChunks,
 } from "./source-cards.js";
 import { appState } from "./state.js";
+import { getWpConfig, resolveWpId } from "./wp-select.js";
 
 export function renderHistoryDetail(entry) {
   if (appState.historyDetailEntry?.id !== entry.id) {

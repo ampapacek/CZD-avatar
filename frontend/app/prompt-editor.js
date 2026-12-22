@@ -17,7 +17,6 @@ import {
   systemPrompt,
   userPromptTemplate,
 } from "./dom.js";
-import { syncCollectionWithPrompt } from "./main.js";
 import { renderInlinePlaceholderDefs } from "./placeholder-editor.js";
 import {
   activePromptInlinePlaceholderDefs,
@@ -45,6 +44,7 @@ import {
 } from "./prompt-presets.js";
 import { adminPasswordHeaders } from "./provider-settings.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
+import { syncCollectionWithPrompt } from "./retrieval-controls.js";
 import { appState } from "./state.js";
 
 const newPromptButton = document.querySelector("#newPromptButton");

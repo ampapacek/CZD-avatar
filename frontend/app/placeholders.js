@@ -3,8 +3,8 @@
 import { escapeHtml } from "../util.js";
 import { LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY } from "./browser-storage.js";
 import { systemPrompt, userPromptTemplate } from "./dom.js";
-import { activePromptUsesSources } from "./main.js";
 import { activePromptPresetId, getPromptPresetById } from "./prompt-presets.js";
+import { activePromptUsesSources } from "./retrieval-controls.js";
 import { appState } from "./state.js";
 
 const promptSourcesNote = document.querySelector("#promptSourcesNote");

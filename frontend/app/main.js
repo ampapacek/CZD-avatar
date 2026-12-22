@@ -1,21 +1,5 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
 import { setModelDisplayNames } from "../model-display.js";
-import {
-  collectionKey,
-  findRetriever,
-  matchingCollectionKey,
-  optionValues,
-  parseCollectionKey,
-  readOptionControls,
-  renderOptionControls,
-} from "../retrieval-options.js";
-import {
-  NO_SOURCES_COLLECTION,
-  NO_SOURCES_LABEL,
-  collectionUsesSources,
-  promptUsesSources,
-  retrievalEnabled,
-} from "../source-mode.js";
 import { abandonedSourcesView, createSourcesView } from "../sources-panel.js";
 import { nextTabIndex, wpTopicLabel } from "../ui-state.js";
 import { escapeHtml, nullableString, shortenText } from "../util.js";
@@ -42,9 +26,7 @@ import {
   cancelScheduledSettingsDialogSync,
   captureSettingsSnapshot,
   flushActiveConversationSettingsPersist,
-  flushSettingsDialogEdits,
   initConversationSettingsSync,
-  scheduleActiveConversationSettingsPersist,
   syncSettingsDialogEditToOwners,
 } from "./conversation-settings-sync.js";
 import { initConversationTurn } from "./conversation-turn.js";
@@ -52,18 +34,11 @@ import { initConversationView, renderConversationWorkspace } from "./conversatio
 import { initConversations } from "./conversation.js";
 import {
   baselineSourcesEl,
-  convRetrievalCollection,
-  convRetrievalOptionsBox,
-  convTopK,
-  convWpSelect,
-  historyFilterWp,
   llmProvider,
   llmUnlockPassword,
   model,
   question,
   reasoningEffort,
-  retrievalCollection,
-  retrievalOptionsBox,
   retrieveButton,
   settingsDialog,
   sourcesEl,
@@ -75,7 +50,7 @@ import {
   wpSelect,
 } from "./dom.js";
 import { sanitizeHistorySettings, saveHistoryEntry } from "./history-data.js";
-import { initHistoryDetail, promptPresetIdFromSettings } from "./history-detail.js";
+import { initHistoryDetail } from "./history-detail.js";
 import {
   accountHistoryMode,
   activateHistoryMode,
@@ -91,11 +66,9 @@ import {
   renderInlinePlaceholderDefs,
 } from "./placeholder-editor.js";
 import {
-  applyPlaceholderSelections,
   effectivePlaceholderDefsForRequest,
   loadLocalPlaceholderDefs,
   placeholderSelections,
-  renderPlaceholderControls,
   updatePromptTemplateWarning,
 } from "./placeholders.js";
 import {
@@ -103,7 +76,6 @@ import {
   promptEditorDirty,
   resolvePendingPromptEdits,
   setPromptEditMode,
-  setPromptPresetStatus,
 } from "./prompt-editor.js";
 import {
   activePromptPresetId,
@@ -113,9 +85,7 @@ import {
   getPromptPresetById,
   loadPromptPresets,
   presetWpId,
-  promptPresetExists,
   renderPromptPresets,
-  settingsWpScope,
 } from "./prompt-presets.js";
 import {
   initProviderSettings,
@@ -137,7 +107,6 @@ import {
   selectedProviderApiKey,
   selectedProviderBaseUrl,
   syncProviderOptionsToWp,
-  wpAllowsSelectedProvider,
 } from "./providers.js";
 import {
   initQueryTransformEditor,
@@ -157,6 +126,14 @@ import {
   onRerankProgressUpdate,
   stopRerankCountdown,
 } from "./request-status.js";
+import {
+  currentRetrievalEnabled,
+  currentRetrievalOptionValues,
+  currentRetrievalPayload,
+  currentUsesSources,
+  initRetrievalControls,
+  populateCollections,
+} from "./retrieval-controls.js";
 import {
   fetchSharedItemFromUrl,
   initSharedHistory,
@@ -183,15 +160,21 @@ import {
   initTokenBudgetFields,
   populateTokenBudgetFields,
 } from "./token-budget-fields.js";
+import {
+  getWpConfig,
+  initWpSelect,
+  populateWpSelect,
+  resolveWpId,
+  restorePromptSettings,
+  syncSettingsWp,
+  wpDefaultCollectionKey,
+} from "./wp-select.js";
 
 const form = document.querySelector("#chatForm");
 const questionStatus = document.querySelector("#questionStatus");
 const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap");
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
-const settingsWpSelect = document.querySelector("#settingsWpSelect");
-const promptSourcesLockNote = document.querySelector("#promptSourcesLockNote");
-const convPromptSourcesLockNote = document.querySelector("#convPromptSourcesLockNote");
 const submitButton = document.querySelector("#submitButton");
 const cancelButton = document.querySelector("#cancelButton");
 const randomQuestionButton = document.querySelector("#randomQuestionButton");
@@ -216,169 +199,12 @@ const themeToggleLabel = document.querySelector("#themeToggleLabel");
 installAnalyticsFetch({ onResponse: handleAccountResponse });
 
 let welcomeDismissed = false;
-// The collection a prompt without {retrieved_snippets} replaced with "Bez
-// zdrojů" ({ wpId, collection }), restored when a prompt with sources returns.
-let collectionBeforePromptLock = null;
 // Prepared questions are static for a page load. Cache successful loads so a WP
 // switch can identify whether the current text is managed without another
 // request. These revisions guard asynchronous loads against stale UI updates.
-const predefinedQuestionsByWp = new Map();
+export const predefinedQuestionsByWp = new Map();
 const predefinedQuestionLoadsByWp = new Map();
 let predefinedQuestionsRenderRevision = 0;
-
-export function getWpConfigs() {
-  return Array.isArray(appState.appSettings.wps) ? appState.appSettings.wps : [];
-}
-
-export function getWpConfig(wpId) {
-  return getWpConfigs().find((wp) => wp.id === wpId) || null;
-}
-
-export function resolveWpId(wpId) {
-  const configs = getWpConfigs();
-  if (configs.some((wp) => wp.id === wpId)) {
-    return wpId;
-  }
-  if (appState.appSettings.default_wp && configs.some((wp) => wp.id === appState.appSettings.default_wp)) {
-    return appState.appSettings.default_wp;
-  }
-  return configs[0]?.id || "";
-}
-
-export function wpDefaultCollectionKey(wp) {
-  if (!wp) {
-    return "";
-  }
-  const collections = wp.collections || [];
-  const chosen = collections.find((collection) => collection.id === wp.default_collection_id) || collections[0];
-  return chosen ? collectionKey(chosen.retriever, chosen.collection) : "";
-}
-
-function populateWpSelect() {
-  const options = getWpConfigs()
-    .map((wp) => `<option value="${escapeHtml(wp.id)}">${escapeHtml(wp.label || wp.id)}</option>`)
-    .join("");
-  wpSelect.innerHTML = options;
-  wpSelect.value = appState.activeWpId;
-  if (settingsWpSelect) {
-    settingsWpSelect.innerHTML = options;
-    settingsWpSelect.value = settingsWpScope();
-  }
-  applyWpSelectorVisibility();
-}
-
-// With a single WP there is nothing to choose: every WP selector is hidden,
-// together with the block that labels it.
-function applyWpSelectorVisibility() {
-  const single = getWpConfigs().length <= 1;
-  const selectors = [
-    [wpSelect, ".topic-controls"],
-    [convWpSelect, ".field"],
-    [settingsWpSelect, ".settings-wp-section"],
-    [historyFilterWp, null],
-    [document.querySelector("#cacheWpFilter"), ".field"],
-    [document.querySelector("#cacheWarmWp"), ".field"],
-  ];
-  for (const [select, containerSelector] of selectors) {
-    const container = (containerSelector && select?.closest(containerSelector)) || select;
-    if (container) {
-      container.hidden = single;
-    }
-  }
-  // The welcome guide starts with "Vyber Oblast" only when there is a choice.
-  const guideWp = document.querySelector("#answerWelcomeGuideWp");
-  const guideSingleWp = document.querySelector("#answerWelcomeGuideSingleWp");
-  if (guideWp && guideSingleWp) {
-    guideWp.hidden = single;
-    guideSingleWp.hidden = !single;
-  }
-}
-
-// Open the Settings dialog scoped to a WP: initialize settingsWpId to the active
-// WP, reflect it in the selector, and load that WP's prompts into the editor.
-function syncSettingsWp(wpId) {
-  setPromptPresetStatus("");
-  appState.settingsWpId = resolveWpId(wpId);
-  if (settingsWpSelect) {
-    settingsWpSelect.value = appState.settingsWpId;
-  }
-  // A temporary Settings-dialog excursion to another WP must not select that
-  // WP's default prompt for the open conversation when the user comes back.
-  if (
-    appState.conversationSettingsActive
-    && settingsDialog.open
-    && appState.settingsWpId === appState.activeWpId
-    && appState.settingsDialogOwnerPromptSnapshot
-  ) {
-    restorePromptSettings(appState.settingsDialogOwnerPromptSnapshot);
-    return;
-  }
-  // Load the Settings-scoped WP's currently-selected (or default) prompt into the
-  // shared editor. Keep the loaded prompt if it already belongs to this WP.
-  const keepCurrent = presetWpId(getPromptPresetById(activePromptPresetId)) === appState.settingsWpId;
-  if (keepCurrent) {
-    // In a conversation the editor already holds that thread's prompt text, so
-    // only re-render the options; reloading the preset would discard its
-    // overrides. On the main page opening Settings still reloads the stored
-    // text over local edits, exactly as it always has.
-    if (appState.conversationSettingsActive) {
-      renderPromptPresets(activePromptPresetId);
-    } else {
-      applyPromptPresetById(activePromptPresetId);
-    }
-    return;
-  }
-  applyPromptPresetById(defaultPromptPresetId(appState.settingsWpId));
-}
-
-function restorePromptSettings(settings) {
-  const savedPromptId = promptPresetIdFromSettings(settings);
-  applyPromptPresetById(
-    promptPresetExists(savedPromptId) ? savedPromptId : defaultPromptPresetId(appState.activeWpId),
-  );
-  systemPrompt.value = String(settings.system_prompt ?? "");
-  userPromptTemplate.value = String(settings.user_prompt_template ?? "");
-  renderPlaceholderControls();
-  applyPlaceholderSelections(settings.selections);
-  updatePromptTemplateWarning();
-}
-
-// Switch the active work package: pick its default collection and prompt, which
-// in turn loads the WP's length definitions and re-renders the WP-filtered
-// prompt options. Pass explicit ids when restoring a saved conversation.
-export function selectWp(wpId, { promptId, collectionId } = {}) {
-  const previousWpId = appState.activeWpId;
-  const questionSnapshot = question.value;
-  const questionRevisionSnapshot = appState.questionEditRevision;
-  const matchesCachedPreparedQuestion = questionMatchesPreparedList(
-    questionSnapshot,
-    predefinedQuestionsByWp.get(previousWpId) || [],
-  );
-  const managedQuestionSnapshot = appState.managedQuestion?.value === questionSnapshot
-    || matchesCachedPreparedQuestion;
-  if (matchesCachedPreparedQuestion && appState.managedQuestion?.value !== questionSnapshot) {
-    appState.managedQuestion = { wpId: previousWpId, value: questionSnapshot };
-  }
-  appState.activeWpId = resolveWpId(wpId);
-  wpSelect.value = appState.activeWpId;
-  syncProviderOptionsToWp();
-  const wp = getWpConfig(appState.activeWpId);
-  // Switching WP keeps "Bez zdrojů" on; otherwise the WP's default collection.
-  const keepNoSources = !collectionId && !currentUsesSources();
-  populateCollections(
-    collectionId || (keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(wp)),
-  );
-  const targetPrompt = promptId && promptPresetExists(promptId)
-    ? promptId
-    : defaultPromptPresetId(appState.activeWpId);
-  applyPromptPresetById(targetPrompt);
-  loadPredefinedQuestions(appState.activeWpId, {
-    previousWpId,
-    questionSnapshot,
-    questionRevisionSnapshot,
-    managedQuestionSnapshot,
-  });
-}
 
 async function loadSettings() {
   const response = await fetch(`settings?${ownerQuery()}`, { analyticsAppOpen: true });
@@ -838,7 +664,7 @@ async function questionsForWp(wpId) {
   return load;
 }
 
-function questionMatchesPreparedList(value, questions) {
+export function questionMatchesPreparedList(value, questions) {
   const normalized = String(value || "").trim();
   return Boolean(normalized) && questions.some((item) => item === normalized);
 }
@@ -1121,60 +947,9 @@ initQueryTransform();
 initPromptEditor();
 question.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, form));
 
-topK.addEventListener("input", () => {
-  topKValue.value = topK.value;
-  updateSourceModeUi();
-});
+initRetrievalControls();
 
-// The retriever options of the main page and the conversation settings show
-// the same values. An edit in one box is read back and drawn into the other.
-function handleRetrievalOptionEdit(event) {
-  const box = event.currentTarget;
-  if (!event.target.dataset?.option) {
-    return;
-  }
-  const retriever = currentRetrieverDescriptor();
-  retrievalOptionState = { ...retrievalOptionState, values: readOptionControls(box, retriever) };
-  const other = box === retrievalOptionsBox ? convRetrievalOptionsBox : retrievalOptionsBox;
-  if (other) {
-    renderOptionControls(other, retriever, retrievalOptionState.values, { compact: other === convRetrievalOptionsBox });
-    updateSourceModeUi();
-  }
-  if (box === convRetrievalOptionsBox) {
-    if (event.type === "input") {
-      scheduleActiveConversationSettingsPersist();
-    } else {
-      flushActiveConversationSettingsPersist({ force: true });
-    }
-  }
-}
-
-for (const box of [retrievalOptionsBox, convRetrievalOptionsBox]) {
-  box?.addEventListener("input", handleRetrievalOptionEdit);
-  box?.addEventListener("change", handleRetrievalOptionEdit);
-}
-
-wpSelect.addEventListener("change", async () => {
-  const nextWpId = wpSelect.value;
-  if (!(await resolvePendingPromptEdits())) {
-    wpSelect.value = appState.activeWpId;
-    return;
-  }
-  selectWp(nextWpId);
-});
-settingsWpSelect?.addEventListener("change", async () => {
-  const nextWpId = settingsWpSelect.value;
-  if (!(await resolvePendingPromptEdits())) {
-    settingsWpSelect.value = settingsWpScope();
-    return;
-  }
-  flushSettingsDialogEdits();
-  syncSettingsWp(nextWpId);
-});
-retrievalCollection.addEventListener("change", () => {
-  syncRetrievalOptionsToCollection();
-  updateSourceModeUi();
-});
+initWpSelect();
 
 themeToggle.addEventListener("click", () => {
   const nextTheme = document.body.dataset.theme === "dark" ? "light" : "dark";
@@ -1230,185 +1005,6 @@ function buildRetrievePayload(overrides = {}) {
     ...activeQueryTransformPayload({ includeAnswerFlag: false }),
     ...overrides,
   };
-}
-
-// Collection options are scoped to the active WP. Each WP currently has a
-// single collection, but the data model already supports several per WP.
-export function populateCollections(currentCollection) {
-  const wp = getWpConfig(appState.activeWpId);
-  const collections = wp?.collections || [];
-  const wpGated = !wpAllowsSelectedProvider(wp);
-  const collectionOptions = collections
-    .map((collection) => {
-      const value = collectionKey(collection.retriever, collection.collection);
-      const label = collection.label || collection.collection || collection.id;
-      const disabled = wpGated ? " disabled" : "";
-      return `<option value="${escapeHtml(value)}"${disabled}>${escapeHtml(label)}</option>`;
-    })
-    .join("");
-  // "Bez zdrojů" sends nothing from a collection, so the provider restriction
-  // never disables it.
-  retrievalCollection.innerHTML = `${collectionOptions}<option value="${NO_SOURCES_COLLECTION}">${escapeHtml(NO_SOURCES_LABEL)}</option>`;
-  const options = Array.from(retrievalCollection.options);
-  const realOptions = options.filter((option) => collectionUsesSources(option.value));
-  if (currentCollection === NO_SOURCES_COLLECTION) {
-    retrievalCollection.value = NO_SOURCES_COLLECTION;
-  } else {
-    // A gated WP keeps showing its (disabled) collection rather than silently
-    // falling back to "Bez zdrojů".
-    const enabledCurrent = realOptions.find((option) => option.value === currentCollection && !option.disabled);
-    const firstEnabled = realOptions.find((option) => !option.disabled);
-    retrievalCollection.value = enabledCurrent?.value || firstEnabled?.value || realOptions[0]?.value || NO_SOURCES_COLLECTION;
-  }
-  syncRetrievalOptionsToCollection();
-  updateSourceModeUi();
-}
-
-export function currentUsesSources() {
-  return collectionUsesSources(retrievalCollection.value);
-}
-
-// The retriever whose options are drawn and their values. "Bez zdrojů" keeps
-// the last retriever, so its values come back with a collection.
-let retrievalOptionState = { retriever: null, values: {} };
-
-export function retrieverDescriptors() {
-  return appState.appSettings.retrieval?.retrievers || [];
-}
-
-function currentRetrieverDescriptor() {
-  return findRetriever(retrieverDescriptors(), retrievalOptionState.retriever);
-}
-
-function currentRetrievalOptionValues() {
-  return { ...retrievalOptionState.values };
-}
-
-function renderRetrievalOptions() {
-  const retriever = currentRetrieverDescriptor();
-  renderOptionControls(retrievalOptionsBox, retriever, retrievalOptionState.values);
-  if (convRetrievalOptionsBox) {
-    renderOptionControls(convRetrievalOptionsBox, retriever, retrievalOptionState.values, { compact: true });
-  }
-}
-
-// After the selected collection changed: a collection on another retriever
-// draws that retriever's options, keeping the values of the options both
-// have. `values` (a restored entry's) replace the current ones.
-export function syncRetrievalOptionsToCollection(values = null) {
-  const selected = parseCollectionKey(retrievalCollection.value);
-  const retrieverId = selected?.retriever ?? retrievalOptionState.retriever
-    ?? parseCollectionKey(wpDefaultCollectionKey(getWpConfig(appState.activeWpId)))?.retriever ?? null;
-  if (retrieverId === retrievalOptionState.retriever && values === null) {
-    return;
-  }
-  const retriever = findRetriever(retrieverDescriptors(), retrieverId);
-  retrievalOptionState = {
-    retriever: retrieverId,
-    values: optionValues(retriever, values ?? retrievalOptionState.values),
-  };
-  renderRetrievalOptions();
-}
-
-// A snapshot keeps where and how to retrieve, not the reranker.
-export function snapshotRetrieval({ retriever, collection, top_k: count, options }) {
-  return { retriever, collection, top_k: count, options };
-}
-
-// What the request sends as `retrieval`: the selected collection's retriever,
-// the shown options and no reranker (the browser never offers one).
-export function currentRetrievalPayload() {
-  const selected = parseCollectionKey(retrievalCollection.value);
-  return {
-    retriever: selected?.retriever ?? retrievalOptionState.retriever ?? null,
-    collection: selected?.collection ?? null,
-    top_k: Number(topK.value),
-    options: currentRetrievalOptionValues(),
-    rerank: { enabled: false },
-  };
-}
-
-// A saved `retrieval` (and whether sources were used) back into the controls.
-// A collection that is no longer offered falls back to the WP's default.
-export function applyRetrievalSettings(retrieval, useSources) {
-  const saved = retrieval || {};
-  const wp = getWpConfig(appState.activeWpId);
-  const key = useSources === false
-    ? NO_SOURCES_COLLECTION
-    : matchingCollectionKey(wp?.collections, saved) || wpDefaultCollectionKey(wp);
-  populateCollections(key);
-  if (saved.retriever && !parseCollectionKey(retrievalCollection.value)) {
-    retrievalOptionState = { ...retrievalOptionState, retriever: saved.retriever };
-  }
-  syncRetrievalOptionsToCollection(saved.options || {});
-  if (saved.top_k !== undefined && saved.top_k !== null) {
-    topK.value = Number(saved.top_k);
-    topKValue.value = topK.value;
-  }
-}
-
-// "Bez zdrojů" and zero documents both mean no retrieval at all.
-export function currentRetrievalEnabled() {
-  return retrievalEnabled({ collection: retrievalCollection.value, topK: topK.value });
-}
-
-// The prompt in the editor is the active one.
-export function activePromptUsesSources() {
-  return promptUsesSources(
-    { systemPrompt: systemPrompt.value, userPromptTemplate: userPromptTemplate.value },
-    appState.appSettings.prompt_defaults,
-  );
-}
-
-// Retrieval-only controls are pointless without sources, and a prompt without
-// {retrieved_snippets} holds Kolekce on "Bez zdrojů". The conversation twins
-// follow the main controls.
-export function updateSourceModeUi() {
-  const useSources = currentUsesSources();
-  const locked = collectionBeforePromptLock !== null;
-  retrieveButton.hidden = !currentRetrievalEnabled();
-  const optionControls = [retrievalOptionsBox, convRetrievalOptionsBox]
-    .flatMap((box) => Array.from(box?.querySelectorAll("[data-option]") || []));
-  for (const control of [topK, convTopK, ...optionControls]) {
-    if (control) {
-      control.disabled = !useSources;
-    }
-  }
-  for (const control of [retrievalCollection, convRetrievalCollection]) {
-    if (control) {
-      control.disabled = locked;
-    }
-  }
-  for (const note of [promptSourcesLockNote, convPromptSourcesLockNote]) {
-    if (note) {
-      note.hidden = !locked;
-    }
-  }
-}
-
-// Called whenever the active prompt changes (picked, loaded or edited): a
-// prompt without {retrieved_snippets} holds Kolekce on "Bez zdrojů" and locks
-// it; the next prompt with sources restores the collection it replaced (the
-// WP's default after a WP switch).
-export function syncCollectionWithPrompt() {
-  const preset = getPromptPresetById(activePromptPresetId);
-  const usesSources = !preset || presetWpId(preset) !== appState.activeWpId || activePromptUsesSources();
-  if (!usesSources) {
-    if (currentUsesSources()) {
-      collectionBeforePromptLock = { wpId: appState.activeWpId, collection: retrievalCollection.value };
-      populateCollections(NO_SOURCES_COLLECTION);
-      return;
-    }
-    collectionBeforePromptLock ??= { wpId: appState.activeWpId, collection: NO_SOURCES_COLLECTION };
-  } else if (collectionBeforePromptLock !== null) {
-    const previous = collectionBeforePromptLock;
-    collectionBeforePromptLock = null;
-    populateCollections(
-      previous.wpId === appState.activeWpId ? previous.collection : wpDefaultCollectionKey(getWpConfig(appState.activeWpId)),
-    );
-    return;
-  }
-  updateSourceModeUi();
 }
 
 function applyTheme(theme) {

@@ -36,19 +36,7 @@ import {
   currentPromptPresetLabelFromSettings,
   promptPresetIdFromSettings,
 } from "./history-detail.js";
-import {
-  applyRetrievalSettings,
-  currentRetrievalPayload,
-  currentUsesSources,
-  getWpConfig,
-  loadPredefinedQuestions,
-  populateCollections,
-  resolveWpId,
-  snapshotRetrieval,
-  syncRetrievalOptionsToCollection,
-  updateSourceModeUi,
-  wpDefaultCollectionKey,
-} from "./main.js";
+import { loadPredefinedQuestions } from "./main.js";
 import {
   applyPlaceholderSelections,
   effectivePlaceholderDefsForRequest,
@@ -75,6 +63,15 @@ import {
   syncProviderOptionsToWp,
   updateCustomModelVisibility,
 } from "./providers.js";
+import {
+  applyRetrievalSettings,
+  currentRetrievalPayload,
+  currentUsesSources,
+  populateCollections,
+  snapshotRetrieval,
+  syncRetrievalOptionsToCollection,
+  updateSourceModeUi,
+} from "./retrieval-controls.js";
 import { appState } from "./state.js";
 import {
   defaultContextWindowTokens,
@@ -82,6 +79,7 @@ import {
   setContextWindowTokensValue,
   updateModelContextWindowNote,
 } from "./token-budget-fields.js";
+import { getWpConfig, resolveWpId, wpDefaultCollectionKey } from "./wp-select.js";
 
 const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");
 const conversationSettingsClose = document.querySelector("#conversationSettingsClose");

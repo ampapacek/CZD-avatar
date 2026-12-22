@@ -17,12 +17,13 @@ import {
   systemPrompt,
   userPromptTemplate,
 } from "./dom.js";
-import { getWpConfig, getWpConfigs, resolveWpId, syncCollectionWithPrompt } from "./main.js";
 import { renderInlinePlaceholderDefs } from "./placeholder-editor.js";
 import { renderPlaceholderControls, updatePromptTemplateWarning } from "./placeholders.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { clearAppliedQueryTransform, renderQueryTransformSection } from "./query-transform.js";
+import { syncCollectionWithPrompt } from "./retrieval-controls.js";
 import { appState } from "./state.js";
+import { getWpConfig, getWpConfigs, resolveWpId } from "./wp-select.js";
 
 const promptNameField = document.querySelector("#promptNameField");
 const promptNoteField = document.querySelector("#promptNoteField");

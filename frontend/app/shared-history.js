@@ -24,7 +24,6 @@ import {
   setHistoryTab,
   showHistoryPane,
 } from "./history.js";
-import { getWpConfig, resolveWpId, selectWp } from "./main.js";
 import { adminPasswordHeaders } from "./provider-settings.js";
 import {
   bindNoteField,
@@ -37,6 +36,7 @@ import {
   syncLocalEntriesFromSharedItem,
 } from "./sharing.js";
 import { appState } from "./state.js";
+import { getWpConfig, resolveWpId, selectWp } from "./wp-select.js";
 
 let selectedSharedId = null;
 let sharedHistoryItems = [];

@@ -24,7 +24,6 @@ import {
   showAllCuratedModels,
   statusEl,
 } from "./dom.js";
-import { getWpConfig, populateCollections } from "./main.js";
 import { renderPlaceholderControls } from "./placeholders.js";
 import { renderPromptPresets, updatePromptActionButtonStates } from "./prompt-presets.js";
 import {
@@ -49,8 +48,10 @@ import {
   updateCustomModelVisibility,
 } from "./providers.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
+import { populateCollections } from "./retrieval-controls.js";
 import { appState } from "./state.js";
 import { updateContextWindowForSelectedModel } from "./token-budget-fields.js";
+import { getWpConfig } from "./wp-select.js";
 
 const unlockModelsButton = document.querySelector("#unlockModelsButton");
 const logoutAdminButton = document.querySelector("#logoutAdminButton");

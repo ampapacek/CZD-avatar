@@ -23,10 +23,10 @@ import {
 import { getHistoryEntries } from "./history-data.js";
 import { promptPresetLabelFromSettings, renderHistoryDetail } from "./history-detail.js";
 import { renderHistoryBrowserNotice } from "./history-mode.js";
-import { getWpConfigs, resolveWpId } from "./main.js";
 import { loadSharedHistory, renderSharedHistory } from "./shared-history.js";
 import { renderAuthorName, setHistoryShareStatus, syncedSharedIds } from "./sharing.js";
 import { appState } from "./state.js";
+import { getWpConfigs, resolveWpId } from "./wp-select.js";
 
 const historyButton = document.querySelector("#historyButton");
 const clearHistoryButton = document.querySelector("#clearHistoryButton");
