@@ -9,7 +9,7 @@ import {
   stripStoredChunkText,
 } from "./browser-storage.js";
 import { pageHistory, usesBrowserHistory } from "./history-mode.js";
-import { renderHistory } from "./main.js";
+import { renderHistory } from "./history.js";
 import { appState } from "./state.js";
 
 export function getConversationEntries() {

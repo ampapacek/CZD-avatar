@@ -99,6 +99,7 @@ describe("conversationFromSingleTurn", () => {
 describe("continue-in-conversation wiring", () => {
   const appSource = readFileSync("frontend/app/main.js", "utf8");
   const answerViewSource = readFileSync("frontend/app/answer-view.js", "utf8");
+  const detailSource = readFileSync("frontend/app/history-detail.js", "utf8");
 
   it("offers the action beside the other answer actions, hidden until there is one", () => {
     const document = new JSDOM(readFileSync("app/static/index.html", "utf8")).window.document;
@@ -128,9 +129,9 @@ describe("continue-in-conversation wiring", () => {
     expect(runQueryBody.indexOf("appState.currentAnswerContinuation = {"))
       .toBeGreaterThan(runQueryBody.indexOf('mode: "retrieve"'));
 
-    const restoreBody = appSource.slice(
-      appSource.indexOf("function restoreAnswerFromHistoryEntry(entry)"),
-      appSource.indexOf("function formatHistoryTime(timestamp)"),
+    const restoreBody = detailSource.slice(
+      detailSource.indexOf("function restoreAnswerFromHistoryEntry(entry)"),
+      detailSource.indexOf("function initHistoryDetail()"),
     );
     expect(restoreBody).toContain("appState.currentAnswerContinuation = continuationFromStoredEntry(entry);");
   });

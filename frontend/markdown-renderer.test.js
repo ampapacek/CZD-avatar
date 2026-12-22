@@ -123,6 +123,7 @@ describe("application integration", () => {
     const answerViewSource = readFileSync("frontend/app/answer-view.js", "utf8");
     expect(answerViewSource).toContain('answerEl.innerHTML = renderMarkdown(text, appState.currentAnswerSources, "main-source")');
     expect(appSource).toContain('renderMarkdown(message.content || "", message.sources || [], "conversation-source")');
-    expect(appSource).toContain('renderMarkdown(entry.answer, sources, "history-source")');
+    const detailSource = readFileSync("frontend/app/history-detail.js", "utf8");
+    expect(detailSource).toContain('renderMarkdown(entry.answer, sources, "history-source")');
   });
 });

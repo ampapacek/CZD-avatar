@@ -13,14 +13,9 @@ import {
   shareSelectedListedButton,
 } from "./dom.js";
 import { findHistoryEntry, getHistoryEntries, mutateLocalHistoryEntry } from "./history-data.js";
+import { renderHistoryDetail } from "./history-detail.js";
 import { historyModeChoiceAvailable } from "./history-mode.js";
-import {
-  activeHistoryTab,
-  formatHistoryTime,
-  renderHistory,
-  renderHistoryDetail,
-  selectedShareIds,
-} from "./main.js";
+import { activeHistoryTab, formatHistoryTime, renderHistory, selectedShareIds } from "./history.js";
 import {
   bindSharedLinkRow,
   deleteSharedItem,

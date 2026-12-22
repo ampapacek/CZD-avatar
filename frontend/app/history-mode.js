@@ -27,14 +27,12 @@ import {
 } from "./browser-storage.js";
 import { accountDialog, statusEl, storageDialog } from "./dom.js";
 import { readBrowserEntries } from "./history-data.js";
+import { activeHistoryTab, renderHistory, selectedShareIds } from "./history.js";
 import {
   activeConversationController,
-  activeHistoryTab,
   applyConversationSettings,
   ensureSelectedConversation,
   renderConversationWorkspace,
-  renderHistory,
-  selectedShareIds,
 } from "./main.js";
 import { setHistoryShareStatus } from "./sharing.js";
 import { appState } from "./state.js";

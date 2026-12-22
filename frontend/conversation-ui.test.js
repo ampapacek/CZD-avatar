@@ -166,13 +166,14 @@ describe("conversation mode is a view, not a dialog", () => {
   it("enlarges the collapsed settings chips and resolves current profile names first", () => {
     const css = readFileSync("app/static/styles.css", "utf8");
     const appSource = readFileSync("frontend/app/main.js", "utf8");
-    const historyBody = appSource.slice(
-      appSource.indexOf("function promptPresetLabelFromSettings(settings)"),
-      appSource.indexOf("function currentPromptPresetLabelFromSettings(settings)"),
+    const detailSource = readFileSync("frontend/app/history-detail.js", "utf8");
+    const historyBody = detailSource.slice(
+      detailSource.indexOf("function promptPresetLabelFromSettings(settings)"),
+      detailSource.indexOf("function currentPromptPresetLabelFromSettings(settings)"),
     );
-    const chipBody = appSource.slice(
-      appSource.indexOf("function currentPromptPresetLabelFromSettings(settings)"),
-      appSource.indexOf("function wpLabelFromSettings(settings)"),
+    const chipBody = detailSource.slice(
+      detailSource.indexOf("function currentPromptPresetLabelFromSettings(settings)"),
+      detailSource.indexOf("function wpLabelFromSettings(settings)"),
     );
 
     expect(css).toMatch(/\.conversation-chips\[aria-expanded="false"\] \.conversation-chip/);
@@ -184,7 +185,7 @@ describe("conversation mode is a view, not a dialog", () => {
     expect(appSource).toContain(
       'currentPromptPresetLabelFromSettings(settings) : "", "Profil", false',
     );
-    expect(appSource).toContain(
+    expect(detailSource).toContain(
       '${renderSetting("Prompt", promptPresetLabelFromSettings(entry.settings))}',
     );
   });
@@ -312,7 +313,7 @@ describe("the assistant turn is prose, not a bubble", () => {
 });
 
 describe("chips for a conversation stored before the current settings version", () => {
-  const appSource = readFileSync("frontend/app/main.js", "utf8");
+  const appSource = readFileSync("frontend/app/main.js", "utf8").replace(/^export /gm, "");
   const chipSource = appSource.slice(
     appSource.indexOf("function updateConversationChips(conversation) {"),
     appSource.indexOf("function modelDisplayName(rawModel) {"),

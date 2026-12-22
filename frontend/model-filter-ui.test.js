@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { modelDisplayLabels } from "./model-display.js";
 import { modelSelectorView, restoredModel } from "./model-filter.js";
 
-const source = readFileSync("frontend/app/main.js", "utf8");
+const source = readFileSync("frontend/app/main.js", "utf8").replace(/^export /gm, "");
 
 // Run the actual selector functions and change listeners with the real
 // filter modules and page markup. Stub only unrelated settings, token-budget and API work.

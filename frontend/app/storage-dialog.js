@@ -33,12 +33,8 @@ import {
   setConversationEntries,
 } from "./history-data.js";
 import { historyMode, renderHistoryModeSection, usesBrowserHistory } from "./history-mode.js";
-import {
-  conversationDisplayTitle,
-  renderConversationWorkspace,
-  renderHistory,
-  selectedShareIds,
-} from "./main.js";
+import { renderHistory, selectedShareIds } from "./history.js";
+import { conversationDisplayTitle, renderConversationWorkspace } from "./main.js";
 import { APP_MODE_CONVERSATION, appState } from "./state.js";
 
 const storagePressureNotice = document.querySelector("#storagePressureNotice");

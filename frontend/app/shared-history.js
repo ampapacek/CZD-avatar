@@ -5,27 +5,31 @@ import { showCopyStatus } from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { historyDetail, historyDialog, historyList, llmUnlockPassword } from "./dom.js";
 import {
-  activeHistoryTab,
-  adminPasswordHeaders,
   applyHistoryEntryToForm,
-  applyHistoryFilters,
-  bindHistoryGroupToggles,
-  continueStoredEntryButton,
-  continueStoredEntryInConversation,
-  formatHistoryTime,
-  getWpConfig,
-  historyFilters,
   mountHistoryDetailSources,
   renderHistoryAnswer,
   renderHistoryDocuments,
-  renderHistoryGroups,
   renderHistoryQueryTransform,
-  renderHistoryRowNote,
   renderHistorySettings,
-  resolveWpId,
-  selectWp,
+} from "./history-detail.js";
+import {
+  activeHistoryTab,
+  applyHistoryFilters,
+  bindHistoryGroupToggles,
+  formatHistoryTime,
+  historyFilters,
+  renderHistoryGroups,
+  renderHistoryRowNote,
   setHistoryTab,
   showHistoryPane,
+} from "./history.js";
+import {
+  adminPasswordHeaders,
+  continueStoredEntryButton,
+  continueStoredEntryInConversation,
+  getWpConfig,
+  resolveWpId,
+  selectWp,
 } from "./main.js";
 import {
   bindNoteField,

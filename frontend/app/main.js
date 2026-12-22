@@ -16,13 +16,6 @@ import {
   conversationTurnRailSignature as turnRailSignature,
   conversationTurnTarget,
 } from "../conversation-turns.js";
-import {
-  HISTORY_GROUPINGS,
-  HISTORY_PERIODS,
-  facetOptions,
-  filterHistory,
-  groupHistory,
-} from "../history-filters.js";
 import { renderMarkdown } from "../markdown-renderer.js";
 import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
 import { modelSelectorView, restoredModel } from "../model-filter.js";
@@ -86,7 +79,6 @@ import {
   formatTokenCount,
   initAnswerView,
   renderAnswer,
-  renderBudgetNotes,
   renderReasoning,
   renderTokenBudgetDetails,
   showCopyStatus,
@@ -101,7 +93,6 @@ import {
   TOKEN_BUDGET_STORAGE_KEY,
   initBrowserStorage,
   refreshConversationStorageStatus,
-  saveHistoryEntriesSafely,
   storageSaveSucceeded,
   trySetLocalStorageJson,
 } from "./browser-storage.js";
@@ -118,12 +109,8 @@ import {
   conversationView,
   copyAnswerStatus,
   customModel,
-  historyBatchToggle,
-  historyDetail,
   historyDialog,
   historyFilterWp,
-  historyFiltersToggle,
-  historyList,
   llmProvider,
   llmUnlockPassword,
   model,
@@ -136,8 +123,6 @@ import {
   retrievalOptionsBox,
   retrieveButton,
   settingsDialog,
-  shareSelectedLinkButton,
-  shareSelectedListedButton,
   sourcesEl,
   statusEl,
   systemPrompt,
@@ -148,20 +133,25 @@ import {
 } from "./dom.js";
 import {
   getConversationEntries,
-  getHistoryEntries,
   sanitizeHistorySettings,
   saveHistoryEntry,
   setConversationEntries,
 } from "./history-data.js";
+import {
+  currentPromptPresetLabelFromSettings,
+  initHistoryDetail,
+  promptPresetIdFromSettings,
+  promptPresetNoteFromSettings,
+  savedRetrieverId,
+} from "./history-detail.js";
 import {
   accountHistoryMode,
   activateHistoryMode,
   historyModeChoiceAvailable,
   initHistoryMode,
   renderAccountHistoryMode,
-  renderHistoryBrowserNotice,
 } from "./history-mode.js";
-import { collectionLabel } from "./labels.js";
+import { activeHistoryTab, initHistory, renderHistory } from "./history.js";
 import {
   formatTimingLabel,
   onRerankProgressUpdate,
@@ -170,25 +160,14 @@ import {
 import {
   fetchSharedItemFromUrl,
   initSharedHistory,
-  loadSharedHistory,
   openSharedItemFromUrl,
-  renderSharedHistory,
 } from "./shared-history.js";
 import {
-  bindHistorySharePanel,
-  bindNoteField,
   getLocalAuthorName,
   initSharing,
-  refreshLocalSharedEntry,
   renderAnswerShare,
-  renderAuthorName,
-  renderHistorySharePanel,
-  renderHistoryShareToggle,
-  renderNoteField,
   saveAccountAuthorName,
-  saveHistoryEntryNote,
   setHistoryShareStatus,
-  syncedSharedIds,
 } from "./sharing.js";
 import {
   chunksToSources,
@@ -328,23 +307,6 @@ const answerWelcomeGuide = document.querySelector("#answerWelcomeGuide");
 const modeSingleButton = document.querySelector("#modeSingleButton");
 const modeConversationButton = document.querySelector("#modeConversationButton");
 const workspaceEl = document.querySelector(".workspace");
-const historyButton = document.querySelector("#historyButton");
-const clearHistoryButton = document.querySelector("#clearHistoryButton");
-const closeHistoryButton = document.querySelector("#closeHistoryButton");
-const historyTabMine = document.querySelector("#historyTabMine");
-const historyTabShared = document.querySelector("#historyTabShared");
-const historyBatchBar = document.querySelector("#historyBatchBar");
-const historyBatchCount = document.querySelector("#historyBatchCount");
-const historySelectShownButton = document.querySelector("#historySelectShownButton");
-const deleteSelectedButton = document.querySelector("#deleteSelectedButton");
-const historyFilterText = document.querySelector("#historyFilterText");
-const historyFilterAuthor = document.querySelector("#historyFilterAuthor");
-const historyFilterPrompt = document.querySelector("#historyFilterPrompt");
-const historyFilterModel = document.querySelector("#historyFilterModel");
-const historyFilterPeriod = document.querySelector("#historyFilterPeriod");
-const historyFilterGroup = document.querySelector("#historyFilterGroup");
-const historyFilterCount = document.querySelector("#historyFilterCount");
-const historyBackButton = document.querySelector("#historyBackButton");
 const conversationList = document.querySelector("#conversationList");
 const conversationMeta = document.querySelector("#conversationMeta");
 const conversationMessageList = document.querySelector("#conversationMessageList");
@@ -424,22 +386,15 @@ const CODE_FLOOR_PLACEHOLDERS = new Set(["length", "custom_instructions"]);
 const SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE = "Proměnné jde upravit jen u vlastního profilu v režimu úprav (tlačítko „Upravit“). Vestavěný nebo cizí profil si nejdřív zkopíruj tlačítkem „Nový profil“.";
 const SAVE_PROMPT_BEFORE_QUERY_TRANSFORM_MESSAGE = "Úpravu dotazu jde měnit jen u vlastního profilu v režimu úprav (tlačítko „Upravit“). Vestavěný nebo cizí profil si nejdřív zkopíruj tlačítkem „Nový profil“.";
 const UNLOCK_BUILTIN_QUERY_TRANSFORM_MESSAGE = "Transformaci vestavěného profilu může upravit administrátor. Nejdřív aktivuj admin přístup.";
-const CUSTOM_MODEL_VALUE = "__custom__";
+export const CUSTOM_MODEL_VALUE = "__custom__";
 
-// History dialog tab ("mine" = local localStorage, "shared" = server) plus the
-// state backing the Shared tab and the local multi-select-to-share flow.
-export let activeHistoryTab = "mine";
-// Batch mode shows the row checkboxes and the batch bar; off by default, since
-// most sharing is one item at a time from its detail.
-let historyBatchMode = false;
-export const selectedShareIds = new Set();
 let welcomeDismissed = false;
 // Collapsing conversation sources is one view preference for conversation mode,
 // independent of the single-question shell's sources-collapsed class.
 let conversationSourcesCollapsed = false;
 // Per-action UI state for the inline "Upravit dotaz" rows, keyed by action id.
 // Rebuilt whenever the question text or the resolved set of actions changes.
-let queryTransformRowState = {};
+export let queryTransformRowState = {};
 let promptPresets = [];
 let localPromptPresets = [];
 let activePromptPresetId = "";
@@ -474,11 +429,11 @@ let llmSettingsState = {
   admin_password: "",
 };
 
-function normalizeProviderId(providerId) {
+export function normalizeProviderId(providerId) {
   return String(providerId || "").trim().toLowerCase();
 }
 
-function getWpConfigs() {
+export function getWpConfigs() {
   return Array.isArray(appState.appSettings.wps) ? appState.appSettings.wps : [];
 }
 
@@ -590,7 +545,7 @@ function buildQueryTransformRowsDom(config) {
   updateQueryTransformRowSelectionUi();
 }
 
-function updateQueryTransformRowSelectionUi() {
+export function updateQueryTransformRowSelectionUi() {
   queryTransformRowsEl?.querySelectorAll("[data-action-row]").forEach((row) => {
     const actionId = row.dataset.actionRow;
     const isSelected = actionId === appState.queryTransformSelectedActionId;
@@ -633,7 +588,7 @@ function setRowCollapsed(actionId, collapsed) {
 // Selecting a transform collapses the others down to just their header, so
 // the user isn't juggling several open result boxes at once; each stays
 // reachable by expanding it again (and re-running it re-selects it).
-function collapseOtherRows(selectedActionId) {
+export function collapseOtherRows(selectedActionId) {
   Object.keys(queryTransformRowState).forEach((id) => {
     setRowCollapsed(id, id !== selectedActionId);
   });
@@ -666,7 +621,7 @@ function syncAppliedQueryTransformFromRow(actionId) {
 // Shared by a live run (executeQueryTransformRow) and restoring a history entry
 // (applyHistoryEntryToForm): pushes a resolved result into both the row's state
 // and its DOM so the two paths render identically.
-function applyQueryTransformRowResult(actionId, resultText, useForAnswer) {
+export function applyQueryTransformRowResult(actionId, resultText, useForAnswer) {
   const state = queryTransformRowState[actionId];
   if (!state) {
     return;
@@ -780,7 +735,7 @@ async function executeQueryTransformRow(
   }
 }
 
-function renderQueryTransformSection() {
+export function renderQueryTransformSection() {
   if (!queryTransformSection) {
     return;
   }
@@ -1692,7 +1647,7 @@ async function loadPredefinedQuestions(
 
 const WELCOME_EXAMPLE_COUNT = 3;
 
-function dismissWelcome() {
+export function dismissWelcome() {
   welcomeDismissed = true;
   if (answerWelcome) {
     answerWelcome.hidden = true;
@@ -1895,94 +1850,9 @@ settingsDialog.addEventListener("close", () => {
 settingsDialog.addEventListener("input", scheduleSettingsDialogSync);
 settingsDialog.addEventListener("change", () => queueMicrotask(flushSettingsDialogEdits));
 
-historyButton.addEventListener("click", () => {
-  syncedSharedIds.clear();
-  renderAuthorName();
-  historyFilters.wp = appState.activeWpId;
-  setHistoryFiltersOpen(false);
-  setHistoryTab("mine");
-  historyDialog.showModal();
-});
-// On a narrow screen the list and the detail are two screens and the filters
-// fold away behind one button; on a wide one the CSS ignores both states.
-export function showHistoryPane(pane) {
-  historyDialog.dataset.pane = pane === "detail" ? "detail" : "list";
-  if (pane === "detail") {
-    historyDetail.scrollTop = 0;
-  }
-}
-
-function setHistoryFiltersOpen(open) {
-  historyDialog.dataset.filters = open ? "open" : "";
-  historyFiltersToggle?.setAttribute("aria-expanded", open ? "true" : "false");
-}
-
-historyFiltersToggle?.addEventListener("click", () => {
-  setHistoryFiltersOpen(historyDialog.dataset.filters !== "open");
-});
-historyBackButton?.addEventListener("click", () => {
-  showHistoryPane("list");
-  historyList.querySelector(".history-item.active")?.scrollIntoView({ block: "nearest" });
-});
-closeHistoryButton.addEventListener("click", () => {
-  historyDialog.close();
-});
+initHistory();
 initSharedHistory();
 initSharing();
-historyDialog.addEventListener("click", (event) => {
-  if (event.target === historyDialog) {
-    historyDialog.close();
-  }
-});
-for (const [element, field] of [
-  [historyFilterWp, "wp"],
-  [historyFilterAuthor, "author"],
-  [historyFilterPrompt, "prompt"],
-  [historyFilterModel, "model"],
-  [historyFilterPeriod, "period"],
-  [historyFilterGroup, "groupBy"],
-]) {
-  element?.addEventListener("change", () => {
-    historyFilters[field] = element.value;
-    rerenderHistoryTab();
-  });
-}
-historyFilterText?.addEventListener("input", () => {
-  historyFilters.text = historyFilterText.value;
-  rerenderHistoryTab();
-});
-historyTabMine.addEventListener("click", () => setHistoryTab("mine"));
-historyTabShared.addEventListener("click", () => setHistoryTab("shared"));
-historyBatchToggle?.addEventListener("click", () => {
-  setHistoryBatchMode(!historyBatchMode);
-});
-historySelectShownButton?.addEventListener("click", () => {
-  const shownIds = applyHistoryFilters(getHistoryEntries()).filtered.map((entry) => entry.id);
-  const allSelected = shownIds.length > 0 && shownIds.every((id) => selectedShareIds.has(id));
-  for (const id of shownIds) {
-    if (allSelected) {
-      selectedShareIds.delete(id);
-    } else {
-      selectedShareIds.add(id);
-    }
-  }
-  renderHistory();
-});
-deleteSelectedButton?.addEventListener("click", () => {
-  const history = getHistoryEntries();
-  const selected = history.filter((entry) => selectedShareIds.has(entry.id));
-  if (!selected.length) {
-    return;
-  }
-  const sharedCount = selected.filter((entry) => entry.shared_id).length;
-  const warning = sharedCount ? `\n\n${sharedCount} z nich je sdílených; ty zůstanou sdílené, dokud nezrušíš sdílení.` : "";
-  if (!window.confirm(`Smazat ${selected.length} vybraných položek z historie?${warning}`)) {
-    return;
-  }
-  saveHistoryEntriesSafely(history.filter((entry) => !selectedShareIds.has(entry.id)));
-  selectedShareIds.clear();
-  renderHistory();
-});
 
 modeSingleButton?.addEventListener("click", () => {
   setAppMode(APP_MODE_SINGLE);
@@ -2074,18 +1944,6 @@ conversationQuestion.addEventListener("input", () => autoGrowTextarea(conversati
 if (conversationSubmitShortcut) {
   conversationSubmitShortcut.textContent = isMacPlatform() ? "\u2318" : "Ctrl";
 }
-
-// Deletes only what the filter shows, so other WPs' history survives.
-clearHistoryButton.addEventListener("click", () => {
-  const history = getHistoryEntries();
-  const shownIds = new Set(applyHistoryFilters(history).filtered.map((entry) => entry.id));
-  if (!shownIds.size || !window.confirm(`Smazat ${shownIds.size} zobrazených položek historie?`)) {
-    return;
-  }
-  saveHistoryEntriesSafely(history.filter((entry) => !shownIds.has(entry.id)));
-  appState.selectedHistoryId = null;
-  renderHistory();
-});
 
 topK.addEventListener("input", () => {
   topKValue.value = topK.value;
@@ -2480,7 +2338,7 @@ function populateCustomProviderFields() {
     : "Uložit klíč pro vlastního providera";
 }
 
-function persistLlmSettings() {
+export function persistLlmSettings() {
   const providerId = normalizeProviderId(llmProvider.value);
   const providerSettings = { ...(llmSettingsState.provider_settings || {}) };
   const selectedSettings = { ...(providerSettings[providerId] || {}) };
@@ -2595,7 +2453,7 @@ function splitModelList(value) {
     .filter(Boolean);
 }
 
-function customModelAllowed(provider = selectedProviderConfig()) {
+export function customModelAllowed(provider = selectedProviderConfig()) {
   return Boolean(provider?.id === CUSTOM_PROVIDER_ID || appState.llmModelsUnlocked || selectedProviderApiKey(provider?.id).trim());
 }
 
@@ -3253,7 +3111,7 @@ function populateProviderOptions(providers, currentProvider) {
 // Rebuild the provider options after a WP change. The preferred provider (by
 // default the user's saved choice) comes back when it is allowed again;
 // otherwise the first allowed provider is used.
-function syncProviderOptionsToWp(preferredProvider = llmSettingsState.selected_provider || llmProvider.value) {
+export function syncProviderOptionsToWp(preferredProvider = llmSettingsState.selected_provider || llmProvider.value) {
   const before = llmProvider.value;
   populateProviderOptions(getLlmProviders(appState.appSettings), preferredProvider);
   if (llmProvider.value !== before) {
@@ -3280,7 +3138,7 @@ function providerPublicModels(provider = selectedProviderConfig(), settings = ap
   return publicModels.filter((model) => providerModels.has(model));
 }
 
-function loadProviderValues(providerId, { preferStored = false } = {}) {
+export function loadProviderValues(providerId, { preferStored = false } = {}) {
   const provider = getLlmProviders(appState.appSettings).find((item) => item.id === providerId) || null;
   const providerSettings = (llmSettingsState.provider_settings || {})[providerId] || {};
   const baseUrl = preferStored && providerSettings.base_url ? providerSettings.base_url : provider?.base_url || "";
@@ -3324,7 +3182,7 @@ function selectedModelValue() {
   return model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value;
 }
 
-function refreshModelOptions(settings = appState.appSettings, { currentModel: forcedModel = null } = {}) {
+export function refreshModelOptions(settings = appState.appSettings, { currentModel: forcedModel = null } = {}) {
   // Every change of admin access ends up here.
   renderCacheButton();
   const provider = selectedProviderConfig(settings);
@@ -3384,7 +3242,7 @@ const BLANK_USER_PROMPT_TEMPLATE = "Otázka:\n{question}\n\nNalezený kontext:\n
 
 // Merged effective global placeholder defs from /settings (DEFAULT_PLACEHOLDERS
 // overlaid by placeholders.json), keyed by name.
-function globalPlaceholderDefs() {
+export function globalPlaceholderDefs() {
   const records = Array.isArray(appState.appSettings.placeholders) ? appState.appSettings.placeholders : [];
   const defs = {};
   for (const record of records) {
@@ -4462,7 +4320,7 @@ placeholderDefForm?.addEventListener("submit", (event) => event.preventDefault()
 
 // Re-render the main-page controls for the active prompt and reset every value to
 // its resolved def default. Called on every prompt switch and on prompt-text edits.
-function renderPlaceholderControls() {
+export function renderPlaceholderControls() {
   activePlaceholderDefs = resolveActivePlaceholderDefs();
   placeholderSelections = {};
   if (!activePlaceholderContainer) {
@@ -4519,7 +4377,7 @@ function cssAttrEscape(value) {
 // Apply saved history selections on top of freshly rendered controls: keep values
 // for placeholders that still exist, ignore those whose placeholder is gone, and
 // leave the def default where a saved value is missing.
-function applyPlaceholderSelections(savedSelections) {
+export function applyPlaceholderSelections(savedSelections) {
   const saved = savedSelections && typeof savedSelections === "object" ? savedSelections : {};
   for (const [name, def] of Object.entries(activePlaceholderDefs)) {
     if (!Object.prototype.hasOwnProperty.call(saved, name)) {
@@ -4540,7 +4398,7 @@ function applyPlaceholderSelections(savedSelections) {
   }
 }
 
-function updatePromptTemplateWarning() {
+export function updatePromptTemplateWarning() {
   const unknownVariables = unknownPromptVariables([
     systemPrompt.value,
     userPromptTemplate.value,
@@ -4605,7 +4463,7 @@ async function loadPromptPresets(selectedId = activePromptPresetId || defaultPro
   applyPromptPresetById(selectedId);
 }
 
-function renderPromptPresets(selectedId = activePromptPresetId || defaultPromptPresetId()) {
+export function renderPromptPresets(selectedId = activePromptPresetId || defaultPromptPresetId()) {
   const resolvedId = normalizePromptPresetId(selectedId);
   // The main-page select lists the active WP's prompts; the Settings select lists
   // the Settings-scoped WP's prompts (defaults to activeWpId until the user
@@ -4652,7 +4510,7 @@ function renderPromptPresetSelect(selectEl, selectedId, wpId = appState.activeWp
   selectEl.title = promptPresetNote(getPromptPresetById(selectEl.value));
 }
 
-function promptPresetNote(preset) {
+export function promptPresetNote(preset) {
   return String(preset?.note || "").trim();
 }
 
@@ -4668,11 +4526,11 @@ function presetWpId(preset) {
   return wpId || resolveWpId("");
 }
 
-function promptPresetExists(presetId) {
+export function promptPresetExists(presetId) {
   return Boolean(getPromptPresetById(presetId));
 }
 
-function normalizePromptPresetId(presetId) {
+export function normalizePromptPresetId(presetId) {
   if (presetId === LEGACY_DEFAULT_PROMPT_PRESET_ID) {
     return defaultPromptPresetId();
   }
@@ -4836,12 +4694,12 @@ function allBuiltInPromptPresets() {
   return getWpConfigs().flatMap((wp) => wpBuiltInPromptPresets(wp));
 }
 
-function defaultPromptPresetId(wpId = appState.activeWpId) {
+export function defaultPromptPresetId(wpId = appState.activeWpId) {
   const wp = getWpConfig(wpId);
   return wp?.default_prompt_id || wpBuiltInPromptPresets(wp)[0]?.id || "";
 }
 
-function getPromptPresetById(presetId) {
+export function getPromptPresetById(presetId) {
   if (presetId === LEGACY_DEFAULT_PROMPT_PRESET_ID) {
     return getPromptPresetById(defaultPromptPresetId());
   }
@@ -4851,7 +4709,7 @@ function getPromptPresetById(presetId) {
     || null;
 }
 
-function applyPromptPresetById(presetId) {
+export function applyPromptPresetById(presetId) {
   newPromptDialog.hidden = true;
   promptEditMode = false;
   const resolvedId = normalizePromptPresetId(presetId);
@@ -5352,7 +5210,7 @@ function currentUsesSources() {
 // the last retriever, so its values come back with a collection.
 let retrievalOptionState = { retriever: null, values: {} };
 
-function retrieverDescriptors() {
+export function retrieverDescriptors() {
   return appState.appSettings.retrieval?.retrievers || [];
 }
 
@@ -5410,7 +5268,7 @@ function currentRetrievalPayload() {
 
 // A saved `retrieval` (and whether sources were used) back into the controls.
 // A collection that is no longer offered falls back to the WP's default.
-function applyRetrievalSettings(retrieval, useSources) {
+export function applyRetrievalSettings(retrieval, useSources) {
   const saved = retrieval || {};
   const wp = getWpConfig(appState.activeWpId);
   const key = useSources === false
@@ -5470,7 +5328,7 @@ function updateSourceModeUi() {
 // prompt without {retrieved_snippets} holds Kolekce on "Bez zdrojů" and locks
 // it; the next prompt with sources restores the collection it replaced (the
 // WP's default after a WP switch).
-function syncCollectionWithPrompt() {
+export function syncCollectionWithPrompt() {
   const preset = getPromptPresetById(activePromptPresetId);
   const usesSources = !preset || presetWpId(preset) !== appState.activeWpId || activePromptUsesSources();
   if (!usesSources) {
@@ -5522,15 +5380,11 @@ function updateLlmPolicyNote(policy, unlocked = false, browserApiKeyProvided = f
   llmPolicyNote.textContent = `Pro ${providerLabel} zadej API klíč v Nastavení, nebo nastav veřejné modely v .env.`;
 }
 
-function historyEntryWp(entry) {
-  return resolveWpId(entry?.settings?.wp_id);
-}
-
 initStorageDialog();
 
 initHistoryMode();
 
-function updateCustomModelVisibility(unlocked) {
+export function updateCustomModelVisibility(unlocked) {
   // The options show compact names, so the exact id goes in the tooltip.
   model.title = model.value === CUSTOM_MODEL_VALUE ? "" : model.value;
   if (!customModelField) {
@@ -5658,7 +5512,7 @@ function continueInConversation(
 
 // A stored answer (local entry or shared item) as a turn to continue. Fields
 // an older entry never recorded come from the current main-page settings.
-function continuationFromStoredEntry(entry) {
+export function continuationFromStoredEntry(entry) {
   return continuationFromHistoryEntry(entry, {
     baseSettings: currentMainSettings(),
     title: shortenText(entry?.question || "", 64),
@@ -6594,7 +6448,7 @@ function updateConversationChips(conversation) {
 
 // Compact model label for display; the raw id stays available as a tooltip.
 // Uses the select's collision-aware labels when the model is offered there.
-function modelDisplayName(rawModel) {
+export function modelDisplayName(rawModel) {
   const raw = String(rawModel || "").trim();
   return conversationModelLabelMap().get(raw) || shortenModelName(raw);
 }
@@ -7174,7 +7028,7 @@ function sameModelId(requestedModel, upstreamModel) {
   return shortenModelName(requestedModel) === shortenModelName(upstreamModel);
 }
 
-function formatModelUsageLabel(requestedModel, upstreamModel) {
+export function formatModelUsageLabel(requestedModel, upstreamModel) {
   const requested = modelDisplayName(requestedModel);
   const upstream = modelDisplayName(upstreamModel);
   if (requested && upstream && requested !== upstream && !sameModelId(requestedModel, upstreamModel)) {
@@ -7184,7 +7038,7 @@ function formatModelUsageLabel(requestedModel, upstreamModel) {
 }
 
 // The untouched ids behind formatModelUsageLabel, for a tooltip.
-function rawModelUsageLabel(requestedModel, upstreamModel) {
+export function rawModelUsageLabel(requestedModel, upstreamModel) {
   const requested = String(requestedModel || "").trim();
   const upstream = String(upstreamModel || "").trim();
   if (requested && upstream && requested !== upstream && !sameModelId(requested, upstream)) {
@@ -7193,811 +7047,7 @@ function rawModelUsageLabel(requestedModel, upstreamModel) {
   return requested || upstream || "";
 }
 
-// --- History filter bar --------------------------------------------------------
-// One filter state serves both tabs. The WP filter is reset to the active WP each
-// time the dialog opens; "" in any field means "any".
-export const historyFilters = { wp: "", text: "", author: "", prompt: "", model: "", period: "all", groupBy: "none" };
-const collapsedHistoryGroups = new Set();
-const HISTORY_GROUP_LABELS = { none: "Neseskupovat", day: "Podle dne", question: "Podle otázky", author: "Podle autora", prompt: "Podle profilu", model: "Podle modelu" };
-const HISTORY_PERIOD_LABELS = { all: "Kdykoli", today: "Dnes", "7d": "Posledních 7 dní", "30d": "Posledních 30 dní" };
-
-// Shared items are dated (and sorted) by share time, local ones by generation.
-function historyFacets(entry) {
-  return {
-    wp: historyEntryWp(entry),
-    question: entry.question || "",
-    author: activeHistoryTab === "shared" ? entry.author_name || "Anonym" : "",
-    prompt: promptPresetLabelFromSettings(entry.settings) || "",
-    model: modelDisplayName(entry.model_used || entry.settings?.model),
-    time: activeHistoryTab === "shared" ? entry.shared_at || "" : entry.createdAt || "",
-    text: [entry.question, entry.answer, entry.note, entry.author_name].join("\n"),
-  };
-}
-
-function historyDayLabel(timestamp) {
-  const date = new Date(timestamp || "");
-  return Number.isNaN(date.getTime())
-    ? "Bez data"
-    : date.toLocaleDateString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric", year: "numeric" });
-}
-
-function fillHistoryFilterSelect(select, values, allLabel, field) {
-  if (!select) {
-    return;
-  }
-  if (historyFilters[field] && !values.includes(historyFilters[field])) {
-    historyFilters[field] = "";
-  }
-  select.innerHTML = [`<option value="">${escapeHtml(allLabel)}</option>`]
-    .concat(values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`))
-    .join("");
-  select.value = historyFilters[field];
-}
-
-// Rebuilds the bar's options from the current tab's items (author/prompt/model
-// offer only values present in the selected WP), then filters and groups.
-export function applyHistoryFilters(items) {
-  const shared = activeHistoryTab === "shared";
-  if (historyFilterWp) {
-    historyFilterWp.innerHTML = getWpConfigs()
-      .map((wp) => `<option value="${escapeHtml(wp.id)}">${escapeHtml(wp.label || wp.id)}</option>`)
-      .concat(`<option value="">Všechny oblasti</option>`)
-      .join("");
-    historyFilterWp.value = historyFilters.wp;
-  }
-  const inWp = filterHistory(items, historyFacets, { wp: historyFilters.wp });
-  fillHistoryFilterSelect(historyFilterAuthor, facetOptions(inWp, historyFacets, "author"), "Všichni autoři", "author");
-  fillHistoryFilterSelect(historyFilterPrompt, facetOptions(inWp, historyFacets, "prompt"), "Všechny profily", "prompt");
-  fillHistoryFilterSelect(historyFilterModel, facetOptions(inWp, historyFacets, "model"), "Všechny modely", "model");
-  if (historyFilterAuthor) {
-    historyFilterAuthor.hidden = !shared;
-  }
-  if (!shared && historyFilters.groupBy === "author") {
-    historyFilters.groupBy = "none";
-  }
-  if (historyFilterGroup) {
-    historyFilterGroup.innerHTML = HISTORY_GROUPINGS
-      .filter((key) => shared || key !== "author")
-      .map((key) => `<option value="${key}">${escapeHtml(HISTORY_GROUP_LABELS[key])}</option>`)
-      .join("");
-    historyFilterGroup.value = historyFilters.groupBy;
-  }
-  if (historyFilterPeriod && !historyFilterPeriod.options.length) {
-    historyFilterPeriod.innerHTML = HISTORY_PERIODS
-      .map((key) => `<option value="${key}">${escapeHtml(HISTORY_PERIOD_LABELS[key])}</option>`)
-      .join("");
-  }
-  if (historyFilterPeriod) {
-    historyFilterPeriod.value = historyFilters.period;
-  }
-  if (historyFilterText && historyFilterText.value !== historyFilters.text) {
-    historyFilterText.value = historyFilters.text;
-  }
-
-  const filtered = filterHistory(items, historyFacets, historyFilters);
-  if (historyFilterCount) {
-    historyFilterCount.textContent = `${filtered.length} z ${items.length}`;
-  }
-  if (historyFiltersToggle) {
-    historyFiltersToggle.textContent =
-      filtered.length < items.length ? `Filtry · ${filtered.length} z ${items.length}` : "Filtry";
-  }
-  const groups = groupHistory(filtered, historyFacets, historyFilters.groupBy, {
-    emptyLabel: "—",
-    dayLabel: historyDayLabel,
-    otherLabel: "Ostatní (položené jednou)",
-  });
-  return { filtered, groups };
-}
-
-export function renderHistoryGroups(groups, rowHtml) {
-  if (groups.length === 1 && !groups[0].label) {
-    return groups[0].items.map(rowHtml).join("");
-  }
-  return groups
-    .map((group) => {
-      const key = `${historyFilters.groupBy}:${group.key}`;
-      return `
-        <details class="history-group" data-group-key="${escapeHtml(key)}" ${collapsedHistoryGroups.has(key) ? "" : "open"}>
-          <summary>${escapeHtml(group.label)} <span class="history-group-count">${group.items.length}</span></summary>
-          <div class="history-group-items">${group.items.map(rowHtml).join("")}</div>
-        </details>
-      `;
-    })
-    .join("");
-}
-
-// Collapsed groups stay collapsed across the re-render a row click causes.
-export function bindHistoryGroupToggles() {
-  for (const details of historyList.querySelectorAll(".history-group")) {
-    details.addEventListener("toggle", () => {
-      if (details.open) {
-        collapsedHistoryGroups.delete(details.dataset.groupKey);
-      } else {
-        collapsedHistoryGroups.add(details.dataset.groupKey);
-      }
-    });
-  }
-}
-
-function rerenderHistoryTab() {
-  if (activeHistoryTab === "shared") {
-    renderSharedHistory();
-  } else {
-    renderHistory();
-  }
-}
-
-export function renderHistory() {
-  const history = getHistoryEntries();
-  // Drop selections whose entry no longer exists (deleted/cleared).
-  for (const id of [...selectedShareIds]) {
-    if (!history.some((entry) => entry.id === id)) {
-      selectedShareIds.delete(id);
-    }
-  }
-  const { filtered, groups } = applyHistoryFilters(history);
-  updateHistoryBatchBar(filtered);
-  if (!filtered.length) {
-    historyList.innerHTML = history.length
-      ? `<p class="history-empty">Filtru neodpovídá žádná položka.</p>`
-      : `<p class="history-empty">Zatím tu nejsou žádné uložené dotazy.</p>`;
-    historyDetail.innerHTML = `<p class="history-empty">Vyber položku z historie.</p>`;
-    return;
-  }
-
-  if (!filtered.some((entry) => entry.id === appState.selectedHistoryId)) {
-    appState.selectedHistoryId = filtered[0].id;
-  }
-
-  // Each row is a wrapper holding the batch checkbox as a SIBLING of the clickable
-  // button (a checkbox must never be nested inside a <button>).
-  historyList.innerHTML = renderHistoryGroups(
-    groups,
-    (entry) => `
-        <div class="history-row">
-          ${
-            historyBatchMode
-              ? `<input type="checkbox" class="history-select" data-history-id="${entry.id}" ${selectedShareIds.has(entry.id) ? "checked" : ""} aria-label="Vybrat" />`
-              : ""
-          }
-          <button class="history-item ${entry.id === appState.selectedHistoryId ? "active" : ""}" type="button" data-history-id="${entry.id}">
-            <strong>${escapeHtml(entry.question)}</strong>
-            <span>${entry.mode === "retrieve" ? "Pouze zdroje" : "Odpověď"} · ${entry.sourceCount} zdrojů${entry.shared_id ? ` · <span class="history-shared-badge">${entry.shared_visibility === "link" ? "Sdíleno odkazem" : "Sdíleno"}</span>` : ""}</span>
-            ${renderHistoryRowNote(entry.note)}
-            <span>${formatHistoryTime(entry.createdAt)}</span>
-          </button>
-        </div>
-      `,
-  );
-  bindHistoryGroupToggles();
-
-  for (const item of historyList.querySelectorAll(".history-item")) {
-    item.addEventListener("click", () => {
-      appState.selectedHistoryId = Number(item.dataset.historyId);
-      renderHistory();
-      showHistoryPane("detail");
-    });
-  }
-
-  for (const checkbox of historyList.querySelectorAll(".history-select")) {
-    checkbox.addEventListener("change", () => {
-      const id = Number(checkbox.dataset.historyId);
-      if (checkbox.checked) {
-        selectedShareIds.add(id);
-      } else {
-        selectedShareIds.delete(id);
-      }
-      updateHistoryBatchBar();
-    });
-  }
-
-  const selectedEntry = filtered.find((entry) => entry.id === appState.selectedHistoryId) || filtered[0];
-  renderHistoryDetail(selectedEntry);
-}
-
-export function renderHistoryRowNote(note) {
-  const text = String(note || "").trim();
-  return text ? `<span class="history-row-note">${escapeHtml(shortenText(text, 90))}</span>` : "";
-}
-
-function setHistoryBatchMode(enabled) {
-  historyBatchMode = Boolean(enabled);
-  if (!historyBatchMode) {
-    selectedShareIds.clear();
-  }
-  historyBatchToggle?.setAttribute("aria-pressed", historyBatchMode ? "true" : "false");
-  historyBatchToggle?.classList.toggle("active", historyBatchMode);
-  renderHistory();
-}
-
-function updateHistoryBatchBar(filtered = null) {
-  if (!historyBatchBar) {
-    return;
-  }
-  historyBatchBar.hidden = !historyBatchMode || activeHistoryTab !== "mine";
-  if (historyBatchBar.hidden) {
-    return;
-  }
-  filtered ??= applyHistoryFilters(getHistoryEntries()).filtered;
-  const count = selectedShareIds.size;
-  historyBatchCount.textContent = `Vybráno ${count}`;
-  shareSelectedListedButton.disabled = count === 0;
-  shareSelectedLinkButton.disabled = count === 0;
-  deleteSelectedButton.disabled = count === 0;
-  clearHistoryButton.disabled = filtered.length === 0;
-  const allSelected = filtered.length > 0 && filtered.every((entry) => selectedShareIds.has(entry.id));
-  historySelectShownButton.textContent = allSelected ? "Zrušit výběr" : "Vybrat zobrazené";
-  historySelectShownButton.disabled = filtered.length === 0;
-}
-
-// `loadShared: false` switches to the Shared tab without fetching the list, for
-// a caller that renders what it already has and loads the list itself.
-export function setHistoryTab(tab, { loadShared = true } = {}) {
-  activeHistoryTab = tab === "shared" ? "shared" : "mine";
-  const mine = activeHistoryTab === "mine";
-  showHistoryPane("list");
-  historyTabMine.classList.toggle("active", mine);
-  historyTabShared.classList.toggle("active", !mine);
-  historyTabMine.setAttribute("aria-selected", mine ? "true" : "false");
-  historyTabShared.setAttribute("aria-selected", mine ? "false" : "true");
-  // Batch sharing and deletion only apply to the local history.
-  if (historyBatchToggle) {
-    historyBatchToggle.hidden = !mine;
-  }
-  updateHistoryBatchBar();
-  setHistoryShareStatus("");
-  renderHistoryBrowserNotice();
-  if (mine) {
-    renderHistory();
-  } else if (loadShared) {
-    loadSharedHistory();
-  }
-}
-
-export function renderHistoryDetail(entry) {
-  if (appState.historyDetailEntry?.id !== entry.id) {
-    appState.historySharePanelEntryId = null;
-  }
-  appState.historyDetailEntry = entry;
-  historyDetail.innerHTML = `
-    <div class="history-detail-header">
-      <div>
-        <h3>${escapeHtml(entry.question)}</h3>
-        <p>${entry.mode === "retrieve" ? "Pouze vyhledání zdrojů" : "Vygenerovaná odpověď"} · ${formatHistoryTime(entry.createdAt)}${
-          entry.shared_id
-            ? ` <span class="history-shared-badge">${entry.shared_visibility === "link" ? "Sdíleno jen odkazem" : "Sdíleno všem"}</span>`
-            : ""
-        }</p>
-      </div>
-      <div class="history-detail-actions">
-        <button id="reuseHistoryButton" type="button">Načíst do formuláře</button>
-        ${continueStoredEntryButton(entry)}
-        <button id="deleteHistoryEntryButton" type="button" class="history-unshare">Smazat</button>
-      </div>
-    </div>
-    ${renderHistoryQueryTransform(entry)}
-    <section class="history-block history-note-block">
-      <h4>Poznámka</h4>
-      ${renderNoteField(entry.note, entry.note_edited_at, entry.shared_id ? "Poznámka ke sdílené položce…" : "Volitelná poznámka; při sdílení se sdílí s položkou…")}
-    </section>
-    ${renderHistorySettings(entry)}
-    ${renderHistoryAnswer(entry, { share: true })}
-    ${renderHistoryDocuments(entry, { share: true })}
-  `;
-
-  bindHistorySharePanel(entry);
-  bindNoteField(historyDetail.querySelector(".history-note-block"), (note) => saveHistoryEntryNote(entry.id, note));
-
-  historyDetail.querySelector("#reuseHistoryButton")?.addEventListener("click", () => {
-    applyHistoryEntryToForm(entry);
-    historyDialog.close();
-  });
-  historyDetail
-    .querySelector("#continueHistoryButton")
-    ?.addEventListener("click", () => continueStoredEntryInConversation(entry));
-
-  historyDetail.querySelector("#deleteHistoryEntryButton")?.addEventListener("click", () => {
-    const warning = entry.shared_id ? "\n\nSdílená položka zůstane sdílená, dokud nezrušíš sdílení." : "";
-    if (!window.confirm(`Smazat tuto položku z historie?${warning}`)) {
-      return;
-    }
-    const remainingHistory = getHistoryEntries().filter((item) => item.id !== entry.id);
-    const { filtered } = applyHistoryFilters(getHistoryEntries());
-    const index = filtered.findIndex((item) => item.id === entry.id);
-    saveHistoryEntriesSafely(remainingHistory);
-    const next = filtered[index + 1] || filtered[index - 1];
-    appState.selectedHistoryId = next ? next.id : null;
-    renderHistory();
-    showHistoryPane("list");
-  });
-
-  mountHistoryDetailSources(entry);
-  refreshLocalSharedEntry(entry);
-}
-
-export function renderHistoryQueryTransform(entry) {
-  const originalQuestion = String(entry.original_question || entry.question || "").trim();
-  const retrievalQuery = String(entry.retrieval_query || entry.settings?.retrieval_query || "").trim();
-  if (!retrievalQuery || retrievalQuery === originalQuestion) {
-    return "";
-  }
-  const usedForAnswer = Boolean(
-    entry.use_retrieval_query_for_answer ?? entry.settings?.use_retrieval_query_for_answer,
-  );
-  return `
-    <section class="history-block">
-      <h4>Upravený dotaz pro vyhledávání</h4>
-      <p class="history-question">${escapeHtml(retrievalQuery)}</p>
-      <p class="field-note">${
-        usedForAnswer
-          ? "Upravený dotaz byl použit také pro generování odpovědi."
-          : "Pro generování odpovědi byl použit původní dotaz."
-      }</p>
-    </section>
-  `;
-}
-
-// "Použitá nastavení" starts collapsed so the answer sits higher; once opened
-// it stays open for the next entries (and across re-renders) until closed.
-let historySettingsOpen = false;
-
-historyDetail?.addEventListener(
-  "toggle",
-  (event) => {
-    if (event.target.matches?.("[data-history-settings]")) {
-      historySettingsOpen = event.target.open;
-    }
-  },
-  true,
-);
-
-// Shared between local (renderHistoryDetail) and server (renderSharedHistoryDetail)
-// detail panes, which order them differently: the answer, the "Použitá
-// nastavení" section with the Feature-2 verbatim prompt toggle, and the sources
-// placeholder (#historySources, filled by mountHistoryDetailSources after
-// innerHTML is set). `share` adds the Sdílet toggle and its panel (local
-// entries only): beside the copy buttons, or atop the documents when there is
-// no answer to copy.
-function historyEntrySources(entry) {
-  const chunks = entry.retrieved_chunks || [];
-  return (entry.sources && entry.sources.length ? entry.sources : chunksToSources(chunks)) || [];
-}
-
-export function renderHistoryAnswer(entry, { share = false } = {}) {
-  if (!entry.answer) {
-    return "";
-  }
-  const sources = historyEntrySources(entry);
-  return `
-    <section class="history-block">
-      <h4>Odpověď</h4>
-      <div class="answer-actions">
-        <button type="button" class="ghost-button" data-copy-scope="history">Kopírovat odpověď</button>
-        ${sources.length ? `<button type="button" class="ghost-button" data-copy-scope="history" data-copy-sources="1">Kopírovat se zdroji</button>` : ""}
-        ${share ? renderHistoryShareToggle(entry) : ""}
-        <span class="copy-status" role="status" aria-live="polite"></span>
-      </div>
-      ${share ? renderHistorySharePanel(entry) : ""}
-      ${renderStoredReasoning(entry.reasoning)}
-      <div class="history-answer">${renderMarkdown(entry.answer, sources, "history-source")}</div>
-    </section>
-  `;
-}
-
-// A stored trace opens collapsed, like a finished live answer's.
-function renderStoredReasoning(reasoning) {
-  const text = String(reasoning || "").trim();
-  if (!text) {
-    return "";
-  }
-  return `<details class="reasoning-panel">
-      <summary>Uvažování modelu</summary>
-      <pre class="reasoning-text">${escapeHtml(text)}</pre>
-    </details>`;
-}
-
-function historyCollectionLabel(settings) {
-  if (settings?.use_sources === false) {
-    return NO_SOURCES_LABEL;
-  }
-  const retrieval = settings?.retrieval;
-  if (retrieval?.collection) {
-    return collectionLabel(retrieval.collection);
-  }
-  // A retriever that is one corpus: the WP collection on it.
-  const collection = (appState.appSettings.wps || [])
-    .flatMap((wp) => wp.collections || [])
-    .find((item) => retrieval?.retriever && item.retriever === retrieval.retriever && !item.collection);
-  return collection?.label || retrieval?.retriever || null;
-}
-
-// The retriever a saved request searched. One saved before retrievers were
-// named has only its collection, which the WP collections know.
-function savedRetrieverId(settings) {
-  const retrieval = settings?.retrieval;
-  if (retrieval?.retriever) {
-    return retrieval.retriever;
-  }
-  const collection = (appState.appSettings.wps || [])
-    .flatMap((wp) => wp.collections || [])
-    .find((item) => retrieval?.collection && item.collection === retrieval.collection);
-  return collection?.retriever || null;
-}
-
-function retrieverLabel(id) {
-  return findRetriever(retrieverDescriptors(), id)?.label || id;
-}
-
-// The saved retriever options, each under its label when the retriever still
-// describes it.
-function renderRetrievalOptionSettings(settings) {
-  const retrieval = settings?.retrieval || {};
-  const retriever = findRetriever(retrieverDescriptors(), savedRetrieverId(settings));
-  return Object.entries(retrieval.options || {})
-    .map(([name, value]) => {
-      const label = retriever?.options?.find((option) => option.name === name)?.label || name;
-      return renderSetting(label, typeof value === "boolean" ? (value ? "ano" : "ne") : value);
-    })
-    .join("");
-}
-
-export function renderHistorySettings(entry) {
-  const modelId = entry.model_used || entry.settings?.model;
-  // Local entries say createdAt, shared ones created_at; both mark when the
-  // answer was generated, as opposed to shared_at.
-  const generatedAt = entry.createdAt || entry.created_at || "";
-  const settingsSummary = [promptPresetLabelFromSettings(entry.settings), formatModelUsageLabel(modelId, entry.upstream_model)]
-    .filter((part) => part && part !== "—")
-    .join(" · ");
-  return `
-    <details class="history-settings" data-history-settings ${historySettingsOpen ? "open" : ""}>
-      <summary>
-        <h4>Použitá nastavení</h4>
-        ${settingsSummary ? `<span class="history-settings-summary">${escapeHtml(settingsSummary)}</span>` : ""}
-      </summary>
-      <div class="history-settings-body">
-      <div class="settings-grid">
-        ${renderSetting("WP", wpLabelFromSettings(entry.settings))}
-        ${renderSetting("Prompt", promptPresetLabelFromSettings(entry.settings))}
-        ${renderSetting("Kolekce", historyCollectionLabel(entry.settings))}
-        ${renderPromptNoteSetting(entry.settings)}
-        ${renderPlaceholderSettings(entry.settings)}
-        ${renderSetting("Poskytovatel", entry.settings?.llm_provider)}
-        ${renderSetting("Model", formatModelUsageLabel(modelId, entry.upstream_model), rawModelUsageLabel(modelId, entry.upstream_model))}
-        ${entry.cache_hit
-          ? renderSetting("Doba odpovědi", "z mezipaměti")
-          : renderSetting("Doba odpovědi", entry.response_time_seconds ? `${entry.response_time_seconds}s` : null)}
-        ${renderSetting("Vygenerováno", generatedAt ? formatHistoryTime(generatedAt) : null)}
-        ${entry.shared_at ? renderSetting("Sdíleno", formatHistoryTime(entry.shared_at)) : ""}
-      </div>
-      <details class="history-technical">
-        <summary>Technická nastavení</summary>
-        <div class="settings-grid">
-          ${renderSetting("Model (přesný název)", rawModelUsageLabel(modelId, entry.upstream_model))}
-          ${renderSetting("LLM endpoint", entry.settings?.llm_base_url)}
-          ${renderSetting("Pouze zdroje", entry.mode === "retrieve" ? "ano" : "ne")}
-          ${renderSetting("Vyhledávání", retrieverLabel(savedRetrieverId(entry.settings)))}
-          ${renderSetting("Top-k", entry.settings?.retrieval?.top_k)}
-          ${renderSetting("Context window", entry.token_budget?.context_window_tokens || entry.settings?.context_window_tokens)}
-          ${renderSetting("Tokenů ve zdrojích", entry.token_budget?.estimated_source_tokens)}
-          ${renderRetrievalOptionSettings(entry.settings)}
-        </div>
-      </details>
-      ${renderVerbatimPromptDetails(entry.settings)}
-      </div>
-    </details>
-  `;
-}
-
-export function renderHistoryDocuments(entry, { share = false } = {}) {
-  return `
-    <section class="history-block">
-      <h4>Nalezené dokumenty</h4>
-      ${
-        share && !entry.answer
-          ? `<div class="answer-actions">${renderHistoryShareToggle(entry)}</div>${renderHistorySharePanel(entry)}`
-          : ""
-      }
-      <div id="historySources" class="sources history-sources"></div>
-    </section>
-  `;
-}
-
-function renderPromptNoteSetting(settings) {
-  const note = promptPresetNoteFromSettings(settings);
-  if (!note) {
-    return "";
-  }
-  return `
-    <div class="setting-card history-prompt-note">
-      <span>Poznámka k promptu</span>
-      <strong>${escapeHtml(note)}</strong>
-    </div>
-  `;
-}
-
-function promptPresetNoteFromSettings(settings) {
-  if (Object.prototype.hasOwnProperty.call(settings || {}, "prompt_preset_note")) {
-    return String(settings.prompt_preset_note || "").trim();
-  }
-  return promptPresetNote(getPromptPresetById(promptPresetIdFromSettings(settings)));
-}
-
-// Feature 2: collapsed-by-default verbatim system + user prompt. Both come from
-// the entry's stored settings payload (system_prompt / user_prompt_template),
-// which may be null when the prompt matched the built-in default.
-function renderVerbatimPromptDetails(settings) {
-  const systemPromptText = String(settings?.system_prompt || "").trim();
-  const userPromptText = String(settings?.user_prompt_template || "").trim();
-  const blocks = [];
-  if (systemPromptText) {
-    blocks.push(`<div class="history-verbatim-block"><h5>Systémový prompt</h5><pre>${escapeHtml(systemPromptText)}</pre></div>`);
-  }
-  if (userPromptText) {
-    blocks.push(`<div class="history-verbatim-block"><h5>Šablona uživatelského promptu</h5><pre>${escapeHtml(userPromptText)}</pre></div>`);
-  }
-  const body = blocks.length
-    ? blocks.join("")
-    : `<p class="history-verbatim-empty">Přesné znění promptu nebylo uloženo.</p>`;
-  return `
-    <details class="history-verbatim">
-      <summary>Zobrazit přesné znění promptu</summary>
-      ${body}
-    </details>
-  `;
-}
-
-// Fills the #historySources placeholder produced by renderHistoryDocuments.
-// Budget fields are absent on shared items, so the notes simply render nothing.
-export function mountHistoryDetailSources(entry) {
-  const chunks = entry.retrieved_chunks || [];
-  const omittedChunks = entry.omitted_chunks || [];
-  const sources = (entry.sources && entry.sources.length ? entry.sources : chunksToSources(chunks)) || [];
-  const historySources = historyDetail.querySelector("#historySources");
-  if (!historySources) {
-    return;
-  }
-  const retrievalQuery = entry.retrieval_query || entry.settings?.retrieval_query || entry.question;
-  // History replays a finished answer, so it opens directly in the settled
-  // state: citation order, uncited collapsed, no streaming notice.
-  const orderedCitationIds = extractOrderedCitationIds(entry.answer || "");
-  let historyView = completedSourcesView(
-    createSourcesView({ canFlip: entry.mode !== "retrieve" }),
-    orderedCitationIds,
-  );
-  const combined = withOmittedChunks(sources, chunks, omittedChunks);
-  const renderHistorySources = () => {
-    renderSourceCards(
-      historySources,
-      combined.sources,
-      combined.chunks,
-      retrievalQuery,
-      layoutSources(combined.sources, historyView, {
-        orderedCitationIds,
-        omittedCitationIds: combined.omittedCitationIds,
-      }),
-      "history-source",
-      (patch) => {
-        historyView = { ...historyView, ...patch };
-        renderHistorySources();
-      },
-    );
-  };
-  renderHistorySources();
-  renderBudgetNotes(
-    historySources,
-    entry.chunk_budget_warnings || [],
-    omittedChunks,
-    entry.token_budget || null,
-    entry.conversation_summary || "",
-  );
-}
-
-function renderSetting(label, value, title = "") {
-  const displayValue = label === "Poskytovatel" ? providerLabelForId(value) : value;
-  return `
-    <div class="setting-card"${title ? ` title="${escapeHtml(title)}"` : ""}>
-      <span>${escapeHtml(label)}</span>
-      <strong>${escapeHtml(displayValue ?? "—")}</strong>
-    </div>
-  `;
-}
-
-// Render one setting card per saved placeholder selection, labeled by the def
-// (and, for selects, the chosen option's label). Defs come from the entry's saved
-// inline `placeholder_defs` overlaid on the current merged globals.
-function renderPlaceholderSettings(settings) {
-  const selections = settings?.selections && typeof settings.selections === "object" ? settings.selections : {};
-  const inline = settings?.placeholder_defs && typeof settings.placeholder_defs === "object" ? settings.placeholder_defs : {};
-  const globals = globalPlaceholderDefs();
-  return Object.entries(selections)
-    .map(([name, value]) => {
-      const def = inline[name] || globals[name] || null;
-      const label = def?.label || name;
-      let display = value;
-      if (def?.kind === "select") {
-        const option = (Array.isArray(def.options) ? def.options : []).find((item) => item.name === value);
-        display = option?.label || value;
-      } else if (def?.kind === "text") {
-        display = String(value || "").trim() || "žádné";
-      }
-      return renderSetting(label, display);
-    })
-    .join("");
-}
-
-// History records what an answer actually ran with, so the name stored at the
-// time wins: renaming a profile today must not rewrite yesterday's entries.
-function promptPresetLabelFromSettings(settings) {
-  const presetId = promptPresetIdFromSettings(settings);
-  return settings?.prompt_preset_name || getPromptPresetById(presetId)?.name || presetId;
-}
-
-// The conversation chip describes settings that are still editable, so it
-// follows the profile's current name rather than the one stored with the thread.
-function currentPromptPresetLabelFromSettings(settings) {
-  const presetId = promptPresetIdFromSettings(settings);
-  return getPromptPresetById(presetId)?.name || settings?.prompt_preset_name || presetId;
-}
-
-function wpLabelFromSettings(settings) {
-  const wp = getWpConfig(resolveWpId(settings?.wp_id));
-  return wp?.label || settings?.wp_id || "";
-}
-
-function promptPresetIdFromSettings(settings) {
-  const savedId = settings?.prompt_preset_id;
-  if (promptPresetExists(savedId)) {
-    return normalizePromptPresetId(savedId);
-  }
-  return defaultPromptPresetId(resolveWpId(settings?.wp_id));
-}
-
-export function applyHistoryEntryToForm(entry) {
-  question.value = entry.question || "";
-  // A history restore is another deliberate user choice; pending prepared-
-  // question loads must not replace it even if the text happens to match an
-  // earlier request snapshot.
-  appState.questionEditRevision += 1;
-  appState.managedQuestion = null;
-  const providerValue = normalizeProviderId(entry.settings?.llm_provider || llmProvider.value || "");
-  if (providerValue) {
-    loadProviderValues(providerValue, { preferStored: true });
-  }
-  appState.activeWpId = resolveWpId(entry.settings?.wp_id);
-  wpSelect.value = appState.activeWpId;
-  syncProviderOptionsToWp(providerValue || undefined);
-  applyRetrievalSettings(entry.settings?.retrieval, entry.settings?.use_sources);
-  const savedPromptId = promptPresetIdFromSettings(entry.settings || {});
-  if (promptPresetExists(savedPromptId)) {
-    // Re-selects the prompt and re-renders controls reset to the prompt defaults.
-    applyPromptPresetById(savedPromptId);
-  } else {
-    renderPromptPresets(defaultPromptPresetId());
-  }
-  // Re-apply any saved prompt-text overrides, which can change the active tokens,
-  // then re-render controls before restoring the saved selection values.
-  systemPrompt.value = entry.settings?.system_prompt || systemPrompt.value;
-  userPromptTemplate.value = entry.settings?.user_prompt_template || userPromptTemplate.value;
-  renderPlaceholderControls();
-  applyPlaceholderSelections(entry.settings?.selections);
-  updatePromptTemplateWarning();
-  refreshModelOptions(appState.appSettings);
-  const modelValue = entry.settings?.model || "";
-  const unlocked = customModelAllowed();
-  if (modelValue && Array.from(model.options).some((option) => option.value === modelValue)) {
-    model.value = modelValue;
-  } else if (unlocked && modelValue) {
-    customModel.value = modelValue;
-    model.value = CUSTOM_MODEL_VALUE;
-  } else if (model.options.length > 0) {
-    model.value = model.options[0].value;
-  }
-  updateCustomModelVisibility(unlocked);
-  persistLlmSettings();
-  syncCollectionWithPrompt();
-  const restoredRetrievalQuery = String(
-    entry.retrieval_query || entry.settings?.retrieval_query || "",
-  ).trim();
-  const restoredActionId = String(
-    entry.query_transform_action_id || entry.settings?.query_transform_action_id || "",
-  ).trim();
-  // Force the inline rows to rebuild fresh for the restored question; the row
-  // matching restoredActionId (if the action still exists) is re-populated
-  // below, once renderQueryTransformSection() has rebuilt fresh row state.
-  appState.queryTransformSelectedActionId = null;
-  appState.queryTransformRowsQuestion = null;
-  if (restoredRetrievalQuery && restoredRetrievalQuery !== question.value.trim()) {
-    appState.appliedQueryTransform = {
-      originalQuestion: question.value,
-      retrievalQuery: restoredRetrievalQuery,
-      useForAnswer: Boolean(
-        entry.use_retrieval_query_for_answer ?? entry.settings?.use_retrieval_query_for_answer,
-      ),
-      actionId: restoredActionId || null,
-    };
-  } else {
-    appState.appliedQueryTransform = null;
-  }
-  renderQueryTransformSection();
-  if (appState.appliedQueryTransform) {
-    // A history item with an explicit retrieval query should restore that
-    // query even when the profile's current automatic default is disabled.
-    appState.queryTransformApplyEnabled = true;
-    renderQueryTransformSection();
-  }
-  // Older entries have no recorded action id, and a preset may have since
-  // dropped/renamed the action that produced this result — in both cases
-  // queryTransformRowState won't have a matching row, and we fall back to
-  // just showing the applied-transform note above the (unselected) rows.
-  if (appState.appliedQueryTransform?.actionId && queryTransformRowState[appState.appliedQueryTransform.actionId]) {
-    applyQueryTransformRowResult(
-      appState.appliedQueryTransform.actionId,
-      appState.appliedQueryTransform.retrievalQuery,
-      appState.appliedQueryTransform.useForAnswer,
-    );
-    appState.queryTransformSelectedActionId = appState.appliedQueryTransform.actionId;
-    updateQueryTransformRowSelectionUi();
-    collapseOtherRows(appState.appliedQueryTransform.actionId);
-  }
-  restoreAnswerFromHistoryEntry(entry);
-  question.focus();
-}
-
-// Feature 1: render a stored entry's answer + sources back into the MAIN answer
-// and source panels (the same ones live chat drives), so a past answer can be
-// reviewed full-screen. Graceful for older / retrieve-only entries with missing
-// fields. Works for both local entries and shared items (same shape).
-function restoreAnswerFromHistoryEntry(entry) {
-  dismissWelcome();
-  const restoredChunks = entry.retrieved_chunks || [];
-  const restoredSources = (entry.sources && entry.sources.length ? entry.sources : chunksToSources(restoredChunks)) || [];
-  appState.streamedAnswerText = entry.answer || "";
-  appState.currentAnswerSources = restoredSources;
-  appState.currentRetrievedChunks = restoredChunks;
-  appState.currentRetrievalQuery = entry.retrieval_query || entry.settings?.retrieval_query || entry.question || "";
-  appState.currentOmittedChunks = entry.omitted_chunks || [];
-  appState.currentBudgetWarnings = entry.chunk_budget_warnings || [];
-  appState.currentTokenBudget = entry.token_budget || null;
-  appState.currentConversationSummary = entry.conversation_summary || "";
-  appState.currentReasoning = entry.reasoning || "";
-  // A restored answer continues like a live one. Its sources lack snippet text,
-  // which the thread does not miss: earlier turns reach the model as question
-  // and answer only.
-  appState.currentAnswerContinuation = continuationFromStoredEntry(entry);
-  // A local entry, or a shared item this browser shared, can be shared from the
-  // main page as well; anyone else's shared item cannot.
-  appState.currentAnswerHistoryId =
-    getHistoryEntries().find((item) => item.id === entry.id || (item.shared_id && item.shared_id === entry.id))?.id ?? null;
-  appState.answerSharePanelOpen = false;
-  renderAnswerShare();
-  renderReasoning(appState.currentReasoning);
-  // Stored entries have no baseline / rescore comparison to show.
-  appState.currentBaselineChunks = [];
-  appState.currentMsearchRescoreUsed = false;
-  renderAnswer(appState.streamedAnswerText);
-  // A stored answer is final, so the panel opens in the settled state rather
-  // than replaying the streaming notice.
-  appState.mainSourcesView = createSourcesView({ canFlip: entry.mode !== "retrieve" });
-  // renderSources internally re-applies renderBudgetNotes from the current* state
-  // vars set above, mirroring the live flow.
-  completeMainSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
-}
-
-export function formatHistoryTime(timestamp) {
-  try {
-    return new Date(timestamp).toLocaleString("cs-CZ", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
+initHistoryDetail();
 
 initAccount();
 
