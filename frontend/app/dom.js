@@ -35,3 +35,4 @@ export const conversationQuestion = document.querySelector("#conversationQuestio
 export const convContextWindowTokens = document.querySelector("#convContextWindowTokens");
 export const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
 export const settingsDialog = document.querySelector("#settingsDialog");
+export const accountDialog = document.querySelector("#accountDialog");

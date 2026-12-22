@@ -24,14 +24,10 @@ import { modelDisplayLabels, shortenModelName } from "../model-display.js";
 import { modelSelectorView } from "../model-filter.js";
 import { NO_SOURCES_COLLECTION, NO_SOURCES_LABEL } from "../source-mode.js";
 import { requestError, safeJson } from "../util.js";
+import { accountIsAdmin, handleAccountResponse, setAccountStatus } from "./account.js";
 import { llmUnlockPassword } from "./dom.js";
 import { collectionLabel, wpLabel } from "./labels.js";
-import {
-  accountIsAdmin,
-  handleAccountResponse,
-  providerLabelForId,
-  setAccountStatus,
-} from "./main.js";
+import { providerLabelForId } from "./main.js";
 import { appState } from "./state.js";
 
 const cacheDialog = document.querySelector("#cacheDialog");
