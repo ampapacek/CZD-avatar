@@ -28,16 +28,16 @@ import {
 } from "./browser-storage.js";
 import { storageDialog } from "./dom.js";
 import {
-  conversationDisplayTitle,
   getConversationEntries,
   getHistoryEntries,
-  historyMode,
+  setConversationEntries,
+} from "./history-data.js";
+import { historyMode, renderHistoryModeSection, usesBrowserHistory } from "./history-mode.js";
+import {
+  conversationDisplayTitle,
   renderConversationWorkspace,
   renderHistory,
-  renderHistoryModeSection,
   selectedShareIds,
-  setConversationEntries,
-  usesBrowserHistory,
 } from "./main.js";
 import { APP_MODE_CONVERSATION, appState } from "./state.js";
 

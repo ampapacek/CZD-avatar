@@ -26,19 +26,6 @@ import {
   filterHistory,
   groupHistory,
 } from "../history-filters.js";
-import {
-  HISTORY_MODE_NOTES,
-  HISTORY_MODE_SHORT,
-  PageHistoryStore,
-  browserHistoryNotice,
-  browserHoldsHistory,
-  conversationStorageHint as storageHintText,
-  conversationsWithMessages,
-  defaultHistoryMode,
-  entriesMissingOnServer,
-  historyImportText as formatHistoryImport,
-  historyUsageText,
-} from "../history-store.js";
 import { extractCitationIds, renderMarkdown } from "../markdown-renderer.js";
 import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
 import { modelSelectorView, restoredModel } from "../model-filter.js";
@@ -56,7 +43,6 @@ import {
   parseCollectionKey,
   readOptionControls,
   renderOptionControls,
-  upgradeLegacyEntry,
 } from "../retrieval-options.js";
 import { safeHttpUrl } from "../safe-url.js";
 import { updateFollowingBottom } from "../scroll-follow.js";
@@ -104,34 +90,25 @@ import {
   accountRequest,
   applyAccount,
   currentAccount,
-  goToLogin,
   handleAccountResponse,
   initAccount,
-  setAccountStatus,
 } from "./account.js";
 import { installAnalyticsFetch, newAnalyticsId } from "./analytics.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import {
   CONVERSATION_STORAGE_KEY,
-  HISTORY_STORAGE_KEY,
   LLM_SETTINGS_STORAGE_KEY,
   LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY,
   LOCAL_PROMPT_PRESETS_STORAGE_KEY,
   TOKEN_BUDGET_STORAGE_KEY,
-  clearStorageSaveFailure,
-  compactStoredConversation,
-  compactStoredHistoryEntry,
   initBrowserStorage,
   refreshConversationStorageStatus,
-  saveEntryListSafely,
   saveHistoryEntriesSafely,
   storageSaveSucceeded,
-  stripStoredChunkText,
   trySetLocalStorageJson,
 } from "./browser-storage.js";
 import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
 import {
-  accountDialog,
   baselineSourcesEl,
   contextWindowTokens,
   convContextWindowTokens,
@@ -162,21 +139,32 @@ import {
   shareSelectedListedButton,
   sourcesEl,
   statusEl,
-  storageDialog,
   systemPrompt,
   topK,
   topKValue,
   userPromptTemplate,
   wpSelect,
 } from "./dom.js";
+import {
+  findHistoryEntry,
+  getConversationEntries,
+  getHistoryEntries,
+  mutateLocalHistoryEntry,
+  sanitizeHistorySettings,
+  saveHistoryEntry,
+  setConversationEntries,
+} from "./history-data.js";
+import {
+  accountHistoryMode,
+  activateHistoryMode,
+  historyModeChoiceAvailable,
+  initHistoryMode,
+  renderAccountHistoryMode,
+  renderHistoryBrowserNotice,
+} from "./history-mode.js";
 import { collectionLabel } from "./labels.js";
 import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
-import {
-  initStorageDialog,
-  openStorageDialog,
-  refreshStoragePressure,
-  renderStorageDialog,
-} from "./storage-dialog.js";
+import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 
 const form = document.querySelector("#chatForm");
 const shellEl = document.querySelector(".shell");
@@ -365,14 +353,6 @@ const conversationRequestStatus = document.querySelector("#conversationRequestSt
 // text only while the reader is at its bottom.
 let conversationScrollToEndOnRender = false;
 const conversationCompatibilityStatus = document.querySelector("#conversationCompatibilityStatus");
-const storageTitle = document.querySelector("#storageTitle");
-const historyModeSection = document.querySelector("#historyModeSection");
-const historyModeOptions = document.querySelector("#historyModeOptions");
-const historyModeStatus = document.querySelector("#historyModeStatus");
-const serverHistoryUsage = document.querySelector("#serverHistoryUsage");
-const historyImportBox = document.querySelector("#historyImportBox");
-const historyImportText = document.querySelector("#historyImportText");
-const historyImportButton = document.querySelector("#historyImportButton");
 const newConversationButton = document.querySelector("#newConversationButton");
 const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");
 const conversationSettingsToggle = document.querySelector("#conversationSettingsToggle");
@@ -415,12 +395,6 @@ const themeToggle = document.querySelector("#themeToggle");
 const themeToggleLabel = document.querySelector("#themeToggleLabel");
 // Display name attached to items this browser shares to /shared-history.
 const AUTHOR_NAME_STORAGE_KEY = "czdemos4ai-author-name";
-// Where history and conversations live: "browser" (localStorage, as without
-// accounts), "server" (the account's rows) or "none" (this page only). Until
-// /settings tells which, it is "pending" and entries wait in memory.
-export let historyMode = "pending";
-export let pageHistory = new PageHistoryStore();
-let serverHistoryUsageData = null;
 
 installAnalyticsFetch({ onResponse: handleAccountResponse });
 
@@ -449,7 +423,7 @@ const CUSTOM_MODEL_VALUE = "__custom__";
 
 // History dialog tab ("mine" = local localStorage, "shared" = server) plus the
 // state backing the Shared tab and the local multi-select-to-share flow.
-let activeHistoryTab = "mine";
+export let activeHistoryTab = "mine";
 let selectedSharedId = null;
 let sharedHistoryItems = [];
 // Batch mode shows the row checkboxes and the batch bar; off by default, since
@@ -5597,376 +5571,7 @@ function historyEntryWp(entry) {
 
 initStorageDialog();
 
-// ---------------------------------------------------------------------------
-// Where history is kept. Without accounts it is always the browser. With an
-// account the user picks server (default), browser or none; switching never
-// moves or deletes anything, it only changes where new entries go and which
-// list is shown. See docs/accounts.md#history.
-// ---------------------------------------------------------------------------
-
-export function usesBrowserHistory() {
-  return historyMode === "browser";
-}
-
-export function historyKindForKey(key) {
-  return key === HISTORY_STORAGE_KEY ? "history" : "conversation";
-}
-
-function historyModeChoiceAvailable() {
-  return Boolean(currentAccount.enabled && currentAccount.user);
-}
-
-// The mode to use for this page. Until the user chooses, a browser that already
-// holds history keeps showing it, and the notice above "Moje historie" offers
-// the server; a browser with nothing in it starts on the server.
-function accountHistoryMode(account = currentAccount) {
-  if (!account?.enabled || !account.user) {
-    return "browser";
-  }
-  const holds = browserHoldsHistory(
-    readBrowserEntries(HISTORY_STORAGE_KEY),
-    readBrowserEntries(CONVERSATION_STORAGE_KEY),
-  );
-  return defaultHistoryMode(account.user.history_mode, holds);
-}
-
-let historyPageHiding = false;
-
-async function historyRequest(method, url, body) {
-  const response = await fetch(url, {
-    method,
-    // While the tab closes, only a keepalive request still goes out (small ones only).
-    keepalive: historyPageHiding,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (response.status === 401) {
-    goToLogin();
-  }
-  const data = response.status === 204 ? {} : await safeJson(response);
-  if (!response.ok) {
-    const error = requestError(data.detail, "Historii na serveru se nepodařilo uložit.");
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-
-function reportServerHistoryError(error, { kind, deleted }) {
-  const message = error.status === 413
-    ? error.message
-    : `${deleted ? "Smazání" : "Uložení"} historie na serveru se nepovedlo: ${error.message}`;
-  console.warn(`[rag-avatar] Server history ${deleted ? "delete" : "save"} failed`, error);
-  setHistoryModeStatus(message, "error");
-  if (kind === "conversation") {
-    appState.conversationStorageFailure = message;
-    refreshConversationStorageStatus();
-  } else if (statusEl) {
-    statusEl.hidden = false;
-    statusEl.className = "status error";
-    statusEl.textContent = message;
-  }
-}
-
-function newServerHistoryStore() {
-  return new PageHistoryStore({
-    request: historyRequest,
-    onError: reportServerHistoryError,
-    onSaved: ({ kind }) => {
-      if (kind === "conversation") {
-        clearStorageSaveFailure(CONVERSATION_STORAGE_KEY);
-      }
-    },
-    onUsage: (usage) => {
-      serverHistoryUsageData = usage;
-      if (storageDialog.open) {
-        renderHistoryModeSection();
-      }
-    },
-  });
-}
-
-// `initial`: the first switch from "pending" once /settings is known. Entries
-// made before that (rare: only while the page was still loading) are kept.
-async function activateHistoryMode(mode, { initial = false } = {}) {
-  const earlier = pageHistory;
-  historyMode = mode;
-  const conversationStorageHint = document.querySelector("#conversationStorageHint");
-  if (conversationStorageHint) {
-    conversationStorageHint.textContent = storageHintText(mode);
-  }
-  serverHistoryUsageData = null;
-  if (mode === "server") {
-    pageHistory = newServerHistoryStore();
-    if (initial) {
-      pageHistory.items = { history: [...earlier.items.history], conversation: [...earlier.items.conversation] };
-    }
-    try {
-      await pageHistory.load();
-    } catch (error) {
-      reportServerHistoryError(
-        { status: error.status, message: `načtení se nepovedlo (${error.message})` },
-        { kind: "history", deleted: false },
-      );
-    }
-  } else if (mode === "none") {
-    pageHistory = initial ? earlier : new PageHistoryStore();
-  } else {
-    pageHistory = new PageHistoryStore();
-    if (initial) {
-      for (const key of [HISTORY_STORAGE_KEY, CONVERSATION_STORAGE_KEY]) {
-        const made = earlier.get(historyKindForKey(key));
-        if (made.length) {
-          const kept = entriesMissingOnServer(readBrowserEntries(key), made);
-          const compact = key === HISTORY_STORAGE_KEY ? compactStoredHistoryEntry : compactStoredConversation;
-          saveEntryListSafely(key, [...made, ...kept], compact, "history entries");
-        }
-      }
-    }
-  }
-  refreshStoragePressure();
-}
-
-function setHistoryModeStatus(message, variant = "") {
-  if (historyModeStatus) {
-    setAccountStatus(historyModeStatus, message, variant);
-  }
-}
-
-export function renderAccountHistoryMode() {
-  const line = document.querySelector("#accountHistoryMode");
-  if (line) {
-    line.textContent = HISTORY_MODE_SHORT[historyMode] || HISTORY_MODE_SHORT[accountHistoryMode()];
-  }
-}
-
-// Browser entries the server copy lacks, for the "Nahrát" button.
-function browserEntriesMissingOnServer() {
-  return {
-    history: entriesMissingOnServer(readBrowserEntries(HISTORY_STORAGE_KEY), pageHistory.get("history")),
-    conversations: entriesMissingOnServer(
-      readBrowserEntries(CONVERSATION_STORAGE_KEY),
-      pageHistory.get("conversation"),
-    ),
-  };
-}
-
-export function renderHistoryModeSection() {
-  const available = historyModeChoiceAvailable();
-  if (storageTitle) {
-    storageTitle.textContent = available ? "Úložiště historie" : "Úložiště prohlížeče";
-  }
-  if (!historyModeSection) {
-    return;
-  }
-  historyModeSection.hidden = !available;
-  if (!available) {
-    return;
-  }
-  for (const input of historyModeOptions.querySelectorAll("input[name=historyMode]")) {
-    input.checked = input.value === historyMode;
-  }
-  for (const note of historyModeOptions.querySelectorAll("[data-mode-note]")) {
-    note.textContent = HISTORY_MODE_NOTES[note.dataset.modeNote] || "";
-  }
-  serverHistoryUsage.hidden = historyMode !== "server";
-  serverHistoryUsage.textContent = historyUsageText(serverHistoryUsageData);
-  const missing = historyMode === "server" && pageHistory.loaded ? browserEntriesMissingOnServer() : null;
-  if (missing) {
-    missing.conversations = conversationsWithMessages(missing.conversations);
-  }
-  const count = missing ? missing.history.length + missing.conversations.length : 0;
-  historyImportBox.hidden = count === 0;
-  historyImportText.textContent = count
-    ? `Dotazů: ${missing.history.length}, konverzací: ${missing.conversations.length}, které na serveru nejsou. Nahrají se k historii na serveru a kopie v prohlížeči zůstane.`
-    : "";
-}
-
-function historyBusy() {
-  return Boolean(appState.activeQueryController || activeConversationController);
-}
-
-// Saves the user's choice and shows the chosen store. `importBrowser` first
-// copies this browser's history to the server (the notice's "Ukládat na server").
-// Returns the status message, or throws.
-async function saveHistoryModeChoice(mode, { importBrowser = false } = {}) {
-  if (historyBusy() && mode !== historyMode) {
-    throw new Error("Počkej, až se dokončí rozpracovaná odpověď, a pak volbu změň.");
-  }
-  await accountRequest("me/prefs", { method: "PUT", body: { history_mode: mode } });
-  currentAccount.user.history_mode = mode;
-  let imported = null;
-  if (importBrowser) {
-    imported = await accountRequest("me/history/import", {
-      method: "POST",
-      body: {
-        history: readBrowserEntries(HISTORY_STORAGE_KEY),
-        conversations: conversationsWithMessages(readBrowserEntries(CONVERSATION_STORAGE_KEY)),
-      },
-    });
-  }
-  if (mode !== historyMode) {
-    // Changes still on their way to the server go out before the switch.
-    await pageHistory.flush();
-    await activateHistoryMode(mode);
-    appState.selectedHistoryId = null;
-    selectedShareIds.clear();
-    appState.selectedConversationId = null;
-    appState.conversationSourcesView = null;
-    appState.conversationSelectedAssistantIndex = null;
-    renderConversationWorkspace();
-    if (appState.conversationSettingsActive) {
-      applyConversationSettings(ensureSelectedConversation());
-    }
-  }
-  renderHistory();
-  renderAccountHistoryMode();
-  renderHistoryBrowserNotice();
-  const message = `Historie se teď ukládá ${HISTORY_MODE_SHORT[mode]}.`;
-  return imported ? `${message} ${formatHistoryImport(imported)}` : message;
-}
-
-async function changeHistoryMode(mode) {
-  if (mode === historyMode) {
-    return;
-  }
-  historyModeOptions.querySelectorAll("input").forEach((input) => {
-    input.disabled = true;
-  });
-  try {
-    setHistoryModeStatus(await saveHistoryModeChoice(mode), "success");
-  } catch (error) {
-    setHistoryModeStatus(error.message, "error");
-  } finally {
-    historyModeOptions.querySelectorAll("input").forEach((input) => {
-      input.disabled = false;
-    });
-    renderStorageDialog();
-  }
-}
-
-// --- The notice above "Moje historie" about history in this browser -------
-
-const HISTORY_UPLOAD_DISMISSED_KEY = "czdemos4ai-history-upload-dismissed";
-const historyBrowserNotice = document.querySelector("#historyBrowserNotice");
-const historyBrowserNoticeText = document.querySelector("#historyBrowserNoticeText");
-const historyBrowserNoticePrimary = document.querySelector("#historyBrowserNoticePrimary");
-const historyBrowserNoticeSecondary = document.querySelector("#historyBrowserNoticeSecondary");
-let historyBrowserNoticeKind = null;
-
-function historyUploadDismissed() {
-  try {
-    return localStorage.getItem(HISTORY_UPLOAD_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-// Reads the browser lists, so it runs when the dialog opens or the mode changes,
-// not on every render of the list.
-function renderHistoryBrowserNotice() {
-  if (!historyBrowserNotice) {
-    return;
-  }
-  let notice = null;
-  if (historyModeChoiceAvailable() && activeHistoryTab === "mine") {
-    notice = browserHistoryNotice({
-      chosenMode: currentAccount.user.history_mode,
-      mode: historyMode,
-      browser: historyMode === "browser"
-        ? { history: readBrowserEntries(HISTORY_STORAGE_KEY), conversations: readBrowserEntries(CONVERSATION_STORAGE_KEY) }
-        : null,
-      missing: historyMode === "server" && pageHistory.loaded ? browserEntriesMissingOnServer() : null,
-      uploadDismissed: historyUploadDismissed(),
-    });
-  }
-  historyBrowserNoticeKind = notice?.kind || null;
-  historyBrowserNotice.hidden = !notice;
-  if (notice) {
-    historyBrowserNoticeText.textContent = notice.text;
-    historyBrowserNoticePrimary.textContent = notice.primary;
-    historyBrowserNoticeSecondary.textContent = notice.secondary;
-  }
-}
-
-async function runHistoryBrowserNoticeAction(primary) {
-  const kind = historyBrowserNoticeKind;
-  if (kind === "upload" && !primary) {
-    try {
-      localStorage.setItem(HISTORY_UPLOAD_DISMISSED_KEY, "1");
-    } catch {
-      // Not remembered; the notice comes back next time.
-    }
-    historyBrowserNotice.hidden = true;
-    return;
-  }
-  historyBrowserNoticePrimary.disabled = true;
-  historyBrowserNoticeSecondary.disabled = true;
-  try {
-    let message;
-    if (kind === "choose") {
-      message = await saveHistoryModeChoice(primary ? "server" : "browser", { importBrowser: primary });
-    } else {
-      message = await importBrowserHistory();
-    }
-    setHistoryShareStatus(message, "success");
-  } catch (error) {
-    setHistoryShareStatus(error.message, "error");
-  } finally {
-    historyBrowserNoticePrimary.disabled = false;
-    historyBrowserNoticeSecondary.disabled = false;
-    renderHistoryBrowserNotice();
-  }
-}
-
-historyBrowserNoticePrimary?.addEventListener("click", () => runHistoryBrowserNoticeAction(true));
-historyBrowserNoticeSecondary?.addEventListener("click", () => runHistoryBrowserNoticeAction(false));
-
-// Copies browser entries the server lacks; returns the status message.
-async function importBrowserHistory() {
-  const missing = browserEntriesMissingOnServer();
-  missing.conversations = conversationsWithMessages(missing.conversations);
-  await pageHistory.flush();
-  const result = await accountRequest("me/history/import", { method: "POST", body: missing });
-  await pageHistory.load();
-  serverHistoryUsageData = result.usage || serverHistoryUsageData;
-  renderHistory();
-  renderConversationWorkspace();
-  renderHistoryBrowserNotice();
-  return formatHistoryImport(result);
-}
-
-async function importBrowserHistoryFromDialog() {
-  historyImportButton.disabled = true;
-  try {
-    setHistoryModeStatus(await importBrowserHistory(), "success");
-  } catch (error) {
-    setHistoryModeStatus(error.message, "error");
-  } finally {
-    historyImportButton.disabled = false;
-    renderStorageDialog();
-  }
-}
-
-historyModeOptions?.addEventListener("change", (event) => {
-  const input = event.target.closest("input[name=historyMode]");
-  if (input?.checked) {
-    changeHistoryMode(input.value);
-  }
-});
-historyImportButton?.addEventListener("click", () => importBrowserHistoryFromDialog());
-document.querySelector("#accountHistoryModeButton")?.addEventListener("click", () => {
-  accountDialog.close();
-  setHistoryModeStatus("");
-  openStorageDialog();
-});
-window.addEventListener("pagehide", () => {
-  historyPageHiding = true;
-  pageHistory.flush();
-});
-window.addEventListener("pageshow", () => {
-  historyPageHiding = false;
-});
+initHistoryMode();
 
 function updateCustomModelVisibility(unlocked) {
   // The options show compact names, so the exact id goes in the tooltip.
@@ -6923,33 +6528,6 @@ function autoGrowTextarea(textarea, maxHeight = 220) {
   textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
-export function getConversationEntries() {
-  if (!usesBrowserHistory()) {
-    return pageHistory.get("conversation");
-  }
-  return readBrowserEntries(CONVERSATION_STORAGE_KEY);
-}
-
-// Entries saved before retrievers were named come back in the current
-// settings shape (see upgradeLegacyRetrievalSettings).
-function readBrowserEntries(key) {
-  try {
-    const entries = JSON.parse(localStorage.getItem(key) || "[]");
-    return Array.isArray(entries) ? entries.map(upgradeLegacyEntry) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function setConversationEntries(entries) {
-  return saveEntryListSafely(
-    CONVERSATION_STORAGE_KEY,
-    entries,
-    compactStoredConversation,
-    "conversation entries",
-  );
-}
-
 // Puts a freshly built conversation at the top of the list and selects it.
 // Returns whether storage actually kept it: the selection falls back to what
 // survived, so a quota-trimmed save cannot leave the workspace pointing at a
@@ -7042,7 +6620,7 @@ function continueStoredEntryButton(entry) {
     : "";
 }
 
-function ensureSelectedConversation() {
+export function ensureSelectedConversation() {
   const conversations = getConversationEntries();
   if (!conversations.length) {
     return createConversation();
@@ -7478,7 +7056,7 @@ function updateConvModelContextWindowNote() {
 // Apply a conversation's settings to the global state and reflect them into the
 // conversation settings bar. Called only on selection changes (open, switch,
 // new), never during streaming re-renders.
-function applyConversationSettings(conversation) {
+export function applyConversationSettings(conversation) {
   const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
   if (!settings) {
     return;
@@ -8173,7 +7751,7 @@ function renderConversationContextStatus(message, conversationSummary = "") {
 }
 
 // In-flight conversation request, aborted by the conversation cancel button.
-let activeConversationController = null;
+export let activeConversationController = null;
 
 function setConversationRequestStatus(message, { error = false } = {}) {
   if (!conversationRequestStatus) {
@@ -8528,58 +8106,6 @@ async function submitConversationTurn() {
       conversationCancelButton.hidden = true;
     }
   }
-}
-
-export function getHistoryEntries() {
-  if (!usesBrowserHistory()) {
-    return pageHistory.get("history");
-  }
-  return readBrowserEntries(HISTORY_STORAGE_KEY);
-}
-
-function saveHistoryEntry(entry) {
-  const history = getHistoryEntries();
-  history.unshift({
-    id: Date.now(),
-    question: entry.question,
-    original_question: entry.original_question || entry.question,
-    retrieval_query: entry.retrieval_query || entry.settings?.retrieval_query || entry.question,
-    use_retrieval_query_for_answer: Boolean(
-      entry.use_retrieval_query_for_answer ?? entry.settings?.use_retrieval_query_for_answer,
-    ),
-    query_transform_action_id: entry.query_transform_action_id || null,
-    mode: entry.mode,
-    answer: entry.answer,
-    reasoning: entry.reasoning || "",
-    sourceCount: entry.sourceCount,
-    // Optional per-entry note; editable in the detail pane and shared with the
-    // entry when it is pushed to /shared-history.
-    note: "",
-    settings: sanitizeHistorySettings(entry.settings || {}),
-    // Store source name + link + score, but not the (large) snippet text.
-    retrieved_chunks: (entry.retrieved_chunks || []).map(stripStoredChunkText),
-    omitted_chunks: (entry.omitted_chunks || []).map(stripStoredChunkText),
-    token_budget: entry.token_budget || null,
-    chunk_budget_warnings: entry.chunk_budget_warnings || [],
-    conversation_summary: entry.conversation_summary || null,
-    sources: entry.sources || [],
-    model_used: entry.model_used || null,
-    upstream_model: entry.upstream_model || null,
-    response_time_seconds: entry.response_time_seconds ?? null,
-    cache_hit: entry.cache_hit === true,
-    createdAt: new Date().toISOString(),
-  });
-  const savedHistory = saveHistoryEntriesSafely(history);
-  appState.selectedHistoryId = savedHistory[0]?.id ?? null;
-  renderHistory();
-  return appState.selectedHistoryId;
-}
-
-function sanitizeHistorySettings(settings) {
-  const sanitized = { ...settings };
-  delete sanitized.llm_api_key;
-  delete sanitized.admin_password;
-  return sanitized;
 }
 
 // The requested id carries a host prefix ("LLM3.") the upstream server never
@@ -8967,29 +8493,13 @@ function renderAuthorName() {
   historyAuthorNameLabel.textContent = name || "nastavit jméno";
 }
 
-function setHistoryShareStatus(message, variant = "") {
+export function setHistoryShareStatus(message, variant = "") {
   if (!historyShareStatus) {
     return;
   }
   historyShareStatus.textContent = message || "";
   historyShareStatus.classList.toggle("success", variant === "success");
   historyShareStatus.classList.toggle("error", variant === "error");
-}
-
-// Persist a mutated field back onto a local history entry (note / shared marker)
-// without re-rendering — callers decide when to refresh the view.
-function mutateLocalHistoryEntry(id, mutate) {
-  const history = getHistoryEntries();
-  const entry = history.find((item) => item.id === id);
-  if (!entry) {
-    return;
-  }
-  mutate(entry);
-  saveHistoryEntriesSafely(history);
-}
-
-function findHistoryEntry(id) {
-  return getHistoryEntries().find((entry) => entry.id === id) || null;
 }
 
 function updateLocalHistoryEntryNote(id, note) {

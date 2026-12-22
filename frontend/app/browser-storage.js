@@ -7,7 +7,7 @@ import {
 } from "../storage.js";
 import { shortenText } from "../util.js";
 import { statusEl } from "./dom.js";
-import { historyKindForKey, pageHistory, usesBrowserHistory } from "./main.js";
+import { historyKindForKey, pageHistory, usesBrowserHistory } from "./history-mode.js";
 import { appState } from "./state.js";
 import { scheduleStoragePressureRefresh } from "./storage-dialog.js";
 
