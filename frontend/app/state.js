@@ -1,6 +1,7 @@
 // State that several features change. A value only one feature changes stays in
 // that feature's module.
 import { createSourcesView } from "../sources-panel.js";
+import { placeholderControls } from "./dom.js";
 
 export const APP_MODE_SINGLE = "single";
 export const APP_MODE_CONVERSATION = "conversation";
@@ -80,4 +81,9 @@ export const appState = {
   // Which local entry's share panel is open. Kept across re-renders of the
   // detail (a share action redraws it) and dropped when another entry is shown.
   historySharePanelEntryId: null,
+  // Placeholder controls render into whichever container is active: the main page
+  // by default, or the conversation settings bar while the conversation modal is
+  // open. Swapping this lets the existing prompt/placeholder machinery target the
+  // conversation container without duplicating it.
+  activePlaceholderContainer: placeholderControls,
 };

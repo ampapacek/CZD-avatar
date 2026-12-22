@@ -165,7 +165,7 @@ describe("conversation mode is a view, not a dialog", () => {
 
   it("enlarges the collapsed settings chips and resolves current profile names first", () => {
     const css = readFileSync("app/static/styles.css", "utf8");
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/conversation-settings-sync.js", "utf8");
     const detailSource = readFileSync("frontend/app/history-detail.js", "utf8");
     const historyBody = detailSource.slice(
       detailSource.indexOf("function promptPresetLabelFromSettings(settings)"),
@@ -222,7 +222,8 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("debounces Settings input propagation and preserves the owner prompt across WP excursions", () => {
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8")
+      + readFileSync("frontend/app/conversation-settings-sync.js", "utf8");
 
     expect(appSource).toContain('settingsDialog.addEventListener("input", scheduleSettingsDialogSync)');
     expect(appSource).toContain("settingsDialogOwnerPromptSnapshot");
@@ -313,7 +314,7 @@ describe("the assistant turn is prose, not a bubble", () => {
 });
 
 describe("chips for a conversation stored before the current settings version", () => {
-  const appSource = readFileSync("frontend/app/main.js", "utf8").replace(/^export /gm, "");
+  const appSource = readFileSync("frontend/app/conversation-settings-sync.js", "utf8").replace(/^export /gm, "");
   const chipSource = appSource.slice(
     appSource.indexOf("function updateConversationChips(conversation) {"),
     appSource.indexOf("function modelDisplayName(rawModel) {"),

@@ -25,12 +25,12 @@ import {
   refreshConversationStorageStatus,
   saveEntryListSafely,
 } from "./browser-storage.js";
+import { applyConversationSettings } from "./conversation-settings-sync.js";
 import { accountDialog, statusEl, storageDialog } from "./dom.js";
 import { readBrowserEntries } from "./history-data.js";
 import { activeHistoryTab, renderHistory, selectedShareIds } from "./history.js";
 import {
   activeConversationController,
-  applyConversationSettings,
   ensureSelectedConversation,
   renderConversationWorkspace,
 } from "./main.js";

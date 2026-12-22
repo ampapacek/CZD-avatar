@@ -9,6 +9,7 @@ import {
 } from "../history-filters.js";
 import { escapeHtml, shortenText } from "../util.js";
 import { saveHistoryEntriesSafely } from "./browser-storage.js";
+import { modelDisplayName } from "./conversation-settings-sync.js";
 import {
   historyBatchToggle,
   historyDetail,
@@ -22,7 +23,7 @@ import {
 import { getHistoryEntries } from "./history-data.js";
 import { promptPresetLabelFromSettings, renderHistoryDetail } from "./history-detail.js";
 import { renderHistoryBrowserNotice } from "./history-mode.js";
-import { getWpConfigs, modelDisplayName, resolveWpId } from "./main.js";
+import { getWpConfigs, resolveWpId } from "./main.js";
 import { loadSharedHistory, renderSharedHistory } from "./shared-history.js";
 import { renderAuthorName, setHistoryShareStatus, syncedSharedIds } from "./sharing.js";
 import { appState } from "./state.js";

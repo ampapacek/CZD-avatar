@@ -4,10 +4,8 @@ import {
   conversationFromSingleTurn,
 } from "../conversation-bridge.js";
 import {
-  CONVERSATION_SETTINGS_VERSION,
   effectiveConversationSettings,
   hasCurrentConversationSettings,
-  mergeChangedSettings,
 } from "../conversation-settings.js";
 import {
   assistantMessageIndexes,
@@ -99,13 +97,36 @@ import {
 import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
 import { initCitationsView, setActiveCitation } from "./citations-view.js";
 import {
+  applyConversationSettings,
+  cancelScheduledSettingsDialogSync,
+  captureSettingsSnapshot,
+  currentMainSettings,
+  flushActiveConversationSettingsPersist,
+  flushSettingsDialogEdits,
+  initConversationSettingsSync,
+  modelDisplayName,
+  persistActiveConversationSettings,
+  restoreMainSettings,
+  saveCurrentSettingsSession,
+  scheduleActiveConversationSettingsPersist,
+  setConversationSettingsPopover,
+  syncConversationControlsFromMain,
+  syncSettingsDialogEditToOwners,
+  updateConversationChips,
+} from "./conversation-settings-sync.js";
+import {
+  activePromptPreset,
   baselineSourcesEl,
   contextWindowTokens,
   continueInConversationButton,
   convContextWindowTokens,
+  convRetrievalCollection,
   convRetrievalOptionsBox,
+  convTopK,
+  convWpSelect,
   conversationMessages,
   conversationQuestion,
+  conversationSettingsToggle,
   conversationView,
   copyAnswerStatus,
   customModel,
@@ -138,7 +159,6 @@ import {
   setConversationEntries,
 } from "./history-data.js";
 import {
-  currentPromptPresetLabelFromSettings,
   initHistoryDetail,
   promptPresetIdFromSettings,
   promptPresetNoteFromSettings,
@@ -184,7 +204,6 @@ import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 
 const form = document.querySelector("#chatForm");
 const questionStatus = document.querySelector("#questionStatus");
-const placeholderControls = document.querySelector("#placeholderControls");
 const curatedModelFilter = document.querySelector("#curatedModelFilter");
 const showAllCuratedModels = document.querySelector("#showAllCuratedModels");
 const curatedModelFilterNote = document.querySelector("#curatedModelFilterNote");
@@ -221,7 +240,6 @@ const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap")
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
 const settingsWpSelect = document.querySelector("#settingsWpSelect");
-const activePromptPreset = document.querySelector("#activePromptPreset");
 const newPromptButton = document.querySelector("#newPromptButton");
 const editPromptButton = document.querySelector("#editPromptButton");
 const promptNameField = document.querySelector("#promptNameField");
@@ -323,12 +341,6 @@ const conversationRequestStatus = document.querySelector("#conversationRequestSt
 let conversationScrollToEndOnRender = false;
 const conversationCompatibilityStatus = document.querySelector("#conversationCompatibilityStatus");
 const newConversationButton = document.querySelector("#newConversationButton");
-const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");
-const conversationSettingsToggle = document.querySelector("#conversationSettingsToggle");
-const conversationSettingsClose = document.querySelector("#conversationSettingsClose");
-const conversationChipModel = document.querySelector("#conversationChipModel");
-const conversationChipWp = document.querySelector("#conversationChipWp");
-const conversationChipPrompt = document.querySelector("#conversationChipPrompt");
 const conversationSourcesHeading = document.querySelector("#conversationSourcesHeading");
 const conversationSourcesLatest = document.querySelector("#conversationSourcesLatest");
 const conversationSourcesPanel = document.querySelector("#conversationSourcesPanel");
@@ -338,20 +350,6 @@ const conversationSourcesReopenCount = document.querySelector("#conversationSour
 const conversationTurnRail = document.querySelector("#conversationTurnRail");
 const conversationTurnRailMarks = document.querySelector("#conversationTurnRailMarks");
 const conversationSubmitShortcut = document.querySelector("#conversationSubmitShortcut");
-const convWpSelect = document.querySelector("#convWpSelect");
-const convPromptSelect = document.querySelector("#convPromptSelect");
-const convProvider = document.querySelector("#convProvider");
-const convModel = document.querySelector("#convModel");
-const convAdvancedModel = document.querySelector("#convAdvancedModel");
-const convCustomModelField = document.querySelector("#convCustomModelField");
-const convCustomModel = document.querySelector("#convCustomModel");
-const convModelContextWindowNote = document.querySelector("#convModelContextWindowNote");
-const convRetrievalCollection = document.querySelector("#convRetrievalCollection");
-const convTopK = document.querySelector("#convTopK");
-const convTopKValue = document.querySelector("#convTopKValue");
-const convReasoningEffortField = document.querySelector("#convReasoningEffortField");
-const convReasoningEffort = document.querySelector("#convReasoningEffort");
-const convPlaceholderControls = document.querySelector("#convPlaceholderControls");
 const settingsButton = document.querySelector("#settingsButton");
 const closeSettingsButton = document.querySelector("#closeSettingsButton");
 const settingsCategoryTabs = document.querySelector("#settingsCategoryTabs");
@@ -397,7 +395,7 @@ let conversationSourcesCollapsed = false;
 export let queryTransformRowState = {};
 let promptPresets = [];
 let localPromptPresets = [];
-let activePromptPresetId = "";
+export let activePromptPresetId = "";
 // The collection a prompt without {retrieved_snippets} replaced with "Bez
 // zdrojů" ({ wpId, collection }), restored when a prompt with sources returns.
 let collectionBeforePromptLock = null;
@@ -410,15 +408,7 @@ let predefinedQuestionsRenderRevision = 0;
 // Resolved parameter placeholder defs for the active prompt (name -> def) and the
 // current control values (name -> value). Both are rebuilt on every prompt switch.
 let activePlaceholderDefs = {};
-let placeholderSelections = {};
-// Placeholder controls render into whichever container is active: the main page
-// by default, or the conversation settings bar while the conversation modal is
-// open. Swapping this lets the existing prompt/placeholder machinery target the
-// conversation container without duplicating it.
-let activePlaceholderContainer = placeholderControls;
-let settingsDialogSyncTimer = null;
-let conversationSettingsPersistTimer = null;
-let conversationSettingsPersistPending = false;
+export let placeholderSelections = {};
 let conversationTurnRailSignature = "";
 // Browser-local global placeholder defs (name -> def), loaded from localStorage.
 let localPlaceholderDefs = {};
@@ -964,7 +954,7 @@ async function prepareAutomaticQueryTransform(signal, turnId) {
   });
 }
 
-function wpDefaultCollectionKey(wp) {
+export function wpDefaultCollectionKey(wp) {
   if (!wp) {
     return "";
   }
@@ -1590,7 +1580,7 @@ function questionMatchesPreparedList(value, questions) {
 // Fills the "Připravené otázky" dropdown with the same question list used for
 // random questions. It also inserts the first question initially and replaces
 // a previous WP's prepared question on WP changes, while preserving custom text.
-async function loadPredefinedQuestions(
+export async function loadPredefinedQuestions(
   wpId = wpSelect.value || "",
   {
     previousWpId = "",
@@ -1847,8 +1837,7 @@ settingsDialog.addEventListener("close", () => {
   appState.settingsDialogPreviousSnapshot = null;
   appState.settingsDialogOwnerPromptSnapshot = null;
 });
-settingsDialog.addEventListener("input", scheduleSettingsDialogSync);
-settingsDialog.addEventListener("change", () => queueMicrotask(flushSettingsDialogEdits));
+initConversationSettingsSync();
 
 initHistory();
 initSharedHistory();
@@ -1867,31 +1856,6 @@ newConversationButton.addEventListener("click", () => {
   }
   renderConversationWorkspace();
   conversationQuestion.focus();
-});
-conversationSettingsToggle?.addEventListener("click", () => {
-  setConversationSettingsPopover(conversationSettingsPopover?.hidden !== false);
-});
-conversationSettingsClose?.addEventListener("click", () => {
-  setConversationSettingsPopover(false);
-  conversationSettingsToggle?.focus();
-});
-// Click-outside closes the settings popover. The popover is a detail of the
-// composer, not the mode, so dismissing it never leaves the conversation.
-document.addEventListener("click", (event) => {
-  if (conversationSettingsPopover?.hidden !== false) {
-    return;
-  }
-  if (event.target.closest("#conversationSettingsPopover, #conversationSettingsToggle")) {
-    return;
-  }
-  setConversationSettingsPopover(false);
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || conversationSettingsPopover?.hidden !== false) {
-    return;
-  }
-  setConversationSettingsPopover(false);
-  conversationSettingsToggle?.focus();
 });
 conversationSourcesLatest?.addEventListener("click", () => {
   selectConversationAssistantTurn(null);
@@ -1913,12 +1877,6 @@ conversationTurnRail?.addEventListener("click", (event) => {
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-conversationSettingsPopover?.addEventListener("input", handleConversationControlEvent);
-conversationSettingsPopover?.addEventListener("change", handleConversationControlEvent);
-// Placeholder controls update the global placeholderSelections via their own
-// listeners; this delegated listener persists the result after they run.
-convPlaceholderControls?.addEventListener("input", scheduleActiveConversationSettingsPersist);
-convPlaceholderControls?.addEventListener("change", () => flushActiveConversationSettingsPersist({ force: true }));
 conversationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   await submitConversationTurn();
@@ -2756,11 +2714,11 @@ function currentTokenBudgetSettings() {
   };
 }
 
-function defaultContextWindowTokens(settings = appState.appSettings) {
+export function defaultContextWindowTokens(settings = appState.appSettings) {
   return settings.token_budget_defaults?.context_window_tokens ?? 32768;
 }
 
-function selectedModelContextWindow(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
+export function selectedModelContextWindow(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
   const modelKey = String(modelName || "").trim();
   if (!modelKey) {
     return null;
@@ -2778,7 +2736,7 @@ function selectedModelContextWindow(modelName = selectedModelValue(), provider =
   return Number.isFinite(providerDefault) && providerDefault >= 1024 ? providerDefault : null;
 }
 
-function setContextWindowTokensValue(value) {
+export function setContextWindowTokensValue(value) {
   const nextValue = value ?? "";
   if (contextWindowTokens) {
     contextWindowTokens.value = nextValue;
@@ -2822,7 +2780,7 @@ function updateContextWindowForSelectedModel({ force = false, persist = false } 
 // plus whatever the provider's own catalogue publishes — not something the
 // client knows how to guess. A model that declares nothing gets no control at
 // all and no reasoning parameter is sent, which is the old behaviour.
-const REASONING_DEFAULT_VALUE = "";
+export const REASONING_DEFAULT_VALUE = "";
 
 function selectedModelReasoning(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
   const byModel = provider?.model_reasoning && typeof provider.model_reasoning === "object"
@@ -2843,7 +2801,7 @@ const REASONING_EFFORT_LABELS = {
   max: "maximální",
 };
 
-function refreshReasoningEffortOptions() {
+export function refreshReasoningEffortOptions() {
   if (!reasoningEffortField || !reasoningEffort) {
     return;
   }
@@ -2867,7 +2825,7 @@ function refreshReasoningEffortOptions() {
   reasoningEffortField.hidden = false;
 }
 
-function updateModelContextWindowNote() {
+export function updateModelContextWindowNote() {
   if (!modelContextWindowNote) {
     return;
   }
@@ -3178,7 +3136,7 @@ function populateModels(presets, currentModel, allowCustom = false) {
   updateCustomModelVisibility(allowCustom);
 }
 
-function selectedModelValue() {
+export function selectedModelValue() {
   return model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value;
 }
 
@@ -3309,7 +3267,7 @@ function effectivePlaceholderDef(name) {
 // stateless about localStorage, so it treats placeholder_defs as the highest
 // precedence source; sending effective defs makes it substitute exactly what the
 // user configured here (its own overlay + code floor remain a harmless fallback).
-function effectivePlaceholderDefsForRequest() {
+export function effectivePlaceholderDefsForRequest() {
   const defs = {};
   for (const name of Object.keys(activePlaceholderDefs)) {
     const def = effectivePlaceholderDef(name);
@@ -4323,16 +4281,16 @@ placeholderDefForm?.addEventListener("submit", (event) => event.preventDefault()
 export function renderPlaceholderControls() {
   activePlaceholderDefs = resolveActivePlaceholderDefs();
   placeholderSelections = {};
-  if (!activePlaceholderContainer) {
+  if (!appState.activePlaceholderContainer) {
     return;
   }
   const entries = Object.entries(activePlaceholderDefs);
-  activePlaceholderContainer.innerHTML = entries
+  appState.activePlaceholderContainer.innerHTML = entries
     .map(([name, def]) => renderPlaceholderControl(name, def))
     .join("");
   for (const [name, def] of entries) {
     placeholderSelections[name] = placeholderDefaultValue(def);
-    const control = activePlaceholderContainer.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
+    const control = appState.activePlaceholderContainer.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
     if (!control) {
       continue;
     }
@@ -4384,7 +4342,7 @@ export function applyPlaceholderSelections(savedSelections) {
       continue;
     }
     const value = String(saved[name] ?? "");
-    const control = activePlaceholderContainer?.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
+    const control = appState.activePlaceholderContainer?.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
     if (def.kind === "select") {
       const allowed = (Array.isArray(def.options) ? def.options : []).some((option) => option.name === value);
       if (!allowed) {
@@ -4736,7 +4694,7 @@ export function applyPromptPresetById(presetId) {
   renderQueryTransformSection();
 }
 
-function activePromptPresetMetadata() {
+export function activePromptPresetMetadata() {
   const preset = getPromptPresetById(activePromptPresetId);
   return {
     id: preset?.id || activePromptPresetId || defaultPromptPresetId(),
@@ -5172,7 +5130,7 @@ async function deleteSelectedPromptPreset() {
 
 // Collection options are scoped to the active WP. Each WP currently has a
 // single collection, but the data model already supports several per WP.
-function populateCollections(currentCollection) {
+export function populateCollections(currentCollection) {
   const wp = getWpConfig(appState.activeWpId);
   const collections = wp?.collections || [];
   const wpGated = !wpAllowsSelectedProvider(wp);
@@ -5202,7 +5160,7 @@ function populateCollections(currentCollection) {
   updateSourceModeUi();
 }
 
-function currentUsesSources() {
+export function currentUsesSources() {
   return collectionUsesSources(retrievalCollection.value);
 }
 
@@ -5233,7 +5191,7 @@ function renderRetrievalOptions() {
 // After the selected collection changed: a collection on another retriever
 // draws that retriever's options, keeping the values of the options both
 // have. `values` (a restored entry's) replace the current ones.
-function syncRetrievalOptionsToCollection(values = null) {
+export function syncRetrievalOptionsToCollection(values = null) {
   const selected = parseCollectionKey(retrievalCollection.value);
   const retrieverId = selected?.retriever ?? retrievalOptionState.retriever
     ?? parseCollectionKey(wpDefaultCollectionKey(getWpConfig(appState.activeWpId)))?.retriever ?? null;
@@ -5249,13 +5207,13 @@ function syncRetrievalOptionsToCollection(values = null) {
 }
 
 // A snapshot keeps where and how to retrieve, not the reranker.
-function snapshotRetrieval({ retriever, collection, top_k: count, options }) {
+export function snapshotRetrieval({ retriever, collection, top_k: count, options }) {
   return { retriever, collection, top_k: count, options };
 }
 
 // What the request sends as `retrieval`: the selected collection's retriever,
 // the shown options and no reranker (the browser never offers one).
-function currentRetrievalPayload() {
+export function currentRetrievalPayload() {
   const selected = parseCollectionKey(retrievalCollection.value);
   return {
     retriever: selected?.retriever ?? retrievalOptionState.retriever ?? null,
@@ -5301,7 +5259,7 @@ function activePromptUsesSources() {
 // Retrieval-only controls are pointless without sources, and a prompt without
 // {retrieved_snippets} holds Kolekce on "Bez zdrojů". The conversation twins
 // follow the main controls.
-function updateSourceModeUi() {
+export function updateSourceModeUi() {
   const useSources = currentUsesSources();
   const locked = collectionBeforePromptLock !== null;
   retrieveButton.hidden = !currentRetrievalEnabled();
@@ -5607,426 +5565,6 @@ export function renderConversationWorkspace() {
   renderConversationDetail(conversation);
 }
 
-// ---------------------------------------------------------------------------
-// Per-conversation settings (WP / prompt / provider+model / context window /
-// placeholders). Each conversation owns its settings; the main page is left
-// untouched. While the conversation modal is open the global settings state
-// represents the active conversation, so the existing prompt/placeholder/model
-// machinery resolves everything; the main page's own settings are backed up on
-// open and restored on close.
-// ---------------------------------------------------------------------------
-
-// Snapshot the current global settings state into a plain settings object that
-// mirrors the chat-request fields a conversation owns.
-function captureSettingsSnapshot() {
-  const activePrompt = activePromptPresetMetadata();
-  return {
-    settings_version: CONVERSATION_SETTINGS_VERSION,
-    wp_id: appState.activeWpId,
-    prompt_preset_id: activePromptPresetId,
-    prompt_preset_name: activePrompt.name,
-    prompt_preset_note: activePrompt.note,
-    system_prompt: systemPrompt.value,
-    user_prompt_template: userPromptTemplate.value,
-    selections: { ...placeholderSelections },
-    placeholder_defs: effectivePlaceholderDefsForRequest(),
-    llm_provider: llmProvider.value,
-    model: selectedModelValue(),
-    use_sources: currentUsesSources(),
-    retrieval: snapshotRetrieval(currentRetrievalPayload()),
-    context_window_tokens: nullableInteger(contextWindowTokens.value),
-    reasoning_effort: reasoningEffort?.value || "",
-  };
-}
-
-// The main page's settings: the backup taken when conversation mode opened, or
-// the live state otherwise. New conversations inherit this complete snapshot.
-function currentMainSettings() {
-  return appState.mainSettingsSnapshot || captureSettingsSnapshot();
-}
-
-function cancelScheduledSettingsDialogSync() {
-  if (settingsDialogSyncTimer !== null) {
-    window.clearTimeout(settingsDialogSyncTimer);
-    settingsDialogSyncTimer = null;
-  }
-}
-
-function scheduleSettingsDialogSync() {
-  if (!appState.conversationSettingsActive) {
-    return;
-  }
-  cancelScheduledSettingsDialogSync();
-  settingsDialogSyncTimer = window.setTimeout(() => {
-    settingsDialogSyncTimer = null;
-    syncSettingsDialogEditToOwners();
-  }, 250);
-}
-
-function flushSettingsDialogEdits() {
-  cancelScheduledSettingsDialogSync();
-  syncSettingsDialogEditToOwners();
-}
-
-const CONVERSATION_PROMPT_SETTING_KEYS = [
-  "prompt_preset_id",
-  "prompt_preset_name",
-  "prompt_preset_note",
-  "system_prompt",
-  "user_prompt_template",
-  "selections",
-  "placeholder_defs",
-];
-
-function settingsWithPromptFrom(settings, promptOwner) {
-  const restored = { ...settings };
-  for (const key of CONVERSATION_PROMPT_SETTING_KEYS) {
-    restored[key] = promptOwner[key];
-  }
-  return restored;
-}
-
-function syncSettingsDialogEditToOwners() {
-  if (!appState.conversationSettingsActive || !appState.settingsDialogPreviousSnapshot || !appState.mainSettingsSnapshot) {
-    return;
-  }
-  // Prompt editors can temporarily show another WP. Keep that WP's prompt out
-  // of the owner snapshot while still propagating model/API changes made in
-  // the other Settings categories.
-  const editingOwnerPrompt = !appState.settingsWpId || appState.settingsWpId === appState.activeWpId;
-  const observed = captureSettingsSnapshot();
-  const current = editingOwnerPrompt
-    ? observed
-    : settingsWithPromptFrom(observed, appState.settingsDialogOwnerPromptSnapshot);
-  appState.mainSettingsSnapshot = mergeChangedSettings(
-    appState.mainSettingsSnapshot,
-    appState.settingsDialogPreviousSnapshot,
-    current,
-  );
-  appState.settingsDialogPreviousSnapshot = current;
-  if (editingOwnerPrompt) {
-    appState.settingsDialogOwnerPromptSnapshot = current;
-  }
-  persistActiveConversationSettings(current);
-  syncConversationControlsFromMain({
-    refreshOptions: true,
-    excludeKeys: editingOwnerPrompt ? [] : ["prompt"],
-  });
-  updateConvModelContextWindowNote();
-}
-
-function saveCurrentSettingsSession() {
-  flushSettingsDialogEdits();
-  if (!appState.conversationSettingsActive) {
-    appState.mainSettingsSnapshot = captureSettingsSnapshot();
-    return;
-  }
-  flushActiveConversationSettingsPersist();
-}
-
-function loadSettingsSession(settings, container) {
-  activePlaceholderContainer = container;
-  applySettingsToGlobals(settings);
-}
-
-// Apply a settings object onto the global state. Reused for both applying a
-// conversation (placeholders render into the conversation container) and
-// restoring the main page (placeholders render into the main container). Mirrors
-// the relevant subset of applyHistoryEntryToForm without touching retrieval
-// controls or the question field.
-function applySettingsToGlobals(settings) {
-  const s = settings;
-  const providerValue = normalizeProviderId(s.llm_provider || llmProvider.value || "");
-  if (providerValue) {
-    loadProviderValues(providerValue, { preferStored: true });
-  }
-  appState.activeWpId = resolveWpId(s.wp_id);
-  wpSelect.value = appState.activeWpId;
-  syncProviderOptionsToWp(providerValue || undefined);
-  loadPredefinedQuestions(appState.activeWpId);
-  applyRetrievalSettings(s.retrieval, s.use_sources);
-  const savedPromptId = promptPresetIdFromSettings(s);
-  if (promptPresetExists(savedPromptId)) {
-    applyPromptPresetById(savedPromptId);
-  } else {
-    applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
-  }
-  // Re-apply saved prompt-text overrides (which can change the active tokens),
-  // then re-render controls before restoring the saved selection values.
-  systemPrompt.value = String(s.system_prompt ?? "");
-  userPromptTemplate.value = String(s.user_prompt_template ?? "");
-  renderPlaceholderControls();
-  applyPlaceholderSelections(s.selections);
-  updatePromptTemplateWarning();
-  refreshModelOptions(appState.appSettings);
-  const modelValue = s.model || "";
-  const unlocked = customModelAllowed();
-  if (modelValue && Array.from(model.options).some((option) => option.value === modelValue)) {
-    model.value = modelValue;
-  } else if (unlocked && modelValue) {
-    customModel.value = modelValue;
-    model.value = CUSTOM_MODEL_VALUE;
-  } else if (model.options.length > 0) {
-    model.value = model.options[0].value;
-  }
-  updateCustomModelVisibility(unlocked);
-  setContextWindowTokensValue(s.context_window_tokens ?? "");
-  updateModelContextWindowNote();
-  refreshReasoningEffortOptions();
-  if (reasoningEffort) {
-    const wanted = String(s.reasoning_effort || "");
-    reasoningEffort.value = Array.from(reasoningEffort.options).some((option) => option.value === wanted)
-      ? wanted
-      : REASONING_DEFAULT_VALUE;
-  }
-}
-
-// Apply a WP for conversation mode: WP + its default collection + default
-// prompt, without touching the shared retrieval controls (unlike selectWp).
-function applyConvWp(wpId) {
-  const keepNoSources = !currentUsesSources();
-  appState.activeWpId = resolveWpId(wpId);
-  wpSelect.value = appState.activeWpId;
-  syncProviderOptionsToWp();
-  loadPredefinedQuestions(appState.activeWpId);
-  populateCollections(
-    keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(appState.activeWpId)),
-  );
-  applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
-}
-
-const CONVERSATION_CONTROL_BINDINGS = [
-    { key: "wp", main: wpSelect, twins: [convWpSelect], event: "change", options: "raw" },
-    { key: "prompt", main: activePromptPreset, twins: [convPromptSelect], event: "change", options: "raw" },
-    { key: "provider", main: llmProvider, twins: [convProvider], event: "change", options: "raw" },
-    {
-      key: "model",
-      main: model,
-      twins: [convModel, convAdvancedModel],
-      event: "change",
-      optionsFor: (twin) => twin === convModel ? "compact-model" : "raw",
-    },
-    { key: "custom-model", main: customModel, twins: [convCustomModel], event: "input" },
-    { key: "context-window", main: contextWindowTokens, twins: [convContextWindowTokens], event: "input" },
-    { key: "collection", main: retrievalCollection, twins: [convRetrievalCollection], event: "change", options: "raw" },
-    { key: "top-k", main: topK, twins: [convTopK], event: "input" },
-    { key: "reasoning", main: reasoningEffort, twins: [convReasoningEffort], event: "change", options: "raw" },
-].filter((binding) => binding.main && binding.twins.every(Boolean));
-
-function copyConversationSelectOptions(source, target, mode = "raw") {
-  const options = Array.from(source.options);
-  const compactLabels = mode === "compact-model" ? conversationModelLabelMap(options) : null;
-  target.replaceChildren(...options.map((option, index) => {
-    const copy = option.cloneNode(true);
-    if (mode === "compact-model" && option.value !== CUSTOM_MODEL_VALUE) {
-      copy.textContent = compactLabels.get(option.value) || option.textContent;
-    }
-    return copy;
-  }));
-}
-
-function conversationModelLabelMap(options = Array.from(model?.options || [])) {
-  const modelOptions = options.filter((option) => option.value !== CUSTOM_MODEL_VALUE);
-  const labels = modelDisplayLabels(modelOptions.map((option) => option.value));
-  return new Map(modelOptions.map((option, index) => [option.value, labels[index]]));
-}
-
-function syncConversationControl(binding, { refreshOptions = false } = {}) {
-  for (const twin of binding.twins) {
-    if (twin instanceof HTMLSelectElement && binding.main instanceof HTMLSelectElement) {
-      if (refreshOptions) {
-        const mode = binding.optionsFor ? binding.optionsFor(twin) : binding.options;
-        copyConversationSelectOptions(binding.main, twin, mode);
-      }
-      twin.value = binding.main.value;
-    } else if (twin.type === "checkbox") {
-      twin.checked = binding.main.checked;
-    } else {
-      twin.value = binding.main.value;
-    }
-  }
-}
-
-function syncConversationControlsFromMain({
-  refreshOptions = false,
-  optionKeys = [],
-  excludeKeys = [],
-} = {}) {
-  const refreshedKeys = new Set(optionKeys);
-  const excludedKeys = new Set(excludeKeys);
-  for (const binding of CONVERSATION_CONTROL_BINDINGS) {
-    if (excludedKeys.has(binding.key)) {
-      continue;
-    }
-    syncConversationControl(binding, {
-      refreshOptions: refreshOptions || refreshedKeys.has(binding.key),
-    });
-  }
-  if (convTopKValue) {
-    convTopKValue.value = topKValue.value;
-  }
-  if (convReasoningEffortField) {
-    convReasoningEffortField.hidden = reasoningEffortField ? reasoningEffortField.hidden : true;
-  }
-  updateConvCustomModelVisibility();
-}
-
-function writeConversationControlToMain(binding, source) {
-  if (binding.main.type === "checkbox") {
-    binding.main.checked = source.checked;
-  } else {
-    binding.main.value = source.value;
-  }
-}
-
-function handleConversationControlEvent(event) {
-  const binding = CONVERSATION_CONTROL_BINDINGS.find((item) => item.twins.includes(event.target));
-  if (!binding || binding.event !== event.type) {
-    return;
-  }
-  if (binding.key === "context-window") {
-    setContextWindowTokensValue(event.target.value);
-  } else {
-    writeConversationControlToMain(binding, event.target);
-  }
-  const optionKeys = [];
-  if (binding.key === "wp") {
-    applyConvWp(event.target.value);
-    optionKeys.push("prompt", "collection", "provider", "model", "reasoning");
-  } else if (binding.key === "prompt") {
-    applyPromptPresetById(event.target.value);
-  } else if (binding.key === "collection") {
-    syncRetrievalOptionsToCollection();
-    updateSourceModeUi();
-  } else if (binding.key === "provider") {
-    loadProviderValues(event.target.value, { preferStored: true });
-    refreshModelOptions(appState.appSettings);
-    resetConvContextWindowToSelectedModel();
-    optionKeys.push("model", "reasoning");
-  } else if (binding.key === "model") {
-    updateCustomModelVisibility(customModelAllowed());
-    resetConvContextWindowToSelectedModel();
-    refreshReasoningEffortOptions();
-    optionKeys.push("reasoning");
-  } else if (binding.key === "context-window") {
-    updateModelContextWindowNote();
-  } else if (binding.key === "top-k") {
-    topKValue.value = topK.value;
-    updateSourceModeUi();
-  }
-  syncConversationControlsFromMain({ optionKeys });
-  updateConvModelContextWindowNote();
-  if (event.type === "input") {
-    scheduleActiveConversationSettingsPersist();
-  } else {
-    flushActiveConversationSettingsPersist({ force: true });
-  }
-}
-
-function updateConvCustomModelVisibility() {
-  if (!convCustomModelField) {
-    return;
-  }
-  const showCustom = model?.value === CUSTOM_MODEL_VALUE && customModelAllowed();
-  convCustomModelField.hidden = !showCustom;
-}
-
-function resetConvContextWindowToSelectedModel() {
-  if (!convContextWindowTokens) {
-    return;
-  }
-  const nextWindow = selectedModelContextWindow() ?? defaultContextWindowTokens();
-  setContextWindowTokensValue(nextWindow ?? "");
-}
-
-// Context-window note for the conversation bar: compares the conversation's own
-// context window against the conversation model's known maximum.
-function updateConvModelContextWindowNote() {
-  if (!convModelContextWindowNote) {
-    return;
-  }
-  const knownWindow = selectedModelContextWindow();
-  const currentWindow = nullableInteger(convContextWindowTokens?.value);
-  convModelContextWindowNote.classList.remove("warning");
-  if (knownWindow) {
-    if (currentWindow && currentWindow > knownWindow) {
-      convModelContextWindowNote.classList.add("warning");
-      convModelContextWindowNote.textContent =
-        `Známé maximum pro tento model: ${formatTokenCount(knownWindow)} tokenů. `
-        + `Aktuálně používáte ${formatTokenCount(currentWindow)} tokenů, takže se kontext nemusí vejít.`;
-      return;
-    }
-    const suffix =
-      currentWindow && currentWindow !== knownWindow
-        ? ` Aktuálně používáte ${formatTokenCount(currentWindow)} tokenů.`
-        : "";
-    convModelContextWindowNote.textContent = `Známé maximum pro tento model: ${formatTokenCount(knownWindow)} tokenů.${suffix}`;
-    return;
-  }
-  convModelContextWindowNote.textContent =
-    `Pro tento model nemáme uložené maximum. Výchozí hodnota aplikace: ${formatTokenCount(defaultContextWindowTokens())} tokenů.`;
-}
-
-// Apply a conversation's settings to the global state and reflect them into the
-// conversation settings bar. Called only on selection changes (open, switch,
-// new), never during streaming re-renders.
-export function applyConversationSettings(conversation) {
-  const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
-  if (!settings) {
-    return;
-  }
-  loadSettingsSession(settings, convPlaceholderControls);
-  syncConversationControlsFromMain({ refreshOptions: true });
-  updateConvModelContextWindowNote();
-}
-
-// Persist the current global state (plus the conversation context-window input)
-// onto the active conversation's settings, without bumping updatedAt or
-// reordering the list under the user.
-function persistActiveConversationSettings(snapshot = captureSettingsSnapshot()) {
-  if (conversationSettingsPersistTimer !== null) {
-    window.clearTimeout(conversationSettingsPersistTimer);
-    conversationSettingsPersistTimer = null;
-  }
-  conversationSettingsPersistPending = false;
-  if (!appState.conversationSettingsActive || appState.selectedConversationId === null) {
-    return;
-  }
-  const entries = getConversationEntries();
-  const selected = entries.find((entry) => entry.id === appState.selectedConversationId);
-  if (!selected) {
-    return;
-  }
-  const next = entries.map((entry) =>
-    entry.id === appState.selectedConversationId ? { ...entry, settings: snapshot } : entry,
-  );
-  setConversationEntries(next);
-  updateConversationChips(next.find((entry) => entry.id === appState.selectedConversationId));
-}
-
-function scheduleActiveConversationSettingsPersist() {
-  conversationSettingsPersistPending = true;
-  if (conversationSettingsPersistTimer !== null) {
-    window.clearTimeout(conversationSettingsPersistTimer);
-  }
-  conversationSettingsPersistTimer = window.setTimeout(() => {
-    conversationSettingsPersistTimer = null;
-    flushActiveConversationSettingsPersist();
-  }, 180);
-}
-
-function flushActiveConversationSettingsPersist({ force = false } = {}) {
-  if (conversationSettingsPersistTimer !== null) {
-    window.clearTimeout(conversationSettingsPersistTimer);
-    conversationSettingsPersistTimer = null;
-  }
-  if (!conversationSettingsPersistPending && !force) {
-    return;
-  }
-  conversationSettingsPersistPending = false;
-  persistActiveConversationSettings();
-}
-
 // Select a conversation and load its settings (used by list clicks and after
 // create/delete). Keeps settings application out of the streaming render path.
 function selectConversation(id) {
@@ -6100,26 +5638,6 @@ function enterConversationMode() {
   applyConversationSettings(ensureSelectedConversation());
   setConversationSourcesCollapsed(conversationSourcesCollapsed);
   autoGrowTextarea(conversationQuestion);
-}
-
-function setConversationSettingsPopover(open) {
-  if (!conversationSettingsPopover) {
-    return;
-  }
-  conversationSettingsPopover.hidden = !open;
-  conversationSettingsToggle?.setAttribute("aria-expanded", open ? "true" : "false");
-}
-
-// Restore the main page's own settings after the conversation modal closes.
-function restoreMainSettings() {
-  saveCurrentSettingsSession();
-  appState.conversationSettingsActive = false;
-  if (!appState.mainSettingsSnapshot) {
-    return;
-  }
-  const restoreSnapshot = appState.mainSettingsSnapshot;
-  loadSettingsSession(restoreSnapshot, placeholderControls);
-  appState.mainSettingsSnapshot = null;
 }
 
 // A thread is named by the question that started it; the stored title is only
@@ -6425,33 +5943,6 @@ conversationMessages?.addEventListener("click", (event) => {
     selectConversationAssistantTurn(index);
   }
 });
-
-// The composer answers "which settings apply?" where the question arises, so the
-// chips mirror the conversation's own settings rather than the main page's.
-function updateConversationChips(conversation) {
-  const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
-  const chips = [
-    [conversationChipModel, settings?.model, "Model", true],
-    [conversationChipWp, getWpConfig(settings?.wp_id)?.label || settings?.wp_id, "Oblast", false],
-    [conversationChipPrompt, settings ? currentPromptPresetLabelFromSettings(settings) : "", "Profil", false],
-  ];
-  for (const [element, value, label, compactModel] of chips) {
-    if (!element) {
-      continue;
-    }
-    const text = String(value || "").trim();
-    const display = compactModel ? modelDisplayName(text) : text;
-    element.textContent = display ? shortenText(display, 28) : "—";
-    element.title = `${label}: ${text || "—"}`;
-  }
-}
-
-// Compact model label for display; the raw id stays available as a tooltip.
-// Uses the select's collision-aware labels when the model is offered there.
-export function modelDisplayName(rawModel) {
-  const raw = String(rawModel || "").trim();
-  return conversationModelLabelMap().get(raw) || shortenModelName(raw);
-}
 
 // Same panel machinery as the main page, driven by conversationSourcesView so
 // the two cannot drift apart. Split out so the view toggles can re-render just
