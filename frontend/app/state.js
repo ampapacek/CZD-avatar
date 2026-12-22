@@ -90,4 +90,6 @@ export const appState = {
   // to its end even if they had scrolled up. Otherwise the thread follows new
   // text only while the reader is at its bottom.
   conversationScrollToEndOnRender: false,
+  // Browser-local global placeholder defs (name -> def), loaded from localStorage.
+  localPlaceholderDefs: {},
 };

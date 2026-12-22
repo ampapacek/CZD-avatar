@@ -41,7 +41,6 @@ import {
   REASONING_DEFAULT_VALUE,
   activePromptPresetId,
   activePromptPresetMetadata,
-  applyPlaceholderSelections,
   applyPromptPresetById,
   applyRetrievalSettings,
   currentRetrievalPayload,
@@ -49,17 +48,14 @@ import {
   customModelAllowed,
   defaultContextWindowTokens,
   defaultPromptPresetId,
-  effectivePlaceholderDefsForRequest,
   getWpConfig,
   loadPredefinedQuestions,
   loadProviderValues,
   normalizeProviderId,
-  placeholderSelections,
   populateCollections,
   promptPresetExists,
   refreshModelOptions,
   refreshReasoningEffortOptions,
-  renderPlaceholderControls,
   resolveWpId,
   selectedModelContextWindow,
   selectedModelValue,
@@ -69,10 +65,16 @@ import {
   syncRetrievalOptionsToCollection,
   updateCustomModelVisibility,
   updateModelContextWindowNote,
-  updatePromptTemplateWarning,
   updateSourceModeUi,
   wpDefaultCollectionKey,
 } from "./main.js";
+import {
+  applyPlaceholderSelections,
+  effectivePlaceholderDefsForRequest,
+  placeholderSelections,
+  renderPlaceholderControls,
+  updatePromptTemplateWarning,
+} from "./placeholders.js";
 import { appState } from "./state.js";
 
 const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");

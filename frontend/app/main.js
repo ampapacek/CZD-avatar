@@ -50,7 +50,6 @@ import {
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import {
   LLM_SETTINGS_STORAGE_KEY,
-  LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY,
   LOCAL_PROMPT_PRESETS_STORAGE_KEY,
   TOKEN_BUDGET_STORAGE_KEY,
   initBrowserStorage,
@@ -114,6 +113,20 @@ import {
   renderAccountHistoryMode,
 } from "./history-mode.js";
 import { activeHistoryTab, initHistory, renderHistory } from "./history.js";
+import {
+  initPlaceholderEditor,
+  renderGlobalPlaceholderDefs,
+  renderInlinePlaceholderDefs,
+} from "./placeholder-editor.js";
+import {
+  activePromptInlinePlaceholderDefs,
+  applyPlaceholderSelections,
+  effectivePlaceholderDefsForRequest,
+  loadLocalPlaceholderDefs,
+  placeholderSelections,
+  renderPlaceholderControls,
+  updatePromptTemplateWarning,
+} from "./placeholders.js";
 import {
   formatTimingLabel,
   onRerankProgressUpdate,
@@ -198,35 +211,8 @@ const deletePromptButton = document.querySelector("#deletePromptButton");
 const llmPolicyNote = document.querySelector("#llmPolicyNote");
 const promptName = document.querySelector("#promptName");
 const promptNote = document.querySelector("#promptNote");
-const promptSourcesNote = document.querySelector("#promptSourcesNote");
 const promptSourcesLockNote = document.querySelector("#promptSourcesLockNote");
 const convPromptSourcesLockNote = document.querySelector("#convPromptSourcesLockNote");
-const promptTemplateWarning = document.querySelector("#promptTemplateWarning");
-const globalPlaceholderDefsList = document.querySelector("#globalPlaceholderDefsList");
-const globalPlaceholderDefsStatus = document.querySelector("#globalPlaceholderDefsStatus");
-const newGlobalPlaceholderButton = document.querySelector("#newGlobalPlaceholderButton");
-const inlinePlaceholderDefsList = document.querySelector("#inlinePlaceholderDefsList");
-const placeholderDefDialog = document.querySelector("#placeholderDefDialog");
-const placeholderDefForm = document.querySelector("#placeholderDefForm");
-const placeholderDefTitle = document.querySelector("#placeholderDefTitle");
-const placeholderDefScopeNote = document.querySelector("#placeholderDefScopeNote");
-const closePlaceholderDefButton = document.querySelector("#closePlaceholderDefButton");
-const placeholderDefName = document.querySelector("#placeholderDefName");
-const placeholderDefLabel = document.querySelector("#placeholderDefLabel");
-const placeholderDefHelp = document.querySelector("#placeholderDefHelp");
-const placeholderDefShareField = document.querySelector("#placeholderDefShareField");
-const placeholderDefShareOnServer = document.querySelector("#placeholderDefShareOnServer");
-const placeholderDefShareNote = document.querySelector("#placeholderDefShareNote");
-const placeholderDefKind = document.querySelector("#placeholderDefKind");
-const placeholderDefDefaultTextField = document.querySelector("#placeholderDefDefaultTextField");
-const placeholderDefDefaultText = document.querySelector("#placeholderDefDefaultText");
-const placeholderDefDefaultSelectField = document.querySelector("#placeholderDefDefaultSelectField");
-const placeholderDefDefaultSelect = document.querySelector("#placeholderDefDefaultSelect");
-const placeholderDefOptionsBlock = document.querySelector("#placeholderDefOptionsBlock");
-const placeholderDefOptionsList = document.querySelector("#placeholderDefOptionsList");
-const addPlaceholderOptionButton = document.querySelector("#addPlaceholderOptionButton");
-const placeholderDefError = document.querySelector("#placeholderDefError");
-const placeholderDefActions = document.querySelector("#placeholderDefActions");
 const queryTransformEnabledToggle = document.querySelector("#queryTransformEnabledToggle");
 const queryTransformAutoApplyToggle = document.querySelector("#queryTransformAutoApplyToggle");
 const queryTransformDisabledNote = document.querySelector("#queryTransformDisabledNote");
@@ -281,18 +267,6 @@ const LOCAL_PROMPT_PREFIX = "local-";
 // Profiles are read-only in Settings until "Upravit" turns edit mode on; any
 // (re)load of a profile turns it off again.
 let promptEditMode = false;
-// System placeholders are filled by the server and never warned about; the two
-// parameter placeholders shipped in the code floor (length, custom_instructions)
-// are also "known" so they do not trigger the unknown-variable warning.
-const KNOWN_PROMPT_VARIABLES = new Set([
-  "question",
-  "retrieved_snippets",
-  "current_date",
-  "length",
-  "custom_instructions",
-]);
-const CODE_FLOOR_PLACEHOLDERS = new Set(["length", "custom_instructions"]);
-const SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE = "Proměnné jde upravit jen u vlastního profilu v režimu úprav (tlačítko „Upravit“). Vestavěný nebo cizí profil si nejdřív zkopíruj tlačítkem „Nový profil“.";
 const SAVE_PROMPT_BEFORE_QUERY_TRANSFORM_MESSAGE = "Úpravu dotazu jde měnit jen u vlastního profilu v režimu úprav (tlačítko „Upravit“). Vestavěný nebo cizí profil si nejdřív zkopíruj tlačítkem „Nový profil“.";
 const UNLOCK_BUILTIN_QUERY_TRANSFORM_MESSAGE = "Transformaci vestavěného profilu může upravit administrátor. Nejdřív aktivuj admin přístup.";
 export const CUSTOM_MODEL_VALUE = "__custom__";
@@ -313,12 +287,6 @@ let collectionBeforePromptLock = null;
 const predefinedQuestionsByWp = new Map();
 const predefinedQuestionLoadsByWp = new Map();
 let predefinedQuestionsRenderRevision = 0;
-// Resolved parameter placeholder defs for the active prompt (name -> def) and the
-// current control values (name -> value). Both are rebuilt on every prompt switch.
-let activePlaceholderDefs = {};
-export let placeholderSelections = {};
-// Browser-local global placeholder defs (name -> def), loaded from localStorage.
-let localPlaceholderDefs = {};
 let contextWindowManuallyEdited = false;
 let llmSettingsState = {
   selected_provider: "",
@@ -1017,7 +985,7 @@ async function loadSettings() {
   setModelDisplayNames(settings.llm_providers);
   applyAccount(settings.account);
   const historyReady = activateHistoryMode(accountHistoryMode(settings.account), { initial: true });
-  localPlaceholderDefs = loadLocalPlaceholderDefs();
+  appState.localPlaceholderDefs = loadLocalPlaceholderDefs();
   llmSettingsState = loadLlmSettings();
   const providers = getLlmProviders(settings);
   const selectedProvider =
@@ -1756,6 +1724,7 @@ initConversationView();
 initConversationTurn();
 initBrowserStorage();
 initCitationsView();
+initPlaceholderEditor();
 question.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, form));
 
 topK.addEventListener("input", () => {
@@ -3038,355 +3007,9 @@ function rememberedModelForProvider(provider) {
   });
 }
 
-// System placeholders are filled by the server and never surfaced as a control.
-const SYSTEM_PLACEHOLDERS = new Set(["question", "retrieved_snippets", "current_date"]);
-
-// System placeholders are filled by the server and cannot be edited or deleted.
-// Surfaced read-only in the "Proměnné promptu" list for discoverability.
-const SYSTEM_PLACEHOLDER_INFO = [
-  { name: "question", label: "Otázka uživatele", note: "doplní server z dotazu" },
-  { name: "retrieved_snippets", label: "Nalezený kontext", note: "doplní server z nalezených pasáží" },
-  { name: "current_date", label: "Aktuální datum", note: "doplní server (datum na serveru)" },
-];
-
 // Minimal user template for a new blank prompt: keeps the {question} and
 // {retrieved_snippets} system tokens so the draft works without manual setup.
 const BLANK_USER_PROMPT_TEMPLATE = "Otázka:\n{question}\n\nNalezený kontext:\n{retrieved_snippets}";
-
-// Merged effective global placeholder defs from /settings (DEFAULT_PLACEHOLDERS
-// overlaid by placeholders.json), keyed by name.
-export function globalPlaceholderDefs() {
-  const records = Array.isArray(appState.appSettings.placeholders) ? appState.appSettings.placeholders : [];
-  const defs = {};
-  for (const record of records) {
-    if (record && record.name) {
-      defs[String(record.name)] = record;
-    }
-  }
-  return defs;
-}
-
-// Browser-local global placeholder defs (name -> def). These sit between the
-// selected prompt's inline defs and the shared server overlay in resolution.
-function localGlobalPlaceholderDefs() {
-  return localPlaceholderDefs && typeof localPlaceholderDefs === "object" ? localPlaceholderDefs : {};
-}
-
-// Inline placeholder defs declared on the currently selected prompt; these
-// override the global defs wholesale.
-function activePromptInlinePlaceholderDefs() {
-  const preset = getPromptPresetById(activePromptPresetId);
-  const inline = preset && preset.placeholders;
-  return inline && typeof inline === "object" && !Array.isArray(inline) ? inline : {};
-}
-
-// Resolve the parameter placeholders used by the current prompt text: parse the
-// {tokens} from the system + user templates, drop system placeholders, and for
-// each remaining token take its def wholesale from the most specific scope:
-// inline (selected prompt) -> browser-local global -> shared server overlay
-// (DEFAULT_PLACEHOLDERS already merged into appSettings.placeholders). Tokens with
-// no def anywhere get no control (they render literally).
-function resolveActivePlaceholderDefs() {
-  const tokens = new Set([
-    ...extractPromptVariables(systemPrompt.value),
-    ...extractPromptVariables(userPromptTemplate.value),
-  ]);
-  const inline = activePromptInlinePlaceholderDefs();
-  const local = localGlobalPlaceholderDefs();
-  const globals = globalPlaceholderDefs();
-  const resolved = {};
-  for (const token of tokens) {
-    if (SYSTEM_PLACEHOLDERS.has(token)) {
-      continue;
-    }
-    const def = inline[token] || local[token] || globals[token];
-    if (def) {
-      resolved[token] = def;
-    }
-  }
-  return resolved;
-}
-
-// Effective resolved def for a single placeholder name (inline -> local -> shared
-// overlay). Used to build the chat request's effective placeholder_defs.
-function effectivePlaceholderDef(name) {
-  return activePromptInlinePlaceholderDefs()[name]
-    || localGlobalPlaceholderDefs()[name]
-    || globalPlaceholderDefs()[name]
-    || null;
-}
-
-// Build the placeholder_defs map sent on a chat request. Carries the FULLY
-// RESOLVED effective def (inline -> browser-local global -> shared overlay) for
-// each parameter placeholder the prompt uses, not just inline defs. The server is
-// stateless about localStorage, so it treats placeholder_defs as the highest
-// precedence source; sending effective defs makes it substitute exactly what the
-// user configured here (its own overlay + code floor remain a harmless fallback).
-export function effectivePlaceholderDefsForRequest() {
-  const defs = {};
-  for (const name of Object.keys(activePlaceholderDefs)) {
-    const def = effectivePlaceholderDef(name);
-    if (def) {
-      defs[name] = def;
-    }
-  }
-  return defs;
-}
-
-function placeholderDefaultValue(def) {
-  return typeof def?.default === "string" ? def.default : "";
-}
-
-// ---------------------------------------------------------------------------
-// Placeholder definition editor
-//
-// Manages placeholder DEFINITIONS (not the per-question selections) at two
-// scopes: global (shared server overlay via /placeholders + browser-local in
-// localStorage) and inline (on the selected prompt preset). Reuses one dialog
-// editor for every scope.
-// ---------------------------------------------------------------------------
-
-function loadLocalPlaceholderDefs() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY) || "{}");
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      return {};
-    }
-    const defs = {};
-    for (const [name, def] of Object.entries(raw)) {
-      const normalized = normalizePlaceholderDef(name, def);
-      if (normalized) {
-        defs[normalized.name] = normalized.def;
-      }
-    }
-    return defs;
-  } catch {
-    return {};
-  }
-}
-
-function persistLocalPlaceholderDefs() {
-  localStorage.setItem(LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY, JSON.stringify(localPlaceholderDefs));
-}
-
-// Coerce an arbitrary stored object into a clean {name, def} pair, or null.
-function normalizePlaceholderDef(name, def) {
-  const slug = slugifyPlaceholderName(name);
-  if (!slug || !def || typeof def !== "object") {
-    return null;
-  }
-  const kind = def.kind === "select" ? "select" : "text";
-  const options = kind === "select" && Array.isArray(def.options)
-    ? def.options
-        .map((option) => {
-          const optionName = String(option?.name || "").trim();
-          if (!optionName) {
-            return null;
-          }
-          return {
-            name: optionName,
-            label: String(option?.label || optionName).trim(),
-            text: String(option?.text || ""),
-          };
-        })
-        .filter(Boolean)
-    : [];
-  const help = def.help != null && String(def.help).trim() ? String(def.help).trim() : null;
-  return {
-    name: slug,
-    def: {
-      label: String(def.label || slug).trim(),
-      kind,
-      help,
-      default: String(def.default || ""),
-      options,
-    },
-  };
-}
-
-function slugifyPlaceholderName(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
-
-// After any def change (global or inline) re-fetch the merged globals from the
-// server, then re-render the lists and the active main-page controls so changes
-// show immediately.
-async function refreshAfterPlaceholderDefChange() {
-  try {
-    const response = await fetch(`settings?${ownerQuery()}`);
-    if (response.ok) {
-      const settings = await response.json();
-      appState.appSettings = { ...appState.appSettings, placeholders: settings.placeholders };
-    }
-  } catch (error) {
-    console.warn("Could not refresh settings after placeholder def change", error);
-  }
-  renderPlaceholderControls();
-  renderGlobalPlaceholderDefs();
-  renderInlinePlaceholderDefs();
-  renderQueryTransformSettings();
-  syncSettingsDialogEditToOwners();
-}
-
-// Describe where an effective global def currently comes from, for the list.
-function globalPlaceholderDefSource(name) {
-  if (Object.prototype.hasOwnProperty.call(localGlobalPlaceholderDefs(), name)) {
-    return "local";
-  }
-  const record = globalSharedPlaceholderRecord(name);
-  if (record && (record.mine || record.updated_at)) {
-    return "shared";
-  }
-  return "builtin";
-}
-
-function globalSharedPlaceholderRecord(name) {
-  return (Array.isArray(appState.appSettings.placeholders) ? appState.appSettings.placeholders : [])
-    .find((item) => item && item.name === name && (item.mine || item.updated_at)) || null;
-}
-
-function canShareGlobalPlaceholder(name) {
-  const slug = slugifyPlaceholderName(name);
-  if (!slug) {
-    return true;
-  }
-  const record = globalSharedPlaceholderRecord(slug);
-  if (CODE_FLOOR_PLACEHOLDERS.has(slug)) {
-    return appState.llmModelsUnlocked;
-  }
-  if (!record) {
-    return true;
-  }
-  return record.mine || appState.llmModelsUnlocked;
-}
-
-function canDeleteGlobalPlaceholder(name, source) {
-  if (source === "local") {
-    return true;
-  }
-  if (source !== "shared") {
-    return false;
-  }
-  const record = globalSharedPlaceholderRecord(name);
-  return Boolean(record) && (record.mine || appState.llmModelsUnlocked);
-}
-
-const PLACEHOLDER_SOURCE_LABELS = {
-  local: "lokální (jen tento prohlížeč)",
-  shared: "sdílená (server)",
-  builtin: "vestavěná",
-};
-
-function placeholderDefDetailsHtml(def) {
-  const help = def.help ? `<p><strong>Nápověda:</strong> ${escapeHtml(def.help)}</p>` : "";
-  const defaultValue = def.default ? escapeHtml(def.default) : "nenastaveno";
-  const options = Array.isArray(def.options) && def.options.length
-    ? `<ul>${def.options.map((option) => `
-        <li><code>${escapeHtml(option.name)}</code> ${escapeHtml(option.label || option.name)}<br><span>${escapeHtml(option.text || "")}</span></li>
-      `).join("")}</ul>`
-    : "";
-  return `
-    <div class="placeholder-def-details" hidden>
-      ${help}
-      <p><strong>Výchozí hodnota:</strong> ${defaultValue}</p>
-      ${options}
-    </div>`;
-}
-
-function renderGlobalPlaceholderDefs() {
-  if (!globalPlaceholderDefsList) {
-    return;
-  }
-  // Union of merged server globals + browser-local globals, deduped by name.
-  const names = new Set([
-    ...Object.keys(globalPlaceholderDefs()),
-    ...Object.keys(localGlobalPlaceholderDefs()),
-  ]);
-  const sorted = Array.from(names).sort();
-  const systemRows = SYSTEM_PLACEHOLDER_INFO
-    .map((info) => `
-        <div class="placeholder-def-row placeholder-def-row--system" data-system-placeholder="${escapeHtml(info.name)}">
-          <div class="placeholder-def-meta">
-            <strong>${escapeHtml(info.label)}</strong>
-            <code>{${escapeHtml(info.name)}}</code>
-            <span class="field-note">systémová · ${escapeHtml(info.note)}</span>
-          </div>
-        </div>`)
-    .join("");
-  globalPlaceholderDefsList.innerHTML = systemRows + sorted
-    .map((name) => {
-      const source = globalPlaceholderDefSource(name);
-      const def = localGlobalPlaceholderDefs()[name] || globalPlaceholderDefs()[name] || {};
-      const sourceLabel = PLACEHOLDER_SOURCE_LABELS[source] || source;
-      const kindLabel = def.kind === "select" ? "výběr" : "text";
-      const canDelete = canDeleteGlobalPlaceholder(name, source);
-      return `
-        <div class="placeholder-def-row" data-global-placeholder="${escapeHtml(name)}">
-          <div class="placeholder-def-meta">
-            <strong>${escapeHtml(def.label || name)}</strong>
-            <code>{${escapeHtml(name)}}</code>
-            <span class="field-note">${escapeHtml(kindLabel)} · ${escapeHtml(sourceLabel)}</span>
-          </div>
-          <div class="inline-actions">
-            <button class="secondary" type="button" data-view-global="${escapeHtml(name)}">Zobrazit</button>
-            <button class="secondary" type="button" data-edit-global="${escapeHtml(name)}">Upravit</button>
-            ${!canDelete
-              ? ""
-              : `<button class="secondary danger-lite" type="button" data-delete-global="${escapeHtml(name)}" data-delete-scope="${source}">Smazat</button>`}
-          </div>
-          ${placeholderDefDetailsHtml(def)}
-        </div>`;
-    })
-    .join("");
-}
-
-function renderInlinePlaceholderDefs() {
-  if (!inlinePlaceholderDefsList) {
-    return;
-  }
-  const preset = getPromptPresetById(activePromptPresetId);
-  const editable = canEditPromptSpecificPlaceholders(activePromptPresetId);
-  if (newInlinePlaceholderButton) {
-    newInlinePlaceholderButton.disabled = !editable;
-  }
-  if (!preset) {
-    inlinePlaceholderDefsList.innerHTML = `<p class="field-note">Nejdřív vyber prompt.</p>`;
-    return;
-  }
-  const inline = activePromptInlinePlaceholderDefs();
-  const names = Object.keys(inline).sort();
-  const disabledNote = !editable
-    ? `<p class="field-note unsaved-note">${SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE}</p>`
-    : "";
-  if (!names.length) {
-    inlinePlaceholderDefsList.innerHTML = `<p class="field-note">Tento prompt nemá žádné vlastní proměnné.</p>${disabledNote}`;
-    return;
-  }
-  inlinePlaceholderDefsList.innerHTML = `${names
-    .map((name) => {
-      const def = inline[name] || {};
-      const kindLabel = def.kind === "select" ? "výběr" : "text";
-      return `
-        <div class="placeholder-def-row" data-inline-placeholder="${escapeHtml(name)}">
-          <div class="placeholder-def-meta">
-            <strong>${escapeHtml(def.label || name)}</strong>
-            <code>{${escapeHtml(name)}}</code>
-            <span class="field-note">${escapeHtml(kindLabel)}</span>
-          </div>
-          <div class="inline-actions">
-            ${editable
-              ? `<button class="secondary" type="button" data-edit-inline="${escapeHtml(name)}">Upravit</button>
-                 <button class="secondary danger-lite" type="button" data-delete-inline="${escapeHtml(name)}">Smazat</button>`
-              : ""}
-          </div>
-        </div>`;
-    })
-    .join("")}${disabledNote}`;
-}
 
 // --- query-transform settings (per prompt preset) --------------------------
 // The config lives on preset.query_transform itself (same shape the backend
@@ -3400,7 +3023,7 @@ function activePromptQueryTransform() {
   return qt && typeof qt === "object" ? qt : null;
 }
 
-function renderQueryTransformSettings() {
+export function renderQueryTransformSettings() {
   if (!queryTransformEnabledToggle) {
     return;
   }
@@ -3753,513 +3376,6 @@ function isValidLindatModel(modelValue) {
   return /^[a-z]{2,3}-[a-z]{2,3}$/i.test(modelValue || "");
 }
 
-// --- shared dialog editor ---------------------------------------------------
-// editorContext describes where the result is saved:
-//   { scope: "global" | "inline", originalName }
-let placeholderEditorContext = null;
-
-function openPlaceholderDefEditor(context, def) {
-  placeholderEditorContext = context;
-  const isNew = !context.originalName;
-  placeholderDefName.value = context.originalName || "";
-  placeholderDefLabel.value = def?.label || "";
-  placeholderDefHelp.value = def?.help || "";
-  placeholderDefKind.value = def?.kind === "select" ? "select" : "text";
-  placeholderDefDefaultText.value = def?.kind === "select" ? "" : (def?.default || "");
-  placeholderDefDefaultSelect.value = def?.kind === "select" ? (def?.default || "") : "";
-  renderPlaceholderOptionRows(def?.kind === "select" && Array.isArray(def.options) ? def.options : []);
-  updatePlaceholderKindVisibility();
-  setPlaceholderDefError("");
-  placeholderDefTitle.textContent = isNew ? "Nová proměnná" : "Upravit proměnnou";
-  placeholderDefScopeNote.textContent = placeholderScopeNote(context.scope);
-  if (placeholderDefShareOnServer) {
-    placeholderDefShareOnServer.checked = context.scope === "global"
-      && context.originalName
-      && globalPlaceholderDefSource(context.originalName) === "shared"
-      && canShareGlobalPlaceholder(context.originalName);
-  }
-  updatePlaceholderShareVisibility();
-  renderPlaceholderDefActions(context.scope);
-  placeholderDefDialog.showModal();
-  placeholderDefName.focus();
-}
-
-function placeholderScopeNote(scope) {
-  if (scope === "global") {
-    return "Globální proměnná. Může být lokální jen pro tento prohlížeč, nebo sdílená na serveru.";
-  }
-  return "Promptová proměnná patří jen k vybranému promptu. Pokud má stejný název jako globální proměnná, použije se tato promptová verze.";
-}
-
-function updatePlaceholderShareVisibility() {
-  if (!placeholderDefShareField || !placeholderDefShareOnServer || !placeholderDefShareNote) {
-    return;
-  }
-  const context = placeholderEditorContext || {};
-  const isGlobal = context.scope === "global";
-  placeholderDefShareField.hidden = !isGlobal;
-  placeholderDefShareNote.hidden = !isGlobal;
-  if (!isGlobal) {
-    placeholderDefShareOnServer.checked = false;
-    return;
-  }
-  const slug = slugifyPlaceholderName(placeholderDefName.value || context.originalName);
-  const shareAllowed = canShareGlobalPlaceholder(slug);
-  placeholderDefShareField.hidden = !shareAllowed;
-  placeholderDefShareNote.hidden = false;
-  if (!shareAllowed) {
-    placeholderDefShareOnServer.checked = false;
-    placeholderDefShareNote.textContent = CODE_FLOOR_PLACEHOLDERS.has(slug)
-      ? "Serverovou výchozí hodnotu vestavěné proměnné může změnit jen uživatel se sdíleným heslem. Bez něj se změna uloží lokálně."
-      : "Tuto sdílenou proměnnou může na serveru změnit jen její vlastník nebo uživatel se sdíleným heslem. Bez oprávnění se změna uloží lokálně.";
-    return;
-  }
-  placeholderDefShareNote.textContent = placeholderDefShareOnServer.checked
-    ? "Uloží se na serveru pro všechny uživatele."
-    : "Uloží se jen v tomto prohlížeči.";
-}
-
-function renderPlaceholderDefActions(scope) {
-  const saveLabel = scope === "inline" ? "Uložit proměnnou promptu" : "Uložit";
-  placeholderDefActions.innerHTML =
-    `<button class="primary" type="button" data-def-action="save">${escapeHtml(saveLabel)}</button>`;
-}
-
-function updatePlaceholderKindVisibility() {
-  const isSelect = placeholderDefKind.value === "select";
-  placeholderDefDefaultTextField.hidden = isSelect;
-  placeholderDefDefaultSelectField.hidden = !isSelect;
-  placeholderDefOptionsBlock.hidden = !isSelect;
-}
-
-function renderPlaceholderOptionRows(options) {
-  placeholderDefOptionsList.innerHTML = (options.length ? options : [{ name: "", label: "", text: "" }])
-    .map((option) => placeholderOptionRowHtml(option))
-    .join("");
-}
-
-function placeholderOptionRowHtml(option) {
-  return `
-    <div class="placeholder-def-option-row">
-      <input type="text" data-option-field="name" placeholder="název" value="${escapeHtml(option?.name || "")}" autocomplete="off" />
-      <input type="text" data-option-field="label" placeholder="popisek" value="${escapeHtml(option?.label || "")}" autocomplete="off" />
-      <textarea data-option-field="text" rows="2" placeholder="vložený text">${escapeHtml(option?.text || "")}</textarea>
-      <button class="secondary danger-lite" type="button" data-remove-option>×</button>
-    </div>`;
-}
-
-function collectPlaceholderOptionRows() {
-  return Array.from(placeholderDefOptionsList.querySelectorAll(".placeholder-def-option-row"))
-    .map((row) => ({
-      name: row.querySelector('[data-option-field="name"]')?.value || "",
-      label: row.querySelector('[data-option-field="label"]')?.value || "",
-      text: row.querySelector('[data-option-field="text"]')?.value || "",
-    }))
-    .filter((option) => option.name.trim());
-}
-
-function setPlaceholderDefError(message) {
-  if (!placeholderDefError) {
-    return;
-  }
-  placeholderDefError.hidden = !message;
-  placeholderDefError.textContent = message || "";
-}
-
-function setGlobalPlaceholderDefsStatus(message, variant = "") {
-  if (!globalPlaceholderDefsStatus) {
-    return;
-  }
-  globalPlaceholderDefsStatus.textContent = message || "";
-  globalPlaceholderDefsStatus.classList.toggle("success", variant === "success");
-  globalPlaceholderDefsStatus.classList.toggle("error", variant === "error");
-}
-
-// Build a {name, def} from the dialog inputs, or null with an error shown.
-function readPlaceholderDefFromEditor() {
-  const slug = slugifyPlaceholderName(placeholderDefName.value);
-  if (!slug) {
-    setPlaceholderDefError("Zadej platný název (písmena, číslice, podtržítka).");
-    return null;
-  }
-  const kind = placeholderDefKind.value === "select" ? "select" : "text";
-  const options = kind === "select" ? collectPlaceholderOptionRows() : [];
-  if (kind === "select" && !options.length) {
-    setPlaceholderDefError("Výběr potřebuje aspoň jednu možnost.");
-    return null;
-  }
-  const help = placeholderDefHelp.value.trim() ? placeholderDefHelp.value.trim() : null;
-  const def = {
-    label: placeholderDefLabel.value.trim() || slug,
-    kind,
-    help,
-    default: kind === "select" ? placeholderDefDefaultSelect.value.trim() : placeholderDefDefaultText.value,
-    options,
-  };
-  return { name: slug, def };
-}
-
-async function submitPlaceholderDefEditor() {
-  const result = readPlaceholderDefFromEditor();
-  if (!result) {
-    return;
-  }
-  const context = placeholderEditorContext || {};
-  const targetName = result.name;
-  try {
-    setPlaceholderDefError("");
-    if (context.scope === "global") {
-      if (placeholderDefShareOnServer.checked && canShareGlobalPlaceholder(targetName)) {
-        await saveSharedGlobalPlaceholderDef(targetName, result.def);
-        setGlobalPlaceholderDefsStatus(`Proměnná "{${targetName}}" byla uložena na serveru.`, "success");
-      } else {
-        saveLocalGlobalPlaceholderDef(targetName, result.def);
-        setGlobalPlaceholderDefsStatus(`Proměnná "{${targetName}}" byla uložena lokálně.`, "success");
-      }
-    } else {
-      await saveInlinePlaceholderDef(targetName, result.def);
-    }
-  } catch (error) {
-    setPlaceholderDefError(error.message);
-    return;
-  }
-  placeholderDefDialog.close();
-  await refreshAfterPlaceholderDefChange();
-}
-
-function saveLocalGlobalPlaceholderDef(name, def) {
-  const normalized = normalizePlaceholderDef(name, def);
-  if (!normalized) {
-    throw new Error("Proměnnou se nepodařilo uložit.");
-  }
-  localPlaceholderDefs = { ...localPlaceholderDefs, [normalized.name]: normalized.def };
-  persistLocalPlaceholderDefs();
-}
-
-async function saveSharedGlobalPlaceholderDef(name, def) {
-  const payload = {
-    name,
-    label: def.label,
-    kind: def.kind,
-    help: def.help,
-    default: def.default,
-    options: def.options,
-    owner_id: getBrowserOwnerId(),
-    admin_password: llmUnlockPassword.value.trim() || null,
-  };
-  const response = await fetch("placeholders", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await safeJson(response);
-  if (!response.ok) {
-    throw new Error(data.detail || "Uložení sdílené proměnné selhalo.");
-  }
-}
-
-// Prompt-scoped defs live on the selected prompt preset and can only change in
-// edit mode. A change saves the whole profile at once, pending text included, so
-// local and shared profiles behave the same.
-async function saveInlinePlaceholderDef(name, def) {
-  let preset = getPromptPresetById(activePromptPresetId);
-  if (!preset) {
-    throw new Error("Nejdřív vyber prompt.");
-  }
-  if (!canEditPromptSpecificPlaceholders(activePromptPresetId)) {
-    throw new Error(SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE);
-  }
-  if (!preset.placeholders || typeof preset.placeholders !== "object" || Array.isArray(preset.placeholders)) {
-    preset.placeholders = {};
-  }
-  const previousPlaceholders = { ...preset.placeholders };
-  const normalized = normalizePlaceholderDef(name, def);
-  if (!normalized) {
-    throw new Error("Proměnnou se nepodařilo uložit.");
-  }
-  preset.placeholders[normalized.name] = normalized.def;
-  try {
-    await savePromptMidEdit();
-  } catch (error) {
-    preset.placeholders = previousPlaceholders;
-    throw error;
-  }
-  setPromptPresetStatus(isLocalPromptPreset(activePromptPresetId)
-    ? "Proměnná promptu byla uložena lokálně."
-    : "Proměnná promptu byla uložena do sdíleného profilu.", "success");
-}
-
-function deleteLocalGlobalPlaceholderDef(name) {
-  if (!Object.prototype.hasOwnProperty.call(localPlaceholderDefs, name)) {
-    return;
-  }
-  const next = { ...localPlaceholderDefs };
-  delete next[name];
-  localPlaceholderDefs = next;
-  persistLocalPlaceholderDefs();
-}
-
-async function deleteSharedGlobalPlaceholderDef(name) {
-  const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const response = await fetch(`placeholders/${encodeURIComponent(name)}?${params.toString()}`, {
-    method: "DELETE",
-    headers: adminPasswordHeaders(),
-  });
-  if (!response.ok && response.status !== 404) {
-    const data = await safeJson(response);
-    throw new Error(data.detail || "Smazání sdílené proměnné selhalo.");
-  }
-}
-
-async function deleteInlinePlaceholderDef(name) {
-  const preset = getPromptPresetById(activePromptPresetId);
-  if (!preset || !preset.placeholders) {
-    return;
-  }
-  if (!canEditPromptSpecificPlaceholders(activePromptPresetId)) {
-    throw new Error(SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE);
-  }
-  const previousPlaceholders = { ...preset.placeholders };
-  delete preset.placeholders[name];
-  try {
-    await savePromptMidEdit();
-  } catch (error) {
-    preset.placeholders = previousPlaceholders;
-    throw error;
-  }
-  setPromptPresetStatus(isLocalPromptPreset(activePromptPresetId)
-    ? "Proměnná promptu byla smazána lokálně."
-    : "Proměnná promptu byla smazána ze sdíleného profilu.", "success");
-}
-
-// --- editor event wiring ----------------------------------------------------
-newGlobalPlaceholderButton?.addEventListener("click", () => {
-  openPlaceholderDefEditor({ scope: "global", originalName: "" }, null);
-});
-newInlinePlaceholderButton?.addEventListener("click", () => {
-  if (!canEditPromptSpecificPlaceholders(activePromptPresetId)) {
-    setPromptPresetStatus(SAVE_PROMPT_BEFORE_VARIABLES_MESSAGE, "error");
-    return;
-  }
-  openPlaceholderDefEditor({ scope: "inline", originalName: "" }, null);
-});
-
-globalPlaceholderDefsList?.addEventListener("click", async (event) => {
-  const viewButton = event.target.closest("[data-view-global]");
-  if (viewButton) {
-    const row = viewButton.closest(".placeholder-def-row");
-    const details = row?.querySelector(".placeholder-def-details");
-    if (details) {
-      const isHidden = details.hidden;
-      details.hidden = !isHidden;
-      viewButton.textContent = isHidden ? "Skrýt" : "Zobrazit";
-    }
-    return;
-  }
-  const editButton = event.target.closest("[data-edit-global]");
-  if (editButton) {
-    const name = editButton.dataset.editGlobal;
-    const def = localGlobalPlaceholderDefs()[name] || globalPlaceholderDefs()[name] || null;
-    openPlaceholderDefEditor({ scope: "global", originalName: name }, def);
-    return;
-  }
-  const deleteButton = event.target.closest("[data-delete-global]");
-  if (deleteButton) {
-    const name = deleteButton.dataset.deleteGlobal;
-    const scope = deleteButton.dataset.deleteScope;
-    if (!window.confirm(`Smazat proměnnou "${name}"?`)) {
-      return;
-    }
-    try {
-      if (scope === "local") {
-        deleteLocalGlobalPlaceholderDef(name);
-        setGlobalPlaceholderDefsStatus(`Proměnná "{${name}}" byla smazána z tohoto prohlížeče.`, "success");
-      } else {
-        await deleteSharedGlobalPlaceholderDef(name);
-        setGlobalPlaceholderDefsStatus(`Proměnná "{${name}}" byla smazána ze serveru.`, "success");
-      }
-      await refreshAfterPlaceholderDefChange();
-    } catch (error) {
-      setGlobalPlaceholderDefsStatus(error.message, "error");
-      statusEl.className = "status error";
-      statusEl.textContent = error.message;
-    }
-  }
-});
-
-inlinePlaceholderDefsList?.addEventListener("click", async (event) => {
-  const editButton = event.target.closest("[data-edit-inline]");
-  if (editButton) {
-    const name = editButton.dataset.editInline;
-    const def = activePromptInlinePlaceholderDefs()[name] || null;
-    openPlaceholderDefEditor({ scope: "inline", originalName: name }, def);
-    return;
-  }
-  const deleteButton = event.target.closest("[data-delete-inline]");
-  if (deleteButton) {
-    const name = deleteButton.dataset.deleteInline;
-    if (!window.confirm(`Smazat proměnnou promptu "${name}"?`)) {
-      return;
-    }
-    try {
-      await deleteInlinePlaceholderDef(name);
-      await refreshAfterPlaceholderDefChange();
-    } catch (error) {
-      setPromptPresetStatus(error.message, "error");
-    }
-  }
-});
-
-placeholderDefKind?.addEventListener("change", updatePlaceholderKindVisibility);
-placeholderDefName?.addEventListener("input", updatePlaceholderShareVisibility);
-placeholderDefShareOnServer?.addEventListener("change", updatePlaceholderShareVisibility);
-addPlaceholderOptionButton?.addEventListener("click", () => {
-  placeholderDefOptionsList.insertAdjacentHTML("beforeend", placeholderOptionRowHtml({}));
-});
-placeholderDefOptionsList?.addEventListener("click", (event) => {
-  const removeButton = event.target.closest("[data-remove-option]");
-  if (removeButton) {
-    removeButton.closest(".placeholder-def-option-row")?.remove();
-  }
-});
-placeholderDefActions?.addEventListener("click", (event) => {
-  const actionButton = event.target.closest("[data-def-action]");
-  if (actionButton) {
-    submitPlaceholderDefEditor();
-  }
-});
-closePlaceholderDefButton?.addEventListener("click", () => placeholderDefDialog.close());
-placeholderDefForm?.addEventListener("submit", (event) => event.preventDefault());
-
-// Re-render the main-page controls for the active prompt and reset every value to
-// its resolved def default. Called on every prompt switch and on prompt-text edits.
-export function renderPlaceholderControls() {
-  activePlaceholderDefs = resolveActivePlaceholderDefs();
-  placeholderSelections = {};
-  if (!appState.activePlaceholderContainer) {
-    return;
-  }
-  const entries = Object.entries(activePlaceholderDefs);
-  appState.activePlaceholderContainer.innerHTML = entries
-    .map(([name, def]) => renderPlaceholderControl(name, def))
-    .join("");
-  for (const [name, def] of entries) {
-    placeholderSelections[name] = placeholderDefaultValue(def);
-    const control = appState.activePlaceholderContainer.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
-    if (!control) {
-      continue;
-    }
-    control.value = placeholderSelections[name];
-    if (def.kind === "select") {
-      // If the def default option name is unknown, the browser keeps the first
-      // option selected; sync the stored value to whatever is actually selected.
-      placeholderSelections[name] = control.value;
-    }
-    control.addEventListener(def.kind === "select" ? "change" : "input", () => {
-      placeholderSelections[name] = control.value;
-    });
-  }
-}
-
-function renderPlaceholderControl(name, def) {
-  const label = escapeHtml(def.label || name);
-  const help = def.help ? `<small class="field-note">${escapeHtml(def.help)}</small>` : "";
-  if (def.kind === "select") {
-    const options = (Array.isArray(def.options) ? def.options : [])
-      .map((option) => `<option value="${escapeHtml(option.name)}">${escapeHtml(option.label || option.name)}</option>`)
-      .join("");
-    return `
-      <label class="field placeholder-control-field">
-        <span>${label}</span>
-        <select data-placeholder="${escapeHtml(name)}">${options}</select>
-        ${help}
-      </label>`;
-  }
-  return `
-    <label class="field placeholder-control-field">
-      <span>${label}</span>
-      <textarea data-placeholder="${escapeHtml(name)}" rows="2"></textarea>
-      ${help}
-    </label>`;
-}
-
-function cssAttrEscape(value) {
-  return String(value).replace(/["\\]/g, "\\$&");
-}
-
-// Apply saved history selections on top of freshly rendered controls: keep values
-// for placeholders that still exist, ignore those whose placeholder is gone, and
-// leave the def default where a saved value is missing.
-export function applyPlaceholderSelections(savedSelections) {
-  const saved = savedSelections && typeof savedSelections === "object" ? savedSelections : {};
-  for (const [name, def] of Object.entries(activePlaceholderDefs)) {
-    if (!Object.prototype.hasOwnProperty.call(saved, name)) {
-      continue;
-    }
-    const value = String(saved[name] ?? "");
-    const control = appState.activePlaceholderContainer?.querySelector(`[data-placeholder="${cssAttrEscape(name)}"]`);
-    if (def.kind === "select") {
-      const allowed = (Array.isArray(def.options) ? def.options : []).some((option) => option.name === value);
-      if (!allowed) {
-        continue;
-      }
-    }
-    placeholderSelections[name] = value;
-    if (control) {
-      control.value = value;
-    }
-  }
-}
-
-export function updatePromptTemplateWarning() {
-  const unknownVariables = unknownPromptVariables([
-    systemPrompt.value,
-    userPromptTemplate.value,
-  ]);
-  if (promptSourcesNote) {
-    promptSourcesNote.hidden = activePromptUsesSources();
-  }
-  if (!unknownVariables.length) {
-    promptTemplateWarning.hidden = true;
-    promptTemplateWarning.textContent = "";
-    return;
-  }
-  promptTemplateWarning.hidden = false;
-  promptTemplateWarning.textContent =
-    `Neznámé proměnné v promptu: ${unknownVariables.map((name) => `{${name}}`).join(", ")}. ` +
-    "Prompt lze uložit; neznámé proměnné zůstanou v odeslaném promptu beze změny.";
-}
-
-function unknownPromptVariables(templates) {
-  const unknown = new Set();
-  const inline = activePromptInlinePlaceholderDefs();
-  const local = localGlobalPlaceholderDefs();
-  const globals = globalPlaceholderDefs();
-  templates.forEach((template) => {
-    extractPromptVariables(template).forEach((name) => {
-      // Known if it is a system/code-floor placeholder, or resolves to any def.
-      const known = KNOWN_PROMPT_VARIABLES.has(name)
-        || Object.prototype.hasOwnProperty.call(inline, name)
-        || Object.prototype.hasOwnProperty.call(local, name)
-        || Object.prototype.hasOwnProperty.call(globals, name);
-      if (!known) {
-        unknown.add(name);
-      }
-    });
-  });
-  return Array.from(unknown).sort();
-}
-
-function extractPromptVariables(template) {
-  const variables = [];
-  const pattern = /\{([A-Za-z_][A-Za-z0-9_]*)(?:![rsa])?(?::[^{}]*)?\}/g;
-  let match;
-  while ((match = pattern.exec(template || "")) !== null) {
-    variables.push(match[1]);
-  }
-  return variables;
-}
-
 async function loadPromptPresets(selectedId = activePromptPresetId || defaultPromptPresetId()) {
   localPromptPresets = loadLocalPromptPresets();
   try {
@@ -4360,7 +3476,7 @@ function isUnshadowedBuiltInPromptPreset(presetId) {
     && !isServerPromptPreset(presetId);
 }
 
-function isLocalPromptPreset(presetId) {
+export function isLocalPromptPreset(presetId) {
   return localPromptPresets.some((preset) => preset.id === presetId);
 }
 
@@ -4441,7 +3557,7 @@ function updatePromptActionButtonStates(presetId) {
   updatePromptSaveShareState(presetId);
 }
 
-function canEditPromptSpecificPlaceholders(presetId) {
+export function canEditPromptSpecificPlaceholders(presetId) {
   return promptEditMode && presetId === activePromptPresetId && canUpdatePromptPreset(presetId);
 }
 
@@ -4680,7 +3796,7 @@ async function saveSelectedPrompt() {
 
 // Variable and query-transform changes save the whole profile straight away
 // and leave the editor in edit mode.
-async function savePromptMidEdit() {
+export async function savePromptMidEdit() {
   await saveSelectedPrompt();
   setPromptEditMode(true);
 }
@@ -4840,7 +3956,7 @@ function submitNewPromptDialog(event) {
   systemPrompt.focus();
 }
 
-function setPromptPresetStatus(message, variant = "") {
+export function setPromptPresetStatus(message, variant = "") {
   if (!promptPresetStatus) {
     return;
   }
@@ -5104,7 +4220,7 @@ function currentRetrievalEnabled() {
 }
 
 // The prompt in the editor is the active one.
-function activePromptUsesSources() {
+export function activePromptUsesSources() {
   return promptUsesSources(
     { systemPrompt: systemPrompt.value, userPromptTemplate: userPromptTemplate.value },
     appState.appSettings.prompt_defaults,

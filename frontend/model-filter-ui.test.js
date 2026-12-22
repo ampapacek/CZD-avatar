@@ -29,7 +29,7 @@ function selector({ stored = {} } = {}) {
   w.selectedProviderSettings = () => stored;
   w.escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
   w.updateCustomModelVisibility = w.updateLlmPolicyNote = w.updateContextWindowForSelectedModel = w.persistLlmSettings = w.renderCacheButton = () => {};
-  w.eval(source.slice(source.indexOf("function populateModels("), source.indexOf("// System placeholders are filled by the server and never surfaced")));
+  w.eval(source.slice(source.indexOf("function populateModels("), source.indexOf("// Minimal user template for a new blank prompt")));
   w.eval(source.match(/^showAllCuratedModels.addEventListener.*$/m)[0]);
   w.eval(source.slice(source.indexOf('model.addEventListener("change"'), source.indexOf('llmUnlockPassword.addEventListener("input"')));
   w.refreshModelOptions();

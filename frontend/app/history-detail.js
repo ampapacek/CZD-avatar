@@ -38,7 +38,6 @@ import {
 import { collectionLabel } from "./labels.js";
 import {
   CUSTOM_MODEL_VALUE,
-  applyPlaceholderSelections,
   applyPromptPresetById,
   applyQueryTransformRowResult,
   applyRetrievalSettings,
@@ -49,7 +48,6 @@ import {
   formatModelUsageLabel,
   getPromptPresetById,
   getWpConfig,
-  globalPlaceholderDefs,
   loadProviderValues,
   normalizePromptPresetId,
   normalizeProviderId,
@@ -60,7 +58,6 @@ import {
   queryTransformRowState,
   rawModelUsageLabel,
   refreshModelOptions,
-  renderPlaceholderControls,
   renderPromptPresets,
   renderQueryTransformSection,
   resolveWpId,
@@ -68,9 +65,14 @@ import {
   syncCollectionWithPrompt,
   syncProviderOptionsToWp,
   updateCustomModelVisibility,
-  updatePromptTemplateWarning,
   updateQueryTransformRowSelectionUi,
 } from "./main.js";
+import {
+  applyPlaceholderSelections,
+  globalPlaceholderDefs,
+  renderPlaceholderControls,
+  updatePromptTemplateWarning,
+} from "./placeholders.js";
 import {
   bindHistorySharePanel,
   bindNoteField,
