@@ -1,0 +1,37 @@
+// Elements that several features use. An element only one feature uses is looked
+// up in that feature's module.
+export const question = document.querySelector("#question");
+export const llmProvider = document.querySelector("#llmProvider");
+export const model = document.querySelector("#model");
+export const customModel = document.querySelector("#customModel");
+export const llmUnlockPassword = document.querySelector("#llmUnlockPassword");
+export const reasoningEffortField = document.querySelector("#reasoningEffortField");
+export const reasoningEffort = document.querySelector("#reasoningEffort");
+export const contextWindowTokens = document.querySelector("#contextWindowTokens");
+export const retrieveButton = document.querySelector("#retrieveButton");
+export const retrievalCollection = document.querySelector("#retrievalCollection");
+export const retrievalOptionsBox = document.querySelector("#retrievalOptions");
+export const wpSelect = document.querySelector("#wpSelect");
+export const promptPreset = document.querySelector("#promptPreset");
+export const systemPrompt = document.querySelector("#systemPrompt");
+export const userPromptTemplate = document.querySelector("#userPromptTemplate");
+export const newInlinePlaceholderButton = document.querySelector("#newInlinePlaceholderButton");
+export const topK = document.querySelector("#topK");
+export const topKValue = document.querySelector("#topKValue");
+export const statusEl = document.querySelector("#status");
+export const sourcesEl = document.querySelector("#sources");
+export const baselineSourcesEl = document.querySelector("#baselineSources");
+export const conversationView = document.querySelector("#conversationView");
+export const historyDialog = document.querySelector("#historyDialog");
+export const historyList = document.querySelector("#historyList");
+export const historyDetail = document.querySelector("#historyDetail");
+export const historyBatchToggle = document.querySelector("#historyBatchToggle");
+export const shareSelectedListedButton = document.querySelector("#shareSelectedListedButton");
+export const shareSelectedLinkButton = document.querySelector("#shareSelectedLinkButton");
+export const historyFilterWp = document.querySelector("#historyFilterWp");
+export const historyFiltersToggle = document.querySelector("#historyFiltersToggle");
+export const conversationMessages = document.querySelector("#conversationMessages");
+export const conversationQuestion = document.querySelector("#conversationQuestion");
+export const convContextWindowTokens = document.querySelector("#convContextWindowTokens");
+export const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
+export const settingsDialog = document.querySelector("#settingsDialog");

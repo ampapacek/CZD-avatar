@@ -15,7 +15,7 @@ function selector({ stored = {} } = {}) {
   for (const id of ["model", "customModel", "llmBaseUrl", "curatedModelFilter", "showAllCuratedModels", "curatedModelFilterNote"]) {
     w[id] = w.document.getElementById(id);
   }
-  w.appSettings = {};
+  w.appState = { appSettings: {} };
   w.CUSTOM_MODEL_VALUE = "__custom__";
   w.provider = {
     id: "router", curated_model_filter: true, default_model: "openrouter/free", public_models: ["openrouter/free"],

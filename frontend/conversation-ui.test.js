@@ -12,7 +12,7 @@ describe("conversation request UI", () => {
       appSource.indexOf("// Shared by the"),
     );
 
-    expect(loadSettingsBody).toContain("const initialQuestionsPromise = loadPredefinedQuestions(activeWpId");
+    expect(loadSettingsBody).toContain("const initialQuestionsPromise = loadPredefinedQuestions(appState.activeWpId");
     expect(loadSettingsBody.indexOf("initialQuestionsPromise"))
       .toBeLessThan(loadSettingsBody.indexOf("await loadPromptPresets()"));
     expect(loadSettingsBody).toContain("await initialQuestionsPromise");
@@ -225,7 +225,7 @@ describe("conversation mode is a view, not a dialog", () => {
 
     expect(appSource).toContain('settingsDialog.addEventListener("input", scheduleSettingsDialogSync)');
     expect(appSource).toContain("settingsDialogOwnerPromptSnapshot");
-    expect(appSource).toContain("restorePromptSettings(settingsDialogOwnerPromptSnapshot");
+    expect(appSource).toContain("restorePromptSettings(appState.settingsDialogOwnerPromptSnapshot");
     expect(appSource).toContain("syncConversationControlsFromMain({ refreshOptions: true })");
   });
 

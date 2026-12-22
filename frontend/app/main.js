@@ -130,7 +130,6 @@ import {
 } from "../storage.js";
 import {
   conversationQueryRewriteView,
-  formatRequestErrorDetail,
   isTokenBudgetErrorDetail,
   removeLegacyTokenBudgetRejectedTurns,
   requestStatusMessage,
@@ -138,22 +137,68 @@ import {
   tokenBudgetView,
 } from "../token-budget.js";
 import { nextTabIndex, sourcePanelPresentation, wpTopicLabel } from "../ui-state.js";
+import {
+  cssEscape,
+  escapeHtml,
+  formatErrorDetail,
+  nullableInteger,
+  nullableNumber,
+  nullableString,
+  requestError,
+  safeJson,
+  shortenText,
+} from "../util.js";
+import { installAnalyticsFetch, newAnalyticsId } from "./analytics.js";
+import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
+import {
+  baselineSourcesEl,
+  contextWindowTokens,
+  convContextWindowTokens,
+  convRetrievalOptionsBox,
+  conversationMessages,
+  conversationQuestion,
+  conversationView,
+  customModel,
+  historyBatchToggle,
+  historyDetail,
+  historyDialog,
+  historyFilterWp,
+  historyFiltersToggle,
+  historyList,
+  llmProvider,
+  llmUnlockPassword,
+  model,
+  newInlinePlaceholderButton,
+  promptPreset,
+  question,
+  reasoningEffort,
+  reasoningEffortField,
+  retrievalCollection,
+  retrievalOptionsBox,
+  retrieveButton,
+  settingsDialog,
+  shareSelectedLinkButton,
+  shareSelectedListedButton,
+  sourcesEl,
+  statusEl,
+  systemPrompt,
+  topK,
+  topKValue,
+  userPromptTemplate,
+  wpSelect,
+} from "./dom.js";
+import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
 
 const form = document.querySelector("#chatForm");
 const shellEl = document.querySelector(".shell");
-const question = document.querySelector("#question");
 const questionStatus = document.querySelector("#questionStatus");
 const placeholderControls = document.querySelector("#placeholderControls");
-const llmProvider = document.querySelector("#llmProvider");
-const model = document.querySelector("#model");
 const curatedModelFilter = document.querySelector("#curatedModelFilter");
 const showAllCuratedModels = document.querySelector("#showAllCuratedModels");
 const curatedModelFilterNote = document.querySelector("#curatedModelFilterNote");
 const customModelField = document.querySelector("#customModelField");
-const customModel = document.querySelector("#customModel");
 const llmBaseUrl = document.querySelector("#llmBaseUrl");
 const llmApiKey = document.querySelector("#llmApiKey");
-const llmUnlockPassword = document.querySelector("#llmUnlockPassword");
 const unlockModelsButton = document.querySelector("#unlockModelsButton");
 const logoutAdminButton = document.querySelector("#logoutAdminButton");
 const toggleUnlockPasswordButton = document.querySelector("#toggleUnlockPasswordButton");
@@ -162,11 +207,8 @@ const refreshModelsButton = document.querySelector("#refreshModelsButton");
 const modelRefreshStatus = document.querySelector("#modelRefreshStatus");
 const mainContextWindowTokens = document.querySelector("#mainContextWindowTokens");
 const modelContextWindowNote = document.querySelector("#modelContextWindowNote");
-const reasoningEffortField = document.querySelector("#reasoningEffortField");
-const reasoningEffort = document.querySelector("#reasoningEffort");
 const reasoningPanel = document.querySelector("#reasoningPanel");
 const reasoningText = document.querySelector("#reasoningText");
-const contextWindowTokens = document.querySelector("#contextWindowTokens");
 const outputBudgetShort = document.querySelector("#outputBudgetShort");
 const outputBudgetMedium = document.querySelector("#outputBudgetMedium");
 const outputBudgetLong = document.querySelector("#outputBudgetLong");
@@ -181,7 +223,6 @@ const saveCustomProviderApiKeyButton = document.querySelector("#saveCustomProvid
 const clearCustomProviderApiKeyButton = document.querySelector("#clearCustomProviderApiKeyButton");
 const customProviderDefaultModel = document.querySelector("#customProviderDefaultModel");
 const customProviderModels = document.querySelector("#customProviderModels");
-const retrieveButton = document.querySelector("#retrieveButton");
 const copyAnswerWithSourcesButton = document.querySelector("#copyAnswerWithSourcesButton");
 const queryTransformSection = document.querySelector("#queryTransformSection");
 const queryTransformApplyToggle = document.querySelector("#queryTransformApplyToggle");
@@ -190,12 +231,8 @@ const appliedQueryTransformNote = document.querySelector("#appliedQueryTransform
 const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap");
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
-const retrievalCollection = document.querySelector("#retrievalCollection");
-const retrievalOptionsBox = document.querySelector("#retrievalOptions");
-const wpSelect = document.querySelector("#wpSelect");
 const settingsWpSelect = document.querySelector("#settingsWpSelect");
 const activePromptPreset = document.querySelector("#activePromptPreset");
-const promptPreset = document.querySelector("#promptPreset");
 const newPromptButton = document.querySelector("#newPromptButton");
 const editPromptButton = document.querySelector("#editPromptButton");
 const promptNameField = document.querySelector("#promptNameField");
@@ -218,14 +255,11 @@ const promptNote = document.querySelector("#promptNote");
 const promptSourcesNote = document.querySelector("#promptSourcesNote");
 const promptSourcesLockNote = document.querySelector("#promptSourcesLockNote");
 const convPromptSourcesLockNote = document.querySelector("#convPromptSourcesLockNote");
-const systemPrompt = document.querySelector("#systemPrompt");
-const userPromptTemplate = document.querySelector("#userPromptTemplate");
 const promptTemplateWarning = document.querySelector("#promptTemplateWarning");
 const globalPlaceholderDefsList = document.querySelector("#globalPlaceholderDefsList");
 const globalPlaceholderDefsStatus = document.querySelector("#globalPlaceholderDefsStatus");
 const newGlobalPlaceholderButton = document.querySelector("#newGlobalPlaceholderButton");
 const inlinePlaceholderDefsList = document.querySelector("#inlinePlaceholderDefsList");
-const newInlinePlaceholderButton = document.querySelector("#newInlinePlaceholderButton");
 const placeholderDefDialog = document.querySelector("#placeholderDefDialog");
 const placeholderDefForm = document.querySelector("#placeholderDefForm");
 const placeholderDefTitle = document.querySelector("#placeholderDefTitle");
@@ -271,13 +305,10 @@ const queryTransformActionUseForAnswer = document.querySelector("#queryTransform
 const queryTransformActionError = document.querySelector("#queryTransformActionError");
 const deleteQueryTransformActionButton = document.querySelector("#deleteQueryTransformActionButton");
 const saveQueryTransformActionButton = document.querySelector("#saveQueryTransformActionButton");
-const topK = document.querySelector("#topK");
-const topKValue = document.querySelector("#topKValue");
 const msearchRescoreNote = document.querySelector("#msearchRescoreNote");
 const submitButton = document.querySelector("#submitButton");
 const cancelButton = document.querySelector("#cancelButton");
 const randomQuestionButton = document.querySelector("#randomQuestionButton");
-const statusEl = document.querySelector("#status");
 const loadingIndicator = document.querySelector("#loadingIndicator");
 const rerankProgressEl = document.querySelector("#rerankProgress");
 const rerankProgressFill = document.querySelector("#rerankProgressFill");
@@ -291,7 +322,6 @@ const answerWelcomeList = document.querySelector("#answerWelcomeList");
 const answerWelcomeGuide = document.querySelector("#answerWelcomeGuide");
 const answerQuestionInfo = document.querySelector("#answerQuestionInfo");
 const answerQuestionText = document.querySelector("#answerQuestionText");
-const sourcesEl = document.querySelector("#sources");
 const sourcesPanel = document.querySelector("#sourcesPanel");
 const sourcesBody = document.querySelector("#sourcesBody");
 const sourcesCount = document.querySelector("#sourcesCount");
@@ -305,18 +335,13 @@ const shareAnswerButton = document.querySelector("#shareAnswerButton");
 const answerSharePanel = document.querySelector("#answerSharePanel");
 const retrievalQueryInfo = document.querySelector("#retrievalQueryInfo");
 const retrievalQueryText = document.querySelector("#retrievalQueryText");
-const baselineSourcesEl = document.querySelector("#baselineSources");
 const baselineColumnEl = document.querySelector("#baselineColumn");
 const rerankedColumnTitleEl = document.querySelector("#rerankedColumnTitle");
 const toggleBaselineBtn = document.querySelector("#toggleBaseline");
 const modeSingleButton = document.querySelector("#modeSingleButton");
 const modeConversationButton = document.querySelector("#modeConversationButton");
 const workspaceEl = document.querySelector(".workspace");
-const conversationView = document.querySelector("#conversationView");
 const historyButton = document.querySelector("#historyButton");
-const historyDialog = document.querySelector("#historyDialog");
-const historyList = document.querySelector("#historyList");
-const historyDetail = document.querySelector("#historyDetail");
 const clearHistoryButton = document.querySelector("#clearHistoryButton");
 const closeHistoryButton = document.querySelector("#closeHistoryButton");
 const historyTabMine = document.querySelector("#historyTabMine");
@@ -324,14 +349,10 @@ const historyTabShared = document.querySelector("#historyTabShared");
 const historyAuthorName = document.querySelector("#historyAuthorName");
 const historyAuthorNameLabel = document.querySelector("#historyAuthorNameLabel");
 const historyShareStatus = document.querySelector("#historyShareStatus");
-const historyBatchToggle = document.querySelector("#historyBatchToggle");
 const historyBatchBar = document.querySelector("#historyBatchBar");
 const historyBatchCount = document.querySelector("#historyBatchCount");
 const historySelectShownButton = document.querySelector("#historySelectShownButton");
-const shareSelectedListedButton = document.querySelector("#shareSelectedListedButton");
-const shareSelectedLinkButton = document.querySelector("#shareSelectedLinkButton");
 const deleteSelectedButton = document.querySelector("#deleteSelectedButton");
-const historyFilterWp = document.querySelector("#historyFilterWp");
 const historyFilterText = document.querySelector("#historyFilterText");
 const historyFilterAuthor = document.querySelector("#historyFilterAuthor");
 const historyFilterPrompt = document.querySelector("#historyFilterPrompt");
@@ -339,17 +360,14 @@ const historyFilterModel = document.querySelector("#historyFilterModel");
 const historyFilterPeriod = document.querySelector("#historyFilterPeriod");
 const historyFilterGroup = document.querySelector("#historyFilterGroup");
 const historyFilterCount = document.querySelector("#historyFilterCount");
-const historyFiltersToggle = document.querySelector("#historyFiltersToggle");
 const historyBackButton = document.querySelector("#historyBackButton");
 const conversationList = document.querySelector("#conversationList");
 const conversationMeta = document.querySelector("#conversationMeta");
-const conversationMessages = document.querySelector("#conversationMessages");
 const conversationMessageList = document.querySelector("#conversationMessageList");
 const conversationSources = document.querySelector("#conversationSources");
 const conversationRetrievalInfo = document.querySelector("#conversationRetrievalInfo");
 const conversationRewriteQuery = document.querySelector("#conversationRewriteQuery");
 const conversationForm = document.querySelector("#conversationForm");
-const conversationQuestion = document.querySelector("#conversationQuestion");
 const conversationSubmitButton = document.querySelector("#conversationSubmitButton");
 const conversationCancelButton = document.querySelector("#conversationCancelButton");
 const conversationRequestStatus = document.querySelector("#conversationRequestStatus");
@@ -410,17 +428,14 @@ const convModel = document.querySelector("#convModel");
 const convAdvancedModel = document.querySelector("#convAdvancedModel");
 const convCustomModelField = document.querySelector("#convCustomModelField");
 const convCustomModel = document.querySelector("#convCustomModel");
-const convContextWindowTokens = document.querySelector("#convContextWindowTokens");
 const convModelContextWindowNote = document.querySelector("#convModelContextWindowNote");
 const convRetrievalCollection = document.querySelector("#convRetrievalCollection");
 const convTopK = document.querySelector("#convTopK");
 const convTopKValue = document.querySelector("#convTopKValue");
-const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
 const convReasoningEffortField = document.querySelector("#convReasoningEffortField");
 const convReasoningEffort = document.querySelector("#convReasoningEffort");
 const convPlaceholderControls = document.querySelector("#convPlaceholderControls");
 const settingsButton = document.querySelector("#settingsButton");
-const settingsDialog = document.querySelector("#settingsDialog");
 const closeSettingsButton = document.querySelector("#closeSettingsButton");
 const settingsCategoryTabs = document.querySelector("#settingsCategoryTabs");
 const settingsCategoryButtons = Array.from(document.querySelectorAll("[role='tab'][data-settings-category]"));
@@ -445,9 +460,6 @@ const LOCAL_PROMPT_PRESETS_STORAGE_KEY = "czdemos4ai-local-prompt-presets";
 // no password. In resolution they sit between inline (on the selected prompt) and
 // the shared server overlay: inline -> browser-local -> shared overlay -> code floor.
 const LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY = "czdemos4ai-local-placeholder-defs";
-const BROWSER_OWNER_ID_STORAGE_KEY = "czdemos4ai-browser-owner-id";
-const ANALYTICS_SESSION_ID_STORAGE_KEY = "czdemos4ai-analytics-session-id";
-const nativeFetch = window.fetch.bind(window);
 // What /settings says about user accounts and the logged-in user; see the
 // "User accounts" section near the end.
 let currentAccount = { enabled: false };
@@ -458,40 +470,8 @@ let historyMode = "pending";
 let pageHistory = new PageHistoryStore();
 let serverHistoryUsageData = null;
 
-function newAnalyticsId() {
-  return globalThis.crypto?.randomUUID?.()
-    || `fallback-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
+installAnalyticsFetch({ onResponse: handleAccountResponse });
 
-function analyticsSessionId() {
-  let value = sessionStorage.getItem(ANALYTICS_SESSION_ID_STORAGE_KEY);
-  if (!value) {
-    value = newAnalyticsId();
-    sessionStorage.setItem(ANALYTICS_SESSION_ID_STORAGE_KEY, value);
-  }
-  return value;
-}
-
-window.fetch = function analyticsFetch(input, init = {}) {
-  const url = new URL(typeof input === "string" ? input : input.url, window.location.href);
-  if (url.origin !== window.location.origin) {
-    return nativeFetch(input, init);
-  }
-  const { analyticsTurnId = null, analyticsAppOpen = false, ...fetchInit } = init;
-  const headers = new Headers(fetchInit.headers || (input instanceof Request ? input.headers : undefined));
-  headers.set("X-Client-Id", getBrowserOwnerId());
-  headers.set("X-Session-Id", analyticsSessionId());
-  if (analyticsTurnId) {
-    headers.set("X-Turn-Id", analyticsTurnId);
-  }
-  if (analyticsAppOpen) {
-    headers.set("X-App-Open", "1");
-  }
-  return nativeFetch(input, { ...fetchInit, headers }).then((response) => {
-    handleAccountResponse(response);
-    return response;
-  });
-};
 const CUSTOM_PROVIDER_ID = "custom";
 const DEFAULT_CUSTOM_PROVIDER_LABEL = "Custom provider";
 const LEGACY_DEFAULT_PROMPT_PRESET_ID = "default";
@@ -516,8 +496,6 @@ const SAVE_PROMPT_BEFORE_QUERY_TRANSFORM_MESSAGE = "Úpravu dotazu jde měnit je
 const UNLOCK_BUILTIN_QUERY_TRANSFORM_MESSAGE = "Transformaci vestavěného profilu může upravit administrátor. Nejdřív aktivuj admin přístup.";
 const CUSTOM_MODEL_VALUE = "__custom__";
 
-let selectedHistoryId = null;
-let selectedConversationId = null;
 // History dialog tab ("mine" = local localStorage, "shared" = server) plus the
 // state backing the Shared tab and the local multi-select-to-share flow.
 let activeHistoryTab = "mine";
@@ -527,67 +505,19 @@ let sharedHistoryItems = [];
 // most sharing is one item at a time from its detail.
 let historyBatchMode = false;
 const selectedShareIds = new Set();
-let streamedAnswerText = "";
-let currentAnswerSources = [];
-let currentRetrievedChunks = [];
-let currentRetrievalQuery = "";
-let currentAnswerQuestion = "";
-let currentOmittedChunks = [];
-let currentReasoning = "";
-// Sources-panel view state (order + uncited visibility). One object per panel,
-// passed into renderSourceCards rather than read from it, so the main panel,
-// conversation mode and history cannot desync.
-let mainSourcesView = createSourcesView();
-// The main Sources column is a session view only. A new request starts open;
-// hiding the column never mutates the ordering/citation view above.
-let mainSourcesCollapsed = false;
 let lastMainSourcesLayout = null;
 let welcomeDismissed = false;
-// null means "not decided yet" — the panel derives the settled view from the
-// stored answer on first render, and keeps whatever the user toggles after that.
-let conversationSourcesView = null;
 // Collapsing conversation sources is one view preference for conversation mode,
 // independent of the single-question shell's sources-collapsed class.
 let conversationSourcesCollapsed = false;
-// Which assistant turn the conversation source panel is bound to. null means
-// "follow the latest answer"; a citation click in an older turn pins it there so
-// [A1] in turn 1 and [A1] in turn 3 stop resolving to the same cards.
-let conversationSelectedAssistantIndex = null;
 // The baseline column is a rank-vs-rank comparison, so it never flips.
 const STATIC_SOURCES_VIEW = createSourcesView({ canFlip: false, complete: true });
-let currentBaselineChunks = [];
-let baselineVisible = false;
-// Whether the last query asked mSearch to rescore server-side; drives the small
-// "reordered by mSearch" note (which has no baseline comparison to show).
-let currentMsearchRescoreUsed = false;
-let currentBudgetWarnings = [];
-let currentTokenBudget = null;
-let currentConversationSummary = "";
-// Everything a finished single-turn answer needs to become the first turn of a
-// conversation, captured when the answer lands. Null while none is offered:
-// before the first answer, during a stream, and after a retrieve-only run.
-let currentAnswerContinuation = null;
-// The local history entry behind the answer on the main page, for its share
-// panel; null while streaming or when the answer was not saved.
-let currentAnswerHistoryId = null;
-let answerSharePanelOpen = false;
-// Source card the user clicked to light up its citation markers in the answer,
-// as { scope, citationId }. Kept outside the DOM because both the answer and the
-// source cards are re-rendered from scratch (on every streamed token, even), so
-// the highlight has to be reapplied after each render rather than live in it.
-let activeCitation = null;
-let appliedQueryTransform = null;
 // Per-action UI state for the inline "Upravit dotaz" rows, keyed by action id.
 // Rebuilt whenever the question text or the resolved set of actions changes.
 let queryTransformRowState = {};
-let queryTransformRowsQuestion = null;
-let queryTransformSelectedActionId = null;
-let queryTransformApplyEnabled = null;
-let appSettings = {};
 let promptPresets = [];
 let localPromptPresets = [];
 let activePromptPresetId = "";
-let activeWpId = "";
 // The collection a prompt without {retrieved_snippets} replaced with "Bez
 // zdrojů" ({ wpId, collection }), restored when a prompt with sources returns.
 let collectionBeforePromptLock = null;
@@ -597,12 +527,6 @@ let collectionBeforePromptLock = null;
 const predefinedQuestionsByWp = new Map();
 const predefinedQuestionLoadsByWp = new Map();
 let predefinedQuestionsRenderRevision = 0;
-let questionEditRevision = 0;
-let managedQuestion = null;
-// WP whose prompts/inline-defs the Settings dialog edits. Initialized to
-// activeWpId when the dialog opens; the user can switch it inside Settings
-// without touching the main page (which keeps using activeWpId).
-let settingsWpId = "";
 // Resolved parameter placeholder defs for the active prompt (name -> def) and the
 // current control values (name -> value). Both are rebuilt on every prompt switch.
 let activePlaceholderDefs = {};
@@ -612,19 +536,12 @@ let placeholderSelections = {};
 // open. Swapping this lets the existing prompt/placeholder machinery target the
 // conversation container without duplicating it.
 let activePlaceholderContainer = placeholderControls;
-// The mutually exclusive modes share one live settings state. The main-page
-// snapshot is retained while a conversation owns those controls.
-let conversationSettingsActive = false;
-let mainSettingsSnapshot = null;
-let settingsDialogPreviousSnapshot = null;
-let settingsDialogOwnerPromptSnapshot = null;
 let settingsDialogSyncTimer = null;
 let conversationSettingsPersistTimer = null;
 let conversationSettingsPersistPending = false;
 let conversationTurnRailSignature = "";
 // Browser-local global placeholder defs (name -> def), loaded from localStorage.
 let localPlaceholderDefs = {};
-let llmModelsUnlocked = false;
 let contextWindowManuallyEdited = false;
 let llmSettingsState = {
   selected_provider: "",
@@ -637,7 +554,7 @@ function normalizeProviderId(providerId) {
 }
 
 function getWpConfigs() {
-  return Array.isArray(appSettings.wps) ? appSettings.wps : [];
+  return Array.isArray(appState.appSettings.wps) ? appState.appSettings.wps : [];
 }
 
 function getWpConfig(wpId) {
@@ -649,8 +566,8 @@ function resolveWpId(wpId) {
   if (configs.some((wp) => wp.id === wpId)) {
     return wpId;
   }
-  if (appSettings.default_wp && configs.some((wp) => wp.id === appSettings.default_wp)) {
-    return appSettings.default_wp;
+  if (appState.appSettings.default_wp && configs.some((wp) => wp.id === appState.appSettings.default_wp)) {
+    return appState.appSettings.default_wp;
   }
   return configs[0]?.id || "";
 }
@@ -680,11 +597,11 @@ function resolvedQueryTransformConfig() {
 }
 
 function clearAppliedQueryTransform({ refreshButton = true } = {}) {
-  appliedQueryTransform = null;
-  queryTransformSelectedActionId = null;
-  queryTransformApplyEnabled = null;
+  appState.appliedQueryTransform = null;
+  appState.queryTransformSelectedActionId = null;
+  appState.queryTransformApplyEnabled = null;
   // Forces renderQueryTransformSection() to rebuild the rows from scratch.
-  queryTransformRowsQuestion = null;
+  appState.queryTransformRowsQuestion = null;
   if (refreshButton) {
     renderQueryTransformSection();
   }
@@ -751,7 +668,7 @@ function buildQueryTransformRowsDom(config) {
 function updateQueryTransformRowSelectionUi() {
   queryTransformRowsEl?.querySelectorAll("[data-action-row]").forEach((row) => {
     const actionId = row.dataset.actionRow;
-    const isSelected = actionId === queryTransformSelectedActionId;
+    const isSelected = actionId === appState.queryTransformSelectedActionId;
     row.classList.toggle("is-selected", isSelected);
     const selectButton = row.querySelector('[data-role="select"]');
     if (selectButton) {
@@ -804,15 +721,15 @@ function syncAppliedQueryTransformFromRow(actionId) {
   }
   const retrievalQuery = String(state.result || "").trim();
   if (!retrievalQuery) {
-    if (queryTransformSelectedActionId === actionId) {
-      queryTransformSelectedActionId = null;
-      appliedQueryTransform = null;
+    if (appState.queryTransformSelectedActionId === actionId) {
+      appState.queryTransformSelectedActionId = null;
+      appState.appliedQueryTransform = null;
       updateQueryTransformRowSelectionUi();
       renderQueryTransformSection();
     }
     return;
   }
-  appliedQueryTransform = {
+  appState.appliedQueryTransform = {
     originalQuestion: question.value,
     retrievalQuery,
     useForAnswer: Boolean(state.useForAnswer),
@@ -889,7 +806,7 @@ async function executeQueryTransformRow(
       analyticsTurnId: effectiveTurnId,
       body: JSON.stringify({
         question: question.value,
-        wp_id: activeWpId,
+        wp_id: appState.activeWpId,
         prompt_preset_id: activePrompt.id,
         action_id: action.id,
         // Local browser personas do not exist on the server, so include their
@@ -900,7 +817,7 @@ async function executeQueryTransformRow(
         llm_provider: llmProvider.value,
         llm_base_url: nullableString(selectedProviderBaseUrl()),
         llm_api_key: nullableString(selectedProviderApiKey()),
-        admin_password: llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
+        admin_password: appState.llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
       }),
     });
     const data = await safeJson(response);
@@ -910,8 +827,8 @@ async function executeQueryTransformRow(
     applyQueryTransformRowResult(actionId, String(data.transformed_query || ""));
     state.durationMs = Math.max(0, Math.round(performance.now() - transformStarted));
     state.turnId = effectiveTurnId;
-    queryTransformSelectedActionId = actionId;
-    queryTransformApplyEnabled = true;
+    appState.queryTransformSelectedActionId = actionId;
+    appState.queryTransformApplyEnabled = true;
     if (queryTransformApplyToggle) {
       queryTransformApplyToggle.checked = true;
     }
@@ -948,7 +865,7 @@ function renderQueryTransformSection() {
     refreshAppliedQueryTransformNote(false);
     return;
   }
-  const questionChanged = queryTransformRowsQuestion !== question.value;
+  const questionChanged = appState.queryTransformRowsQuestion !== question.value;
   const actionIds = config.actions.map((action) => String(action.id));
   const idsChanged = actionIds.length !== Object.keys(queryTransformRowState).length
     || actionIds.some((id) => !queryTransformRowState[id]);
@@ -965,19 +882,19 @@ function renderQueryTransformSection() {
         collapsed: String(action.id) !== initialActionId,
       };
     });
-    queryTransformRowsQuestion = question.value;
-    queryTransformSelectedActionId = initialActionId;
-    queryTransformApplyEnabled = config.auto_apply;
+    appState.queryTransformRowsQuestion = question.value;
+    appState.queryTransformSelectedActionId = initialActionId;
+    appState.queryTransformApplyEnabled = config.auto_apply;
     buildQueryTransformRowsDom(config);
   }
   if (queryTransformApplyToggle) {
-    queryTransformApplyToggle.checked = queryTransformApplyEnabled !== false;
+    queryTransformApplyToggle.checked = appState.queryTransformApplyEnabled !== false;
   }
-  queryTransformSection.classList.toggle("is-disabled", queryTransformApplyEnabled === false);
+  queryTransformSection.classList.toggle("is-disabled", appState.queryTransformApplyEnabled === false);
   const hasAppliedQuery = Boolean(
-    appliedQueryTransform
-    && appliedQueryTransform.originalQuestion === question.value
-    && appliedQueryTransform.retrievalQuery,
+    appState.appliedQueryTransform
+    && appState.appliedQueryTransform.originalQuestion === question.value
+    && appState.appliedQueryTransform.retrievalQuery,
   );
   queryTransformSection.classList.toggle("is-applied", hasAppliedQuery);
   refreshAppliedQueryTransformNote(hasAppliedQuery);
@@ -990,8 +907,8 @@ queryTransformRowsEl?.addEventListener("click", (event) => {
     const actionId = row?.dataset.actionRow;
     const state = actionId ? queryTransformRowState[actionId] : null;
     if (state) {
-      queryTransformSelectedActionId = actionId;
-      appliedQueryTransform = null;
+      appState.queryTransformSelectedActionId = actionId;
+      appState.appliedQueryTransform = null;
       if (String(state.result || "").trim()) {
         syncAppliedQueryTransformFromRow(actionId);
       }
@@ -1024,11 +941,11 @@ queryTransformRowsEl?.addEventListener("click", (event) => {
 });
 
 queryTransformApplyToggle?.addEventListener("change", () => {
-  queryTransformApplyEnabled = queryTransformApplyToggle.checked;
-  if (!queryTransformApplyEnabled) {
-    appliedQueryTransform = null;
-  } else if (queryTransformSelectedActionId) {
-    syncAppliedQueryTransformFromRow(queryTransformSelectedActionId);
+  appState.queryTransformApplyEnabled = queryTransformApplyToggle.checked;
+  if (!appState.queryTransformApplyEnabled) {
+    appState.appliedQueryTransform = null;
+  } else if (appState.queryTransformSelectedActionId) {
+    syncAppliedQueryTransformFromRow(appState.queryTransformSelectedActionId);
   }
   renderQueryTransformSection();
 });
@@ -1042,7 +959,7 @@ queryTransformRowsEl?.addEventListener("input", (event) => {
   }
   if (event.target.dataset.role === "result") {
     state.result = event.target.value;
-    if (queryTransformSelectedActionId === actionId) {
+    if (appState.queryTransformSelectedActionId === actionId) {
       syncAppliedQueryTransformFromRow(actionId);
     }
   } else if (event.target.dataset.role === "instruction") {
@@ -1061,7 +978,7 @@ queryTransformRowsEl?.addEventListener("change", (event) => {
     return;
   }
   state.useForAnswer = event.target.checked;
-  if (queryTransformSelectedActionId === actionId) {
+  if (appState.queryTransformSelectedActionId === actionId) {
     syncAppliedQueryTransformFromRow(actionId);
   }
 });
@@ -1075,32 +992,32 @@ function refreshAppliedQueryTransformNote(hasAppliedQuery) {
     appliedQueryTransformNote.textContent = "";
     return;
   }
-  const usage = appliedQueryTransform.useForAnswer
+  const usage = appState.appliedQueryTransform.useForAnswer
     ? "použije se i pro generování odpovědi"
     : "použije se jen pro vyhledávání zdrojů";
-  appliedQueryTransformNote.textContent = `Upravený dotaz: „${appliedQueryTransform.retrievalQuery}“ — ${usage}.`;
+  appliedQueryTransformNote.textContent = `Upravený dotaz: „${appState.appliedQueryTransform.retrievalQuery}“ — ${usage}.`;
   appliedQueryTransformNote.hidden = false;
 }
 
 function activeQueryTransformPayload({ includeAnswerFlag = true } = {}) {
   if (
-    queryTransformApplyEnabled === false
-    || !appliedQueryTransform
-    || appliedQueryTransform.originalQuestion !== question.value
-    || !String(appliedQueryTransform.retrievalQuery || "").trim()
+    appState.queryTransformApplyEnabled === false
+    || !appState.appliedQueryTransform
+    || appState.appliedQueryTransform.originalQuestion !== question.value
+    || !String(appState.appliedQueryTransform.retrievalQuery || "").trim()
   ) {
     return {};
   }
   const payload = {
-    retrieval_query: appliedQueryTransform.retrievalQuery.trim(),
-    query_transform_ms: queryTransformRowState[appliedQueryTransform.actionId]?.durationMs ?? null,
+    retrieval_query: appState.appliedQueryTransform.retrievalQuery.trim(),
+    query_transform_ms: queryTransformRowState[appState.appliedQueryTransform.actionId]?.durationMs ?? null,
     query_transform_kind: resolvedQueryTransformConfig()?.actions
-      ?.find((action) => String(action.id) === String(appliedQueryTransform.actionId))?.type === "llm"
+      ?.find((action) => String(action.id) === String(appState.appliedQueryTransform.actionId))?.type === "llm"
       ? "llm"
       : "other",
   };
   if (includeAnswerFlag) {
-    payload.use_retrieval_query_for_answer = Boolean(appliedQueryTransform.useForAnswer);
+    payload.use_retrieval_query_for_answer = Boolean(appState.appliedQueryTransform.useForAnswer);
   }
   return payload;
 }
@@ -1109,14 +1026,14 @@ function activeQueryTransformPayload({ includeAnswerFlag = true } = {}) {
 // that reloading the entry can re-select the exact row that produced it.
 function activeQueryTransformActionId() {
   if (
-    queryTransformApplyEnabled === false
-    || !appliedQueryTransform
-    || appliedQueryTransform.originalQuestion !== question.value
-    || !String(appliedQueryTransform.retrievalQuery || "").trim()
+    appState.queryTransformApplyEnabled === false
+    || !appState.appliedQueryTransform
+    || appState.appliedQueryTransform.originalQuestion !== question.value
+    || !String(appState.appliedQueryTransform.retrievalQuery || "").trim()
   ) {
     return null;
   }
-  return appliedQueryTransform.actionId || null;
+  return appState.appliedQueryTransform.actionId || null;
 }
 
 function activeQueryTransformTurnId() {
@@ -1126,11 +1043,11 @@ function activeQueryTransformTurnId() {
 
 function pendingAutomaticQueryTransform() {
   const config = resolvedQueryTransformConfig();
-  if (!config || queryTransformApplyEnabled === false) {
+  if (!config || appState.queryTransformApplyEnabled === false) {
     return null;
   }
   const action = config.actions.find(
-    (item) => String(item.id) === queryTransformSelectedActionId,
+    (item) => String(item.id) === appState.queryTransformSelectedActionId,
   );
   if (!action) {
     return null;
@@ -1139,9 +1056,9 @@ function pendingAutomaticQueryTransform() {
   const hasCurrentResult = Boolean(
     state
     && String(state.result || "").trim()
-    && appliedQueryTransform
-    && appliedQueryTransform.originalQuestion === question.value
-    && appliedQueryTransform.actionId === String(action.id),
+    && appState.appliedQueryTransform
+    && appState.appliedQueryTransform.originalQuestion === question.value
+    && appState.appliedQueryTransform.actionId === String(action.id),
   );
   if (hasCurrentResult) {
     return null;
@@ -1181,7 +1098,7 @@ function populateWpSelect() {
     .map((wp) => `<option value="${escapeHtml(wp.id)}">${escapeHtml(wp.label || wp.id)}</option>`)
     .join("");
   wpSelect.innerHTML = options;
-  wpSelect.value = activeWpId;
+  wpSelect.value = appState.activeWpId;
   if (settingsWpSelect) {
     settingsWpSelect.innerHTML = options;
     settingsWpSelect.value = settingsWpScope();
@@ -1220,43 +1137,43 @@ function applyWpSelectorVisibility() {
 // WP, reflect it in the selector, and load that WP's prompts into the editor.
 function syncSettingsWp(wpId) {
   setPromptPresetStatus("");
-  settingsWpId = resolveWpId(wpId);
+  appState.settingsWpId = resolveWpId(wpId);
   if (settingsWpSelect) {
-    settingsWpSelect.value = settingsWpId;
+    settingsWpSelect.value = appState.settingsWpId;
   }
   // A temporary Settings-dialog excursion to another WP must not select that
   // WP's default prompt for the open conversation when the user comes back.
   if (
-    conversationSettingsActive
+    appState.conversationSettingsActive
     && settingsDialog.open
-    && settingsWpId === activeWpId
-    && settingsDialogOwnerPromptSnapshot
+    && appState.settingsWpId === appState.activeWpId
+    && appState.settingsDialogOwnerPromptSnapshot
   ) {
-    restorePromptSettings(settingsDialogOwnerPromptSnapshot);
+    restorePromptSettings(appState.settingsDialogOwnerPromptSnapshot);
     return;
   }
   // Load the Settings-scoped WP's currently-selected (or default) prompt into the
   // shared editor. Keep the loaded prompt if it already belongs to this WP.
-  const keepCurrent = presetWpId(getPromptPresetById(activePromptPresetId)) === settingsWpId;
+  const keepCurrent = presetWpId(getPromptPresetById(activePromptPresetId)) === appState.settingsWpId;
   if (keepCurrent) {
     // In a conversation the editor already holds that thread's prompt text, so
     // only re-render the options; reloading the preset would discard its
     // overrides. On the main page opening Settings still reloads the stored
     // text over local edits, exactly as it always has.
-    if (conversationSettingsActive) {
+    if (appState.conversationSettingsActive) {
       renderPromptPresets(activePromptPresetId);
     } else {
       applyPromptPresetById(activePromptPresetId);
     }
     return;
   }
-  applyPromptPresetById(defaultPromptPresetId(settingsWpId));
+  applyPromptPresetById(defaultPromptPresetId(appState.settingsWpId));
 }
 
 function restorePromptSettings(settings) {
   const savedPromptId = promptPresetIdFromSettings(settings);
   applyPromptPresetById(
-    promptPresetExists(savedPromptId) ? savedPromptId : defaultPromptPresetId(activeWpId),
+    promptPresetExists(savedPromptId) ? savedPromptId : defaultPromptPresetId(appState.activeWpId),
   );
   systemPrompt.value = String(settings.system_prompt ?? "");
   userPromptTemplate.value = String(settings.user_prompt_template ?? "");
@@ -1269,22 +1186,22 @@ function restorePromptSettings(settings) {
 // in turn loads the WP's length definitions and re-renders the WP-filtered
 // prompt options. Pass explicit ids when restoring a saved conversation.
 function selectWp(wpId, { promptId, collectionId } = {}) {
-  const previousWpId = activeWpId;
+  const previousWpId = appState.activeWpId;
   const questionSnapshot = question.value;
-  const questionRevisionSnapshot = questionEditRevision;
+  const questionRevisionSnapshot = appState.questionEditRevision;
   const matchesCachedPreparedQuestion = questionMatchesPreparedList(
     questionSnapshot,
     predefinedQuestionsByWp.get(previousWpId) || [],
   );
-  const managedQuestionSnapshot = managedQuestion?.value === questionSnapshot
+  const managedQuestionSnapshot = appState.managedQuestion?.value === questionSnapshot
     || matchesCachedPreparedQuestion;
-  if (matchesCachedPreparedQuestion && managedQuestion?.value !== questionSnapshot) {
-    managedQuestion = { wpId: previousWpId, value: questionSnapshot };
+  if (matchesCachedPreparedQuestion && appState.managedQuestion?.value !== questionSnapshot) {
+    appState.managedQuestion = { wpId: previousWpId, value: questionSnapshot };
   }
-  activeWpId = resolveWpId(wpId);
-  wpSelect.value = activeWpId;
+  appState.activeWpId = resolveWpId(wpId);
+  wpSelect.value = appState.activeWpId;
   syncProviderOptionsToWp();
-  const wp = getWpConfig(activeWpId);
+  const wp = getWpConfig(appState.activeWpId);
   // Switching WP keeps "Bez zdrojů" on; otherwise the WP's default collection.
   const keepNoSources = !collectionId && !currentUsesSources();
   populateCollections(
@@ -1292,9 +1209,9 @@ function selectWp(wpId, { promptId, collectionId } = {}) {
   );
   const targetPrompt = promptId && promptPresetExists(promptId)
     ? promptId
-    : defaultPromptPresetId(activeWpId);
+    : defaultPromptPresetId(appState.activeWpId);
   applyPromptPresetById(targetPrompt);
-  loadPredefinedQuestions(activeWpId, {
+  loadPredefinedQuestions(appState.activeWpId, {
     previousWpId,
     questionSnapshot,
     questionRevisionSnapshot,
@@ -1319,7 +1236,7 @@ async function loadSettings() {
   const response = await fetch(`settings?${ownerQuery()}`, { analyticsAppOpen: true });
   const settings = await response.json();
   logLlmModelRefresh("page-load", settings);
-  appSettings = settings;
+  appState.appSettings = settings;
   setModelDisplayNames(settings.llm_providers);
   applyAccount(settings.account);
   const historyReady = activateHistoryMode(accountHistoryMode(settings.account), { initial: true });
@@ -1340,17 +1257,17 @@ async function loadSettings() {
     await verifyUnlockPassword({ silent: true });
   }
   refreshModelOptions(settings);
-  activeWpId = resolveWpId(settings.default_wp);
+  appState.activeWpId = resolveWpId(settings.default_wp);
   syncProviderOptionsToWp(selectedProvider);
   populateWpSelect();
-  populateCollections(wpDefaultCollectionKey(getWpConfig(activeWpId)));
+  populateCollections(wpDefaultCollectionKey(getWpConfig(appState.activeWpId)));
   // Start the active WP's prepared-question request as soon as the WP is known.
   // It must not wait behind prompt-profile loading before prefilling the main
   // question field.
-  const initialQuestionsPromise = loadPredefinedQuestions(activeWpId, {
+  const initialQuestionsPromise = loadPredefinedQuestions(appState.activeWpId, {
     initializeQuestion: true,
     questionSnapshot: question.value,
-    questionRevisionSnapshot: questionEditRevision,
+    questionRevisionSnapshot: appState.questionEditRevision,
   });
   topK.value = settings.retrieval?.top_k ?? 10;
   systemPrompt.value = settings.prompt_defaults?.system_prompt || "";
@@ -1376,13 +1293,6 @@ async function loadSettings() {
   await initialQuestionsPromise;
 }
 
-// Shared by the "Odpovědět" form submit (full answer) and the "Pouze vyhledat
-// zdroje" button (retrieval only). `retrieveOnlyMode` picks the branch.
-// Tracks the in-flight main-panel request so the cancel button can abort it.
-// Aborting the fetch also disconnects the SSE stream, which makes the backend
-// generator stop retrieval / reranking / generation at its next yield.
-let activeQueryController = null;
-
 function runQueryStatusText(retrieveOnlyMode) {
   if (retrieveOnlyMode) {
     return "Vyhledávám zdroje...";
@@ -1390,11 +1300,13 @@ function runQueryStatusText(retrieveOnlyMode) {
   return currentRetrievalEnabled() ? "Vyhledávám zdroje a generuji odpověď..." : "Generuji odpověď...";
 }
 
+// Shared by the "Odpovědět" form submit (full answer) and the "Pouze vyhledat
+// zdroje" button (retrieval only). `retrieveOnlyMode` picks the branch.
 // `bypassCache`: "Vygenerovat znovu" after an answer from the answer cache.
 async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   // A second submit (Ctrl+Enter bypasses the disabled button) must not start a
   // second stream while one is running.
-  if (activeQueryController) {
+  if (appState.activeQueryController) {
     return;
   }
   // Whitespace only is no question; the textarea's `required` accepts it.
@@ -1406,7 +1318,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   // The question as asked now: the box can be edited while the answer streams.
   const askedQuestion = question.value.trim();
   const turnId = activeQueryTransformTurnId() || newAnalyticsId();
-  activeQueryController = controller;
+  appState.activeQueryController = controller;
   submitButton.disabled = true;
   retrieveButton.disabled = true;
   setQueryTransformSectionBusy(true);
@@ -1417,35 +1329,35 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   statusEl.hidden = false;
   statusEl.className = "status";
   statusEl.textContent = runQueryStatusText(retrieveOnlyMode);
-  streamedAnswerText = "";
-  currentAnswerSources = [];
-  currentRetrievedChunks = [];
-  currentRetrievalQuery = askedQuestion;
-  currentAnswerQuestion = "";
-  currentOmittedChunks = [];
-  currentBaselineChunks = [];
-  baselineVisible = false;
+  appState.streamedAnswerText = "";
+  appState.currentAnswerSources = [];
+  appState.currentRetrievedChunks = [];
+  appState.currentRetrievalQuery = askedQuestion;
+  appState.currentAnswerQuestion = "";
+  appState.currentOmittedChunks = [];
+  appState.currentBaselineChunks = [];
+  appState.baselineVisible = false;
   // mSearch's own rescoring reorders the sources; the panel says so.
-  currentMsearchRescoreUsed = currentRetrievalOptionValues().rescore === true;
-  currentBudgetWarnings = [];
-  currentTokenBudget = null;
-  currentConversationSummary = "";
-  currentReasoning = "";
-  currentAnswerContinuation = null;
-  currentAnswerHistoryId = null;
-  answerSharePanelOpen = false;
+  appState.currentMsearchRescoreUsed = currentRetrievalOptionValues().rescore === true;
+  appState.currentBudgetWarnings = [];
+  appState.currentTokenBudget = null;
+  appState.currentConversationSummary = "";
+  appState.currentReasoning = "";
+  appState.currentAnswerContinuation = null;
+  appState.currentAnswerHistoryId = null;
+  appState.answerSharePanelOpen = false;
   renderAnswerShare();
   // The settings as they are right now are the ones this answer is produced
   // with; the controls may have moved on by the time it is continued.
   const settingsSnapshot = captureSettingsSnapshot();
   renderReasoning("");
   // `Pouze vyhledat zdroje` produces no answer, so there is nothing to reorder by.
-  mainSourcesView = createSourcesView({ canFlip: !retrieveOnlyMode });
-  activeCitation = null;
+  appState.mainSourcesView = createSourcesView({ canFlip: !retrieveOnlyMode });
+  appState.activeCitation = null;
   renderAnswer("");
   sourcesEl.innerHTML = "";
   baselineSourcesEl.innerHTML = "";
-  mainSourcesCollapsed = false;
+  appState.mainSourcesCollapsed = false;
   updateMainSourcesPanel(null);
   renderBaselineComparison();
   stopRerankCountdown();
@@ -1457,51 +1369,51 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
     statusEl.textContent = runQueryStatusText(retrieveOnlyMode);
     if (retrieveOnlyMode) {
       const payload = buildRetrievePayload({ question: askedQuestion });
-      currentRetrievalQuery = payload.retrieval_query || payload.question;
+      appState.currentRetrievalQuery = payload.retrieval_query || payload.question;
       const data = await streamRetrieveWithHandlers(payload, {
         onPreliminarySources(prelimData) {
-          currentRetrievalQuery = prelimData.retrieval_query || currentRetrievalQuery;
-          currentRetrievedChunks = prelimData.retrieved_chunks || [];
-          currentBaselineChunks = [];
-          currentAnswerSources = prelimData.sources || chunksToSources(currentRetrievedChunks);
-          renderSources(currentAnswerSources, currentRetrievedChunks, "");
-          statusEl.textContent = `Nalezeno ${currentRetrievedChunks.length} dokumentů, přeřazuji (re-ranking)...`;
+          appState.currentRetrievalQuery = prelimData.retrieval_query || appState.currentRetrievalQuery;
+          appState.currentRetrievedChunks = prelimData.retrieved_chunks || [];
+          appState.currentBaselineChunks = [];
+          appState.currentAnswerSources = prelimData.sources || chunksToSources(appState.currentRetrievedChunks);
+          renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, "");
+          statusEl.textContent = `Nalezeno ${appState.currentRetrievedChunks.length} dokumentů, přeřazuji (re-ranking)...`;
         },
         onRerankProgress(progress) {
           statusEl.textContent = "Přeřazuji (re-ranking)...";
           onRerankProgressUpdate(progress);
         },
         onSources(sourceData) {
-          currentRetrievalQuery = sourceData.retrieval_query || currentRetrievalQuery;
+          appState.currentRetrievalQuery = sourceData.retrieval_query || appState.currentRetrievalQuery;
           stopRerankCountdown();
-          currentRetrievedChunks = sourceData.retrieved_chunks || [];
-          currentBaselineChunks = sourceData.baseline_chunks || [];
-          currentAnswerSources = sourceData.sources || chunksToSources(currentRetrievedChunks);
-          renderSources(currentAnswerSources, currentRetrievedChunks, "");
-          statusEl.textContent = `Nalezeno ${currentRetrievedChunks.length} chunků.`;
+          appState.currentRetrievedChunks = sourceData.retrieved_chunks || [];
+          appState.currentBaselineChunks = sourceData.baseline_chunks || [];
+          appState.currentAnswerSources = sourceData.sources || chunksToSources(appState.currentRetrievedChunks);
+          renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, "");
+          statusEl.textContent = `Nalezeno ${appState.currentRetrievedChunks.length} chunků.`;
         },
       }, { signal: controller.signal, turnId });
       renderAnswer("Zobrazuji pouze nalezené dokumenty. Generování odpovědi bylo vypnuté.");
       statusEl.textContent = `Nalezeno ${data.retrieved_chunks.length} chunků.`;
-      currentRetrievedChunks = data.retrieved_chunks || currentRetrievedChunks;
-      currentRetrievalQuery = data.retrieval_query || currentRetrievalQuery;
-      currentBaselineChunks = data.baseline_chunks || [];
-      currentAnswerSources = data.sources || chunksToSources(currentRetrievedChunks);
-      completeMainSources(currentAnswerSources, currentRetrievedChunks, "");
-      currentAnswerHistoryId = saveHistoryEntry({
+      appState.currentRetrievedChunks = data.retrieved_chunks || appState.currentRetrievedChunks;
+      appState.currentRetrievalQuery = data.retrieval_query || appState.currentRetrievalQuery;
+      appState.currentBaselineChunks = data.baseline_chunks || [];
+      appState.currentAnswerSources = data.sources || chunksToSources(appState.currentRetrievedChunks);
+      completeMainSources(appState.currentAnswerSources, appState.currentRetrievedChunks, "");
+      appState.currentAnswerHistoryId = saveHistoryEntry({
         question: askedQuestion,
         mode: "retrieve",
         answer: "Zobrazuji pouze nalezené dokumenty. Generování odpovědi bylo vypnuté.",
-        sourceCount: currentRetrievedChunks.length,
+        sourceCount: appState.currentRetrievedChunks.length,
         settings: { ...payload, prompt_preset_note: promptNoteSnapshot },
         query_transform_action_id: activeQueryTransformActionId(),
-        retrieved_chunks: currentRetrievedChunks,
-        sources: currentAnswerSources,
+        retrieved_chunks: appState.currentRetrievedChunks,
+        sources: appState.currentAnswerSources,
       });
       renderAnswerShare();
     } else {
       const payload = buildRequestPayload({ question: askedQuestion });
-      currentRetrievalQuery = payload.retrieval_query || payload.question;
+      appState.currentRetrievalQuery = payload.retrieval_query || payload.question;
       // Record the verbatim prompt actually used so history/sharing can always
       // show it. The payload sends null when the prompt equals the built-in
       // default (the server fills it in), so read the resolved text directly.
@@ -1512,50 +1424,50 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       };
       const data = await chatRequest(bypassCache ? { ...payload, bypass_cache: true } : payload, {
         onPreliminarySources(prelimData) {
-          currentRetrievalQuery = prelimData.retrieval_query || currentRetrievalQuery;
-          currentAnswerQuestion = prelimData.answer_question || currentAnswerQuestion;
+          appState.currentRetrievalQuery = prelimData.retrieval_query || appState.currentRetrievalQuery;
+          appState.currentAnswerQuestion = prelimData.answer_question || appState.currentAnswerQuestion;
           // First-stage hits shown while the cross-encoder runs; replaced by the
           // reranked order once the "sources" event arrives.
-          currentRetrievedChunks = prelimData.retrieved_chunks || [];
-          currentBaselineChunks = [];
-          currentAnswerSources = prelimData.sources || chunksToSources(currentRetrievedChunks);
-          renderSources(currentAnswerSources, currentRetrievedChunks, "");
-          statusEl.textContent = `Nalezeno ${currentRetrievedChunks.length} dokumentů, přeřazuji (re-ranking)...`;
+          appState.currentRetrievedChunks = prelimData.retrieved_chunks || [];
+          appState.currentBaselineChunks = [];
+          appState.currentAnswerSources = prelimData.sources || chunksToSources(appState.currentRetrievedChunks);
+          renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, "");
+          statusEl.textContent = `Nalezeno ${appState.currentRetrievedChunks.length} dokumentů, přeřazuji (re-ranking)...`;
         },
         onRerankProgress(progress) {
           statusEl.textContent = "Přeřazuji (re-ranking)...";
           onRerankProgressUpdate(progress);
         },
         onSources(sourceData) {
-          currentRetrievalQuery = sourceData.retrieval_query || currentRetrievalQuery;
-          currentAnswerQuestion = sourceData.answer_question || currentAnswerQuestion;
+          appState.currentRetrievalQuery = sourceData.retrieval_query || appState.currentRetrievalQuery;
+          appState.currentAnswerQuestion = sourceData.answer_question || appState.currentAnswerQuestion;
           stopRerankCountdown();
-          currentRetrievedChunks = sourceData.retrieved_chunks || [];
-          currentBaselineChunks = sourceData.baseline_chunks || [];
-          currentOmittedChunks = sourceData.omitted_chunks || [];
-          currentBudgetWarnings = sourceData.chunk_budget_warnings || [];
-          currentTokenBudget = sourceData.token_budget || null;
-          currentConversationSummary = sourceData.conversation_summary || "";
-          currentAnswerSources = sourceData.sources || chunksToSources(currentRetrievedChunks);
-          renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
+          appState.currentRetrievedChunks = sourceData.retrieved_chunks || [];
+          appState.currentBaselineChunks = sourceData.baseline_chunks || [];
+          appState.currentOmittedChunks = sourceData.omitted_chunks || [];
+          appState.currentBudgetWarnings = sourceData.chunk_budget_warnings || [];
+          appState.currentTokenBudget = sourceData.token_budget || null;
+          appState.currentConversationSummary = sourceData.conversation_summary || "";
+          appState.currentAnswerSources = sourceData.sources || chunksToSources(appState.currentRetrievedChunks);
+          renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
           statusEl.textContent = payload.use_sources && payload.retrieval.top_k > 0
-            ? `Nalezeno ${currentRetrievedChunks.length} chunků, odpovídám...`
+            ? `Nalezeno ${appState.currentRetrievedChunks.length} chunků, odpovídám...`
             : "Odpovídám...";
         },
         onReasoning(delta) {
-          currentReasoning += delta;
-          renderReasoning(currentReasoning, { streaming: true });
+          appState.currentReasoning += delta;
+          renderReasoning(appState.currentReasoning, { streaming: true });
         },
         onToken(token) {
-          if (!streamedAnswerText) {
+          if (!appState.streamedAnswerText) {
             collapseReasoning();
           }
-          streamedAnswerText += token;
-          renderAnswer(streamedAnswerText);
+          appState.streamedAnswerText += token;
+          renderAnswer(appState.streamedAnswerText);
         },
         onDone(doneData) {
-          currentRetrievalQuery = doneData.retrieval_query || currentRetrievalQuery;
-          currentAnswerQuestion = doneData.answer_question || currentAnswerQuestion;
+          appState.currentRetrievalQuery = doneData.retrieval_query || appState.currentRetrievalQuery;
+          appState.currentAnswerQuestion = doneData.answer_question || appState.currentAnswerQuestion;
           const modelLabel = formatModelUsageLabel(doneData.model, doneData.upstream_model);
           if (isCachedAnswer(doneData)) {
             statusEl.textContent = cachedAnswerStatus(doneData, modelLabel);
@@ -1567,60 +1479,60 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
             statusEl.prepend("Odpověď nebyla dokončena (neuložena do cache) · ");
           }
           statusEl.title = rawModelUsageLabel(doneData.model, doneData.upstream_model);
-          currentAnswerSources = doneData.sources || currentAnswerSources;
-          currentRetrievedChunks = doneData.retrieved_chunks || currentRetrievedChunks;
-          currentBaselineChunks = doneData.baseline_chunks || currentBaselineChunks;
-          currentOmittedChunks = doneData.omitted_chunks || currentOmittedChunks;
-          currentBudgetWarnings = doneData.chunk_budget_warnings || currentBudgetWarnings;
-          currentTokenBudget = doneData.token_budget || currentTokenBudget;
-          currentConversationSummary = doneData.conversation_summary || currentConversationSummary;
-          currentReasoning = doneData.reasoning || currentReasoning;
-          renderReasoning(currentReasoning);
-          renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
+          appState.currentAnswerSources = doneData.sources || appState.currentAnswerSources;
+          appState.currentRetrievedChunks = doneData.retrieved_chunks || appState.currentRetrievedChunks;
+          appState.currentBaselineChunks = doneData.baseline_chunks || appState.currentBaselineChunks;
+          appState.currentOmittedChunks = doneData.omitted_chunks || appState.currentOmittedChunks;
+          appState.currentBudgetWarnings = doneData.chunk_budget_warnings || appState.currentBudgetWarnings;
+          appState.currentTokenBudget = doneData.token_budget || appState.currentTokenBudget;
+          appState.currentConversationSummary = doneData.conversation_summary || appState.currentConversationSummary;
+          appState.currentReasoning = doneData.reasoning || appState.currentReasoning;
+          renderReasoning(appState.currentReasoning);
+          renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
         },
       }, { signal: controller.signal, turnId });
-      streamedAnswerText = data.answer || streamedAnswerText;
-      renderAnswer(streamedAnswerText);
-      currentAnswerSources = data.sources || currentAnswerSources;
-      currentRetrievedChunks = data.retrieved_chunks || currentRetrievedChunks;
-      currentRetrievalQuery = data.retrieval_query || currentRetrievalQuery;
-      currentAnswerQuestion = data.answer_question || currentAnswerQuestion;
-      currentBaselineChunks = data.baseline_chunks || currentBaselineChunks;
-      currentOmittedChunks = data.omitted_chunks || currentOmittedChunks;
-      currentBudgetWarnings = data.chunk_budget_warnings || currentBudgetWarnings;
-      currentTokenBudget = data.token_budget || currentTokenBudget;
-      currentConversationSummary = data.conversation_summary || currentConversationSummary;
-      currentReasoning = data.reasoning || currentReasoning;
-      renderReasoning(currentReasoning);
-      completeMainSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
-      currentAnswerContinuation = {
+      appState.streamedAnswerText = data.answer || appState.streamedAnswerText;
+      renderAnswer(appState.streamedAnswerText);
+      appState.currentAnswerSources = data.sources || appState.currentAnswerSources;
+      appState.currentRetrievedChunks = data.retrieved_chunks || appState.currentRetrievedChunks;
+      appState.currentRetrievalQuery = data.retrieval_query || appState.currentRetrievalQuery;
+      appState.currentAnswerQuestion = data.answer_question || appState.currentAnswerQuestion;
+      appState.currentBaselineChunks = data.baseline_chunks || appState.currentBaselineChunks;
+      appState.currentOmittedChunks = data.omitted_chunks || appState.currentOmittedChunks;
+      appState.currentBudgetWarnings = data.chunk_budget_warnings || appState.currentBudgetWarnings;
+      appState.currentTokenBudget = data.token_budget || appState.currentTokenBudget;
+      appState.currentConversationSummary = data.conversation_summary || appState.currentConversationSummary;
+      appState.currentReasoning = data.reasoning || appState.currentReasoning;
+      renderReasoning(appState.currentReasoning);
+      completeMainSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
+      appState.currentAnswerContinuation = {
         title: shortenText(askedQuestion, 64),
         question: askedQuestion,
-        answer: data.answer || streamedAnswerText,
+        answer: data.answer || appState.streamedAnswerText,
         settings: settingsSnapshot,
         requestSettings: sanitizeHistorySettings({ ...payload, ...promptsUsed }),
         retrievalInfo: {
           original_question: data.original_question || askedQuestion,
-          retrieval_query: currentRetrievalQuery,
+          retrieval_query: appState.currentRetrievalQuery,
           retrieval_query_was_rewritten: data.retrieval_query_was_rewritten === true,
           retrieval_query_rewrite_attempted: data.retrieval_query_rewrite_attempted === true,
           retrieval_query_rewrite_skip_reason: data.retrieval_query_rewrite_skip_reason ?? null,
         },
-        sources: data.sources || currentAnswerSources,
-        retrievedChunks: data.retrieved_chunks || currentRetrievedChunks,
+        sources: data.sources || appState.currentAnswerSources,
+        retrievedChunks: data.retrieved_chunks || appState.currentRetrievedChunks,
         omittedChunks: data.omitted_chunks || [],
         tokenBudget: data.token_budget || null,
         chunkBudgetWarnings: data.chunk_budget_warnings || [],
-        reasoning: data.reasoning || currentReasoning,
+        reasoning: data.reasoning || appState.currentReasoning,
         modelUsed: data.model || model.value,
         upstreamModel: data.upstream_model || null,
         responseTimeSeconds: data.response_time_seconds ?? null,
       };
       updateAnswerActions();
-      currentAnswerHistoryId = saveHistoryEntry({
+      appState.currentAnswerHistoryId = saveHistoryEntry({
         question: askedQuestion,
         mode: "chat",
-        answer: data.answer || streamedAnswerText,
+        answer: data.answer || appState.streamedAnswerText,
         sourceCount: data.retrieved_chunks?.length || 0,
         settings: { ...payload, ...promptsUsed },
         query_transform_action_id: activeQueryTransformActionId(),
@@ -1629,7 +1541,7 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
         token_budget: data.token_budget || null,
         chunk_budget_warnings: data.chunk_budget_warnings || [],
         conversation_summary: data.conversation_summary || null,
-        reasoning: data.reasoning || currentReasoning,
+        reasoning: data.reasoning || appState.currentReasoning,
         sources: data.sources || [],
         model_used: data.model || model.value,
         upstream_model: data.upstream_model || null,
@@ -1643,8 +1555,8 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
   } catch (error) {
     // The answer will not finish, so the sources keep their retrieved order
     // and lose the "will be reordered" notice.
-    mainSourcesView = abandonedSourcesView(mainSourcesView);
-    renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
+    appState.mainSourcesView = abandonedSourcesView(appState.mainSourcesView);
+    renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
     if (error.name === "AbortError") {
       statusEl.className = "status";
       statusEl.textContent = "Zrušeno.";
@@ -1655,8 +1567,8 @@ async function runQuery(retrieveOnlyMode, { bypassCache = false } = {}) {
       statusEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   } finally {
-    if (activeQueryController === controller) {
-      activeQueryController = null;
+    if (appState.activeQueryController === controller) {
+      appState.activeQueryController = null;
     }
     stopRerankCountdown();
     loadingIndicator.hidden = true;
@@ -1697,8 +1609,8 @@ function queryTransformActionLabel(action) {
 }
 
 question.addEventListener("input", () => {
-  questionEditRevision += 1;
-  managedQuestion = null;
+  appState.questionEditRevision += 1;
+  appState.managedQuestion = null;
   clearAppliedQueryTransform();
   questionStatus.hidden = true;
 });
@@ -1707,7 +1619,7 @@ cancelButton.addEventListener("click", () => {
   cancelButton.disabled = true;
   statusEl.className = "status";
   statusEl.textContent = "Ruším...";
-  activeQueryController?.abort();
+  appState.activeQueryController?.abort();
 });
 
 randomQuestionButton.addEventListener("click", async () => {
@@ -1715,8 +1627,8 @@ randomQuestionButton.addEventListener("click", async () => {
   questionStatus.hidden = false;
   questionStatus.className = "status";
   questionStatus.textContent = "Vybírám náhodnou otázku...";
-  const requestedWpId = activeWpId;
-  const questionRevisionSnapshot = questionEditRevision;
+  const requestedWpId = appState.activeWpId;
+  const questionRevisionSnapshot = appState.questionEditRevision;
   try {
     const params = new URLSearchParams({ wp_id: requestedWpId });
     const response = await fetch(`questions/random?${params.toString()}`);
@@ -1724,14 +1636,14 @@ randomQuestionButton.addEventListener("click", async () => {
     if (!response.ok) {
       throw new Error(data.detail || "Nepodařilo se vybrat náhodnou otázku.");
     }
-    if (activeWpId !== requestedWpId || questionEditRevision !== questionRevisionSnapshot) {
+    if (appState.activeWpId !== requestedWpId || appState.questionEditRevision !== questionRevisionSnapshot) {
       questionStatus.hidden = true;
       questionStatus.textContent = "";
       return;
     }
     question.value = data.question || "";
-    questionEditRevision += 1;
-    managedQuestion = { wpId: requestedWpId, value: question.value };
+    appState.questionEditRevision += 1;
+    appState.managedQuestion = { wpId: requestedWpId, value: question.value };
     clearAppliedQueryTransform();
     question.focus();
     questionStatus.textContent = "Náhodná otázka je vložená. Spusť odpověď tlačítkem Odpovědět.";
@@ -1804,8 +1716,8 @@ async function loadPredefinedQuestions(
     previousWpId = "",
     initializeQuestion = false,
     questionSnapshot = question.value,
-    questionRevisionSnapshot = questionEditRevision,
-    managedQuestionSnapshot = managedQuestion?.value === question.value,
+    questionRevisionSnapshot = appState.questionEditRevision,
+    managedQuestionSnapshot = appState.managedQuestion?.value === question.value,
   } = {},
 ) {
   if (!predefinedQuestionList) {
@@ -1819,7 +1731,7 @@ async function loadPredefinedQuestions(
     : Promise.resolve({ questions: [], error: false });
   const [destination, previous] = await Promise.all([destinationPromise, previousPromise]);
 
-  if (renderRevision !== predefinedQuestionsRenderRevision || activeWpId !== wpId) {
+  if (renderRevision !== predefinedQuestionsRenderRevision || appState.activeWpId !== wpId) {
     return;
   }
 
@@ -1832,7 +1744,7 @@ async function loadPredefinedQuestions(
       .join("");
   }
 
-  const questionUnchanged = questionEditRevision === questionRevisionSnapshot
+  const questionUnchanged = appState.questionEditRevision === questionRevisionSnapshot
     && question.value === questionSnapshot;
   const initialEmptyQuestion = initializeQuestion && !String(questionSnapshot).trim();
   const initialQuestionStillPending = previousWpId
@@ -1847,7 +1759,7 @@ async function loadPredefinedQuestions(
     && (managedQuestionSnapshot || initialEmptyQuestion || initialQuestionStillPending || previousPreparedQuestion)
   ) {
     question.value = destination.questions[0] || "";
-    managedQuestion = { wpId, value: question.value };
+    appState.managedQuestion = { wpId, value: question.value };
     clearAppliedQueryTransform();
   }
   renderWelcomeState(wpId, destination.error ? [] : destination.questions);
@@ -1902,8 +1814,8 @@ answerWelcomeList?.addEventListener("click", (event) => {
     return;
   }
   question.value = button.textContent || "";
-  questionEditRevision += 1;
-  managedQuestion = { wpId: activeWpId, value: question.value };
+  appState.questionEditRevision += 1;
+  appState.managedQuestion = { wpId: appState.activeWpId, value: question.value };
   clearAppliedQueryTransform();
   form.requestSubmit(submitButton);
 });
@@ -1922,8 +1834,8 @@ predefinedQuestionList?.addEventListener("click", (event) => {
     return;
   }
   question.value = item.textContent;
-  questionEditRevision += 1;
-  managedQuestion = { wpId: activeWpId, value: question.value };
+  appState.questionEditRevision += 1;
+  appState.managedQuestion = { wpId: appState.activeWpId, value: question.value };
   clearAppliedQueryTransform();
   questionStatus.hidden = true;
   closePredefinedQuestions();
@@ -1997,15 +1909,15 @@ settingsCategoryTabs?.addEventListener("keydown", (event) => {
 });
 
 settingsButton.addEventListener("click", () => {
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     flushActiveConversationSettingsPersist();
   }
   renderProviderApiKeyFields();
   populateCustomProviderFields();
   // Scope the Settings editors to the active WP on open; the user can switch.
-  syncSettingsWp(activeWpId);
-  settingsDialogPreviousSnapshot = conversationSettingsActive ? captureSettingsSnapshot() : null;
-  settingsDialogOwnerPromptSnapshot = settingsDialogPreviousSnapshot;
+  syncSettingsWp(appState.activeWpId);
+  appState.settingsDialogPreviousSnapshot = appState.conversationSettingsActive ? captureSettingsSnapshot() : null;
+  appState.settingsDialogOwnerPromptSnapshot = appState.settingsDialogPreviousSnapshot;
   renderGlobalPlaceholderDefs();
   renderInlinePlaceholderDefs();
   renderQueryTransformSettings();
@@ -2041,19 +1953,19 @@ settingsDialog.addEventListener("close", () => {
   // If the user edited a different WP in Settings, restore the shared editor to the
   // main page's active WP so the main page (which shares the prompt editor state)
   // is left consistent with its own #wpSelect.
-  if (settingsWpId && settingsWpId !== activeWpId) {
-    settingsWpId = activeWpId;
-    if (conversationSettingsActive && settingsDialogPreviousSnapshot) {
-      restorePromptSettings(settingsDialogOwnerPromptSnapshot || settingsDialogPreviousSnapshot);
-    } else if (presetWpId(getPromptPresetById(activePromptPresetId)) !== activeWpId) {
-      applyPromptPresetById(defaultPromptPresetId(activeWpId));
+  if (appState.settingsWpId && appState.settingsWpId !== appState.activeWpId) {
+    appState.settingsWpId = appState.activeWpId;
+    if (appState.conversationSettingsActive && appState.settingsDialogPreviousSnapshot) {
+      restorePromptSettings(appState.settingsDialogOwnerPromptSnapshot || appState.settingsDialogPreviousSnapshot);
+    } else if (presetWpId(getPromptPresetById(activePromptPresetId)) !== appState.activeWpId) {
+      applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
     } else {
       renderPromptPresets(activePromptPresetId);
     }
   }
   syncSettingsDialogEditToOwners();
-  settingsDialogPreviousSnapshot = null;
-  settingsDialogOwnerPromptSnapshot = null;
+  appState.settingsDialogPreviousSnapshot = null;
+  appState.settingsDialogOwnerPromptSnapshot = null;
 });
 settingsDialog.addEventListener("input", scheduleSettingsDialogSync);
 settingsDialog.addEventListener("change", () => queueMicrotask(flushSettingsDialogEdits));
@@ -2061,7 +1973,7 @@ settingsDialog.addEventListener("change", () => queueMicrotask(flushSettingsDial
 historyButton.addEventListener("click", () => {
   syncedSharedIds.clear();
   renderAuthorName();
-  historyFilters.wp = activeWpId;
+  historyFilters.wp = appState.activeWpId;
   setHistoryFiltersOpen(false);
   setHistoryTab("mine");
   historyDialog.showModal();
@@ -2165,7 +2077,7 @@ modeConversationButton?.addEventListener("click", () => {
 });
 newConversationButton.addEventListener("click", () => {
   createConversation();
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     applyConversationSettings(ensureSelectedConversation());
   }
   renderConversationWorkspace();
@@ -2258,10 +2170,9 @@ clearHistoryButton.addEventListener("click", () => {
     return;
   }
   saveHistoryEntriesSafely(history.filter((entry) => !shownIds.has(entry.id)));
-  selectedHistoryId = null;
+  appState.selectedHistoryId = null;
   renderHistory();
 });
-
 
 topK.addEventListener("input", () => {
   topKValue.value = topK.value;
@@ -2312,7 +2223,7 @@ userPromptTemplate.addEventListener("input", () => {
 wpSelect.addEventListener("change", async () => {
   const nextWpId = wpSelect.value;
   if (!(await resolvePendingPromptEdits())) {
-    wpSelect.value = activeWpId;
+    wpSelect.value = appState.activeWpId;
     return;
   }
   selectWp(nextWpId);
@@ -2362,8 +2273,8 @@ llmProvider.addEventListener("change", () => {
   loadProviderValues(providerId, { preferStored: true });
   // Start from the model remembered for the new provider, else its default;
   // never the previous provider's model.
-  refreshModelOptions(appSettings, {
-    currentModel: rememberedModelForProvider(selectedProviderConfig(appSettings)),
+  refreshModelOptions(appState.appSettings, {
+    currentModel: rememberedModelForProvider(selectedProviderConfig(appState.appSettings)),
   });
   updateContextWindowForSelectedModel();
   populateCollections(retrievalCollection.value);
@@ -2375,7 +2286,7 @@ llmBaseUrl.addEventListener("input", () => {
 });
 llmApiKey.addEventListener("input", () => {
   persistLlmSettings();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 providerApiKeyList.addEventListener("click", (event) => {
   const toggleButton = event.target.closest("[data-toggle-secret]");
@@ -2387,7 +2298,7 @@ providerApiKeyList.addEventListener("click", (event) => {
   if (clearButton) {
     clearProviderApiKey(clearButton.dataset.clearProviderApiKey);
     renderProviderApiKeyFields();
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appState.appSettings);
     return;
   }
   const button = event.target.closest("[data-save-provider-api-key]");
@@ -2402,23 +2313,23 @@ providerApiKeyList.addEventListener("click", (event) => {
   if (!input.value.trim()) {
     clearProviderApiKey(providerId);
     renderProviderApiKeyFields();
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appState.appSettings);
     return;
   }
   saveProviderApiKey(providerId, input.value);
   input.placeholder = "Klíč je uložený v tomto prohlížeči";
   renderProviderApiKeyFields();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 refreshModelsButton.addEventListener("click", refreshProviderModels);
-showAllCuratedModels.addEventListener("change", () => refreshModelOptions(appSettings));
+showAllCuratedModels.addEventListener("change", () => refreshModelOptions(appState.appSettings));
 customModel.addEventListener("input", () => {
   persistLlmSettings();
   updateContextWindowForSelectedModel();
 });
 model.addEventListener("change", () => {
   updateCustomModelVisibility(customModelAllowed());
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
   persistLlmSettings();
   updateContextWindowForSelectedModel();
   if (model.value === CUSTOM_MODEL_VALUE) {
@@ -2426,15 +2337,15 @@ model.addEventListener("change", () => {
   }
 });
 llmUnlockPassword.addEventListener("input", () => {
-  llmModelsUnlocked = accountIsAdmin();
+  appState.llmModelsUnlocked = accountIsAdmin();
   setUnlockStatus("");
   persistLlmSettings();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
   updatePromptActionButtonStates(promptPreset.value);
 });
 customProviderName.addEventListener("input", () => {
   persistLlmSettings();
-  populateProviderOptions(getLlmProviders(appSettings), llmProvider.value);
+  populateProviderOptions(getLlmProviders(appState.appSettings), llmProvider.value);
 });
 customProviderBaseUrl.addEventListener("input", () => {
   persistLlmSettings();
@@ -2445,25 +2356,25 @@ saveCustomProviderApiKeyButton.addEventListener("click", () => {
   if (!customProviderApiKey.value.trim()) {
     clearProviderApiKey(CUSTOM_PROVIDER_ID);
     populateCustomProviderFields();
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appState.appSettings);
     return;
   }
   saveProviderApiKey(CUSTOM_PROVIDER_ID, customProviderApiKey.value);
   customProviderApiKey.placeholder = "Klíč je uložený v tomto prohlížeči";
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 clearCustomProviderApiKeyButton.addEventListener("click", () => {
   clearProviderApiKey(CUSTOM_PROVIDER_ID);
   populateCustomProviderFields();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 customProviderDefaultModel.addEventListener("input", () => {
   persistLlmSettings();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 customProviderModels.addEventListener("input", () => {
   persistLlmSettings();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
 });
 [contextWindowTokens, mainContextWindowTokens].forEach((input) => {
   input?.addEventListener("input", () => {
@@ -2499,7 +2410,7 @@ function buildRequestPayload(overrides = {}) {
     // wp_id / prompt_preset_id / prompt_preset_name are carried for the saved
     // history entry's labels (rendered client-side); the server ignores them and
     // resolves prompts/collections from system_prompt + retrieval.
-    wp_id: activeWpId,
+    wp_id: appState.activeWpId,
     prompt_preset_id: activePrompt.id,
     prompt_preset_name: activePrompt.name,
     // Generic placeholder values + the FULLY RESOLVED effective defs (inline ->
@@ -2507,8 +2418,8 @@ function buildRequestPayload(overrides = {}) {
     // what the user configured, including browser-local globals it cannot see.
     selections: { ...placeholderSelections },
     placeholder_defs: effectivePlaceholderDefsForRequest(),
-    system_prompt: promptOverride(systemPrompt.value, appSettings.prompt_defaults?.system_prompt),
-    user_prompt_template: promptOverride(userPromptTemplate.value, appSettings.prompt_defaults?.user_prompt_template),
+    system_prompt: promptOverride(systemPrompt.value, appState.appSettings.prompt_defaults?.system_prompt),
+    user_prompt_template: promptOverride(userPromptTemplate.value, appState.appSettings.prompt_defaults?.user_prompt_template),
     conversation_history: [],
     ...currentTokenBudgetSettings(),
     model: selectedModelValue(),
@@ -2516,7 +2427,7 @@ function buildRequestPayload(overrides = {}) {
     llm_base_url: nullableString(selectedProviderBaseUrl()),
     llm_api_key: nullableString(selectedProviderApiKey()),
     reasoning_effort: nullableString(reasoningEffort?.value),
-    admin_password: llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
+    admin_password: appState.llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
     // The collection selector carries the mode ("Bez zdrojů"); a conversation
     // passes its own in `overrides`.
     use_sources: currentUsesSources(),
@@ -2531,7 +2442,7 @@ function buildRetrievePayload(overrides = {}) {
   const activePrompt = activePromptPresetMetadata();
   return {
     question: question.value,
-    wp_id: activeWpId,
+    wp_id: appState.activeWpId,
     prompt_preset_id: activePrompt.id,
     prompt_preset_name: activePrompt.name,
     retrieval: currentRetrievalPayload(),
@@ -2597,26 +2508,26 @@ function customProviderConfig() {
   };
 }
 
-function getLlmProviders(settings = appSettings) {
+function getLlmProviders(settings = appState.appSettings) {
   const configuredProviders = Array.isArray(settings.llm_providers) ? settings.llm_providers : [];
   const providers = configuredProviders.filter((provider) => provider?.id !== CUSTOM_PROVIDER_ID);
   return customProviderConfigured() ? [...providers, customProviderConfig()] : providers;
 }
 
-function configuredEnvProviders(settings = appSettings) {
+function configuredEnvProviders(settings = appState.appSettings) {
   return (Array.isArray(settings.llm_providers) ? settings.llm_providers : []).filter(
     (provider) => provider?.id !== CUSTOM_PROVIDER_ID,
   );
 }
 
 function renderProviderApiKeyFields() {
-  const providers = configuredEnvProviders(appSettings);
+  const providers = configuredEnvProviders(appState.appSettings);
   providerApiKeyList.innerHTML = providers
     .map((provider) => {
       const savedKey = selectedProviderApiKey(provider.id);
       const placeholder = savedKey ? "Klíč je uložený v tomto prohlížeči" : provider.api_key_label || "API key";
       const providerLabel = provider.label || provider.id || "vybraného poskytovatele";
-      const publicModels = providerPublicModels(provider, appSettings);
+      const publicModels = providerPublicModels(provider, appState.appSettings);
       const policyNote =
         publicModels.length > 0
           ? `Bez admin přístupu jsou pro ${providerLabel} dostupné aktuálně načtené veřejné modely: ${publicModels.join(", ")}.`
@@ -2760,7 +2671,7 @@ function selectedProviderBaseUrl(providerId = llmProvider.value) {
   if (normalizedProviderId === CUSTOM_PROVIDER_ID) {
     return String(customProviderSettings().base_url || "").trim();
   }
-  const provider = getLlmProviders(appSettings).find((item) => item.id === normalizedProviderId);
+  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === normalizedProviderId);
   return provider?.base_url || "";
 }
 
@@ -2772,14 +2683,7 @@ function splitModelList(value) {
 }
 
 function customModelAllowed(provider = selectedProviderConfig()) {
-  return Boolean(provider?.id === CUSTOM_PROVIDER_ID || llmModelsUnlocked || selectedProviderApiKey(provider?.id).trim());
-}
-
-function cssEscape(value) {
-  if (window.CSS?.escape) {
-    return window.CSS.escape(String(value || ""));
-  }
-  return String(value || "").replace(/["\\]/g, "\\$&");
+  return Boolean(provider?.id === CUSTOM_PROVIDER_ID || appState.llmModelsUnlocked || selectedProviderApiKey(provider?.id).trim());
 }
 
 function toggleSecretField(button) {
@@ -2798,8 +2702,8 @@ function toggleSecretField(button) {
 async function verifyUnlockPassword({ silent = false } = {}) {
   const password = llmUnlockPassword.value.trim();
   if (!password) {
-    llmModelsUnlocked = accountIsAdmin();
-    refreshModelOptions(appSettings);
+    appState.llmModelsUnlocked = accountIsAdmin();
+    refreshModelOptions(appState.appSettings);
     updatePromptActionButtonStates(promptPreset.value);
     renderQueryTransformSettings();
     if (!silent) {
@@ -2824,12 +2728,12 @@ async function verifyUnlockPassword({ silent = false } = {}) {
       // 429: the shared password is blocked for a while after repeated wrong guesses.
       throw new Error(response.status === 429 && data.detail ? data.detail : "Admin heslo není správné.");
     }
-    llmModelsUnlocked = true;
+    appState.llmModelsUnlocked = true;
     // Unlock already succeeded server-side; persisting is best-effort, so a full
     // localStorage must not turn a valid login into a failure.
     const persisted = persistLlmSettings();
-    refreshModelOptions(appSettings);
-    if (conversationSettingsActive) {
+    refreshModelOptions(appState.appSettings);
+    if (appState.conversationSettingsActive) {
       syncConversationControlsFromMain({ refreshOptions: true });
       // Locking can drop the selected model from the list and move model.value;
       // the thread's stored settings must follow, or the next turn silently runs
@@ -2854,9 +2758,9 @@ async function verifyUnlockPassword({ silent = false } = {}) {
     }
     return true;
   } catch (error) {
-    llmModelsUnlocked = accountIsAdmin();
-    refreshModelOptions(appSettings);
-    if (conversationSettingsActive) {
+    appState.llmModelsUnlocked = accountIsAdmin();
+    refreshModelOptions(appState.appSettings);
+    if (appState.conversationSettingsActive) {
       syncConversationControlsFromMain({ refreshOptions: true });
       // Locking can drop the selected model from the list and move model.value;
       // the thread's stored settings must follow, or the next turn silently runs
@@ -2877,10 +2781,10 @@ async function verifyUnlockPassword({ silent = false } = {}) {
 }
 
 function logoutAdminAccess() {
-  llmModelsUnlocked = accountIsAdmin();
+  appState.llmModelsUnlocked = accountIsAdmin();
   llmUnlockPassword.value = "";
   persistLlmSettings();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
   renderPromptPresets();
   renderPlaceholderControls();
   renderQueryTransformSettings();
@@ -2890,7 +2794,7 @@ function logoutAdminAccess() {
   setUnlockStatus(message, "success");
   statusEl.className = "status";
   statusEl.textContent = message;
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     syncConversationControlsFromMain({ refreshOptions: true });
     persistActiveConversationSettings();
   }
@@ -2933,11 +2837,11 @@ async function refreshProviderModels() {
     }
     logLlmModelRefresh("manual-refresh", data);
     applyLlmSettingsUpdate(data, previousProvider);
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appState.appSettings);
     if (Array.isArray(data.wps)) {
       // Live mSearch collections came back too; refresh the selector in place,
       // keeping the current collection selected when it still exists.
-      appSettings.wps = data.wps;
+      appState.appSettings.wps = data.wps;
       populateCollections(retrievalCollection.value);
     }
     if (previousModel && Array.from(model.options).some((option) => option.value === previousModel)) {
@@ -2945,13 +2849,13 @@ async function refreshProviderModels() {
       updateContextWindowForSelectedModel();
     }
     renderProviderApiKeyFields();
-    if (conversationSettingsActive) {
+    if (appState.conversationSettingsActive) {
       syncSettingsDialogEditToOwners();
       syncConversationControlsFromMain({ refreshOptions: true });
     }
-    const provider = selectedProviderConfig(appSettings);
+    const provider = selectedProviderConfig(appState.appSettings);
     const modelCount = Array.isArray(provider?.model_presets) ? provider.model_presets.length : 0;
-    const collectionCount = getWpConfig(activeWpId)?.collections?.length ?? 0;
+    const collectionCount = getWpConfig(appState.activeWpId)?.collections?.length ?? 0;
     setModelRefreshStatus(
       `Aktualizováno: ${modelCount} modelů, ${collectionCount} kolekcí v této WP.`,
       "success",
@@ -2987,21 +2891,21 @@ function logLlmModelRefresh(trigger, settings) {
 }
 
 function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
-  appSettings = {
-    ...appSettings,
-    llm_provider: data.llm_provider ?? appSettings.llm_provider,
-    llm_base_url: data.llm_base_url ?? appSettings.llm_base_url,
-    llm_model: data.llm_model ?? appSettings.llm_model,
-    llm_providers: Array.isArray(data.llm_providers) ? data.llm_providers : appSettings.llm_providers,
-    model_presets: Array.isArray(data.model_presets) ? data.model_presets : appSettings.model_presets,
-    all_model_presets: Array.isArray(data.all_model_presets) ? data.all_model_presets : appSettings.all_model_presets,
-    llm_policy: data.llm_policy && typeof data.llm_policy === "object" ? data.llm_policy : appSettings.llm_policy,
+  appState.appSettings = {
+    ...appState.appSettings,
+    llm_provider: data.llm_provider ?? appState.appSettings.llm_provider,
+    llm_base_url: data.llm_base_url ?? appState.appSettings.llm_base_url,
+    llm_model: data.llm_model ?? appState.appSettings.llm_model,
+    llm_providers: Array.isArray(data.llm_providers) ? data.llm_providers : appState.appSettings.llm_providers,
+    model_presets: Array.isArray(data.model_presets) ? data.model_presets : appState.appSettings.model_presets,
+    all_model_presets: Array.isArray(data.all_model_presets) ? data.all_model_presets : appState.appSettings.all_model_presets,
+    llm_policy: data.llm_policy && typeof data.llm_policy === "object" ? data.llm_policy : appState.appSettings.llm_policy,
   };
-  setModelDisplayNames(appSettings.llm_providers);
-  const providers = getLlmProviders(appSettings);
+  setModelDisplayNames(appState.appSettings.llm_providers);
+  const providers = getLlmProviders(appState.appSettings);
   const selectedProvider = providers.some((provider) => provider.id === normalizeProviderId(preferredProvider))
     ? normalizeProviderId(preferredProvider)
-    : normalizeProviderId(appSettings.llm_provider || providers[0]?.id || "");
+    : normalizeProviderId(appState.appSettings.llm_provider || providers[0]?.id || "");
   populateProviderOptions(providers, selectedProvider);
   // The active WP may hide the preferred provider; load what the select shows.
   loadProviderValues(llmProvider.value, { preferStored: true });
@@ -3010,23 +2914,23 @@ function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
 async function streamChat(payload) {
   return streamChatWithHandlers(payload, {
     onSources(data) {
-      currentRetrievedChunks = data.retrieved_chunks || [];
-      currentOmittedChunks = data.omitted_chunks || [];
-      currentBudgetWarnings = data.chunk_budget_warnings || [];
-      currentTokenBudget = data.token_budget || null;
-      currentConversationSummary = data.conversation_summary || "";
-      currentAnswerSources = data.sources || chunksToSources(currentRetrievedChunks);
-      renderSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
-      statusEl.textContent = `Nalezeno ${currentRetrievedChunks.length} chunků, odpovídám...`;
+      appState.currentRetrievedChunks = data.retrieved_chunks || [];
+      appState.currentOmittedChunks = data.omitted_chunks || [];
+      appState.currentBudgetWarnings = data.chunk_budget_warnings || [];
+      appState.currentTokenBudget = data.token_budget || null;
+      appState.currentConversationSummary = data.conversation_summary || "";
+      appState.currentAnswerSources = data.sources || chunksToSources(appState.currentRetrievedChunks);
+      renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
+      statusEl.textContent = `Nalezeno ${appState.currentRetrievedChunks.length} chunků, odpovídám...`;
     },
     onToken(token) {
-      streamedAnswerText += token;
-      renderAnswer(streamedAnswerText);
+      appState.streamedAnswerText += token;
+      renderAnswer(appState.streamedAnswerText);
     },
   });
 }
 
-function populateTokenBudgetFields(settings = appSettings) {
+function populateTokenBudgetFields(settings = appState.appSettings) {
   const defaults = settings.token_budget_defaults || {};
   const stored = loadTokenBudgetSettings();
   contextWindowManuallyEdited = stored.context_window_tokens !== undefined && stored.context_window_tokens !== null;
@@ -3081,7 +2985,7 @@ function currentTokenBudgetSettings() {
   };
 }
 
-function defaultContextWindowTokens(settings = appSettings) {
+function defaultContextWindowTokens(settings = appState.appSettings) {
   return settings.token_budget_defaults?.context_window_tokens ?? 32768;
 }
 
@@ -3337,8 +3241,8 @@ async function streamRetrieveWithHandlers(payload, handlers = {}, { signal, turn
 }
 
 function providerSupportsStreaming(providerId = null) {
-  const provider = getLlmProviders(appSettings).find(
-    (item) => item.id === normalizeProviderId(providerId || llmProvider.value || appSettings.llm_provider || ""),
+  const provider = getLlmProviders(appState.appSettings).find(
+    (item) => item.id === normalizeProviderId(providerId || llmProvider.value || appState.appSettings.llm_provider || ""),
   );
   return provider?.supports_streaming !== false;
 }
@@ -3441,18 +3345,10 @@ function parseSseEvent(rawEvent) {
   return { event: eventName, data };
 }
 
-async function safeJson(response) {
-  try {
-    return await response.json();
-  } catch {
-    return {};
-  }
-}
-
 // The active WP's provider restriction (allowed_providers) hides every other
 // provider, including the custom one, from the select.
 function activeWpAllowedProviders() {
-  const allowed = getWpConfig(activeWpId)?.allowed_providers;
+  const allowed = getWpConfig(appState.activeWpId)?.allowed_providers;
   return Array.isArray(allowed) ? allowed : null;
 }
 
@@ -3478,23 +3374,23 @@ function populateProviderOptions(providers, currentProvider) {
 // otherwise the first allowed provider is used.
 function syncProviderOptionsToWp(preferredProvider = llmSettingsState.selected_provider || llmProvider.value) {
   const before = llmProvider.value;
-  populateProviderOptions(getLlmProviders(appSettings), preferredProvider);
+  populateProviderOptions(getLlmProviders(appState.appSettings), preferredProvider);
   if (llmProvider.value !== before) {
     loadProviderValues(llmProvider.value, { preferStored: true });
-    refreshModelOptions(appSettings, {
-      currentModel: rememberedModelForProvider(selectedProviderConfig(appSettings)),
+    refreshModelOptions(appState.appSettings, {
+      currentModel: rememberedModelForProvider(selectedProviderConfig(appState.appSettings)),
     });
     updateContextWindowForSelectedModel();
   }
 }
 
-function selectedProviderConfig(settings = appSettings) {
+function selectedProviderConfig(settings = appState.appSettings) {
   const providers = getLlmProviders(settings);
   const providerId = normalizeProviderId(llmProvider?.value || settings.llm_provider || "");
   return providers.find((provider) => provider.id === providerId) || providers[0] || null;
 }
 
-function providerPublicModels(provider = selectedProviderConfig(), settings = appSettings) {
+function providerPublicModels(provider = selectedProviderConfig(), settings = appState.appSettings) {
   if (!provider) {
     return [];
   }
@@ -3504,7 +3400,7 @@ function providerPublicModels(provider = selectedProviderConfig(), settings = ap
 }
 
 function loadProviderValues(providerId, { preferStored = false } = {}) {
-  const provider = getLlmProviders(appSettings).find((item) => item.id === providerId) || null;
+  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === providerId) || null;
   const providerSettings = (llmSettingsState.provider_settings || {})[providerId] || {};
   const baseUrl = preferStored && providerSettings.base_url ? providerSettings.base_url : provider?.base_url || "";
   const customModelValue = providerSettings.custom_model || "";
@@ -3516,7 +3412,7 @@ function loadProviderValues(providerId, { preferStored = false } = {}) {
 
 function providerLabelForId(providerId) {
   const normalized = normalizeProviderId(providerId);
-  const provider = getLlmProviders(appSettings).find((item) => item.id === normalized);
+  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === normalized);
   return provider?.label || normalized || "—";
 }
 
@@ -3547,7 +3443,7 @@ function selectedModelValue() {
   return model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value;
 }
 
-function refreshModelOptions(settings = appSettings, { currentModel: forcedModel = null } = {}) {
+function refreshModelOptions(settings = appState.appSettings, { currentModel: forcedModel = null } = {}) {
   // Every change of admin access ends up here.
   renderCacheButton();
   const provider = selectedProviderConfig(settings);
@@ -3608,7 +3504,7 @@ const BLANK_USER_PROMPT_TEMPLATE = "Otázka:\n{question}\n\nNalezený kontext:\n
 // Merged effective global placeholder defs from /settings (DEFAULT_PLACEHOLDERS
 // overlaid by placeholders.json), keyed by name.
 function globalPlaceholderDefs() {
-  const records = Array.isArray(appSettings.placeholders) ? appSettings.placeholders : [];
+  const records = Array.isArray(appState.appSettings.placeholders) ? appState.appSettings.placeholders : [];
   const defs = {};
   for (const record of records) {
     if (record && record.name) {
@@ -3772,7 +3668,7 @@ async function refreshAfterPlaceholderDefChange() {
     const response = await fetch(`settings?${ownerQuery()}`);
     if (response.ok) {
       const settings = await response.json();
-      appSettings = { ...appSettings, placeholders: settings.placeholders };
+      appState.appSettings = { ...appState.appSettings, placeholders: settings.placeholders };
     }
   } catch (error) {
     console.warn("Could not refresh settings after placeholder def change", error);
@@ -3797,7 +3693,7 @@ function globalPlaceholderDefSource(name) {
 }
 
 function globalSharedPlaceholderRecord(name) {
-  return (Array.isArray(appSettings.placeholders) ? appSettings.placeholders : [])
+  return (Array.isArray(appState.appSettings.placeholders) ? appState.appSettings.placeholders : [])
     .find((item) => item && item.name === name && (item.mine || item.updated_at)) || null;
 }
 
@@ -3808,12 +3704,12 @@ function canShareGlobalPlaceholder(name) {
   }
   const record = globalSharedPlaceholderRecord(slug);
   if (CODE_FLOOR_PLACEHOLDERS.has(slug)) {
-    return llmModelsUnlocked;
+    return appState.llmModelsUnlocked;
   }
   if (!record) {
     return true;
   }
-  return record.mine || llmModelsUnlocked;
+  return record.mine || appState.llmModelsUnlocked;
 }
 
 function canDeleteGlobalPlaceholder(name, source) {
@@ -3824,7 +3720,7 @@ function canDeleteGlobalPlaceholder(name, source) {
     return false;
   }
   const record = globalSharedPlaceholderRecord(name);
-  return Boolean(record) && (record.mine || llmModelsUnlocked);
+  return Boolean(record) && (record.mine || appState.llmModelsUnlocked);
 }
 
 const PLACEHOLDER_SOURCE_LABELS = {
@@ -3970,7 +3866,7 @@ function renderQueryTransformSettings() {
   if (resetBuiltinQueryTransformButton) {
     resetBuiltinQueryTransformButton.hidden = !(
       isUnshadowedBuiltInPromptPreset(activePromptPresetId)
-      && llmModelsUnlocked
+      && appState.llmModelsUnlocked
       && qt
     );
   }
@@ -4273,7 +4169,7 @@ queryTransformAutoApplyToggle?.addEventListener("change", async () => {
 });
 
 resetBuiltinQueryTransformButton?.addEventListener("click", async () => {
-  if (!isUnshadowedBuiltInPromptPreset(activePromptPresetId) || !llmModelsUnlocked) {
+  if (!isUnshadowedBuiltInPromptPreset(activePromptPresetId) || !appState.llmModelsUnlocked) {
     return;
   }
   if (!window.confirm("Odstranit uloženou transformaci a obnovit výchozí nastavení tohoto profilu?")) {
@@ -4833,7 +4729,7 @@ function renderPromptPresets(selectedId = activePromptPresetId || defaultPromptP
   // The main-page select lists the active WP's prompts; the Settings select lists
   // the Settings-scoped WP's prompts (defaults to activeWpId until the user
   // switches the Settings WP). Both reflect the same loaded prompt (resolvedId).
-  renderPromptPresetSelect(activePromptPreset, resolvedId, activeWpId);
+  renderPromptPresetSelect(activePromptPreset, resolvedId, appState.activeWpId);
   renderPromptPresetSelect(promptPreset, resolvedId, settingsWpScope());
   activePromptPresetId = resolvedId;
   updatePromptActionButtonStates(resolvedId);
@@ -4842,7 +4738,7 @@ function renderPromptPresets(selectedId = activePromptPresetId || defaultPromptP
   }
 }
 
-function renderPromptPresetSelect(selectEl, selectedId, wpId = activeWpId) {
+function renderPromptPresetSelect(selectEl, selectedId, wpId = appState.activeWpId) {
   const builtinIds = new Set(builtInPromptPresets(wpId).map((preset) => preset.id));
   const serverIds = new Set(promptPresets.map((preset) => preset.id));
   const wpLocal = localPromptPresets.filter((preset) => (
@@ -4922,7 +4818,7 @@ function isServerPromptPreset(presetId) {
 
 function canDeletePromptPreset(presetId) {
   return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || llmModelsUnlocked));
+    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
 }
 
 function updateDeletePromptButtonState(presetId) {
@@ -4933,7 +4829,7 @@ function updateDeletePromptButtonState(presetId) {
 
 function canUpdatePromptPreset(presetId) {
   return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || llmModelsUnlocked));
+    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
 }
 
 function promptScopeInfo(presetId) {
@@ -4976,7 +4872,7 @@ function updatePromptSaveShareState(presetId) {
   editPromptButton.hidden = !editable || editing;
   savePromptButton.hidden = !editing;
   // The instance config can turn shared presets off for the whole server.
-  sharePromptButton.hidden = !editable || editing || appSettings.shared_presets === false;
+  sharePromptButton.hidden = !editable || editing || appState.appSettings.shared_presets === false;
   // runPromptAction disables a button while its request runs; this re-enables it.
   savePromptButton.disabled = false;
   sharePromptButton.disabled = false;
@@ -4999,7 +4895,7 @@ function canEditPromptSpecificPlaceholders(presetId) {
 
 function canEditPromptQueryTransform(presetId) {
   return canEditPromptSpecificPlaceholders(presetId)
-    || (isUnshadowedBuiltInPromptPreset(presetId) && llmModelsUnlocked);
+    || (isUnshadowedBuiltInPromptPreset(presetId) && appState.llmModelsUnlocked);
 }
 
 function queryTransformEditMessage(presetId) {
@@ -5051,7 +4947,7 @@ function wpBuiltInPromptPresets(wp) {
   });
 }
 
-function builtInPromptPresets(wpId = activeWpId) {
+function builtInPromptPresets(wpId = appState.activeWpId) {
   return wpBuiltInPromptPresets(getWpConfig(wpId));
 }
 
@@ -5059,7 +4955,7 @@ function allBuiltInPromptPresets() {
   return getWpConfigs().flatMap((wp) => wpBuiltInPromptPresets(wp));
 }
 
-function defaultPromptPresetId(wpId = activeWpId) {
+function defaultPromptPresetId(wpId = appState.activeWpId) {
   const wp = getWpConfig(wpId);
   return wp?.default_prompt_id || wpBuiltInPromptPresets(wp)[0]?.id || "";
 }
@@ -5132,7 +5028,7 @@ function currentPromptDraft({ id = null, name }) {
 function settingsWpScope() {
   // The Settings dialog edits the Settings-scoped WP; before it has been opened
   // (settingsWpId empty) it mirrors the active WP.
-  return resolveWpId(settingsWpId || activeWpId);
+  return resolveWpId(appState.settingsWpId || appState.activeWpId);
 }
 
 function activePromptWpId() {
@@ -5155,7 +5051,7 @@ async function saveCurrentPromptPreset({ mode, name = null, replacesLocalId = nu
   }
   // Only an admin may save under a built-in id (the server refuses others), so a
   // non-admin's update of a server copy of a built-in is saved as a new copy.
-  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !llmModelsUnlocked;
+  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !appState.llmModelsUnlocked;
   const payload = {
     ...currentPromptDraft({ id: isUpdate && !savesAsCopy ? currentPreset.id : null, name: resolvedName }),
     owner_id: getBrowserOwnerId(),
@@ -5414,43 +5310,11 @@ function createLocalPromptPresetId() {
   return `${LOCAL_PROMPT_PREFIX}${Date.now().toString(36)}-${randomPart}`;
 }
 
-// Query string carrying this browser's owner id, so the server can mark which
-// shared records are this browser's own ("mine") without revealing other owners.
-function ownerQuery() {
-  return new URLSearchParams({ owner_id: getBrowserOwnerId() }).toString();
-}
-
-function getBrowserOwnerId() {
-  let ownerId = "";
-  try {
-    ownerId = localStorage.getItem(BROWSER_OWNER_ID_STORAGE_KEY) || "";
-  } catch {
-    ownerId = "";
-  }
-  if (!ownerId) {
-    ownerId = generateBrowserOwnerId();
-    try {
-      localStorage.setItem(BROWSER_OWNER_ID_STORAGE_KEY, ownerId);
-    } catch {
-      // localStorage may be unavailable; fall back to an in-memory id for this session.
-    }
-  }
-  return ownerId;
-}
-
 // The typed shared admin password for a request without a body. It goes in a
 // header, never the URL, which ends up in access logs.
 function adminPasswordHeaders() {
   const password = llmUnlockPassword.value.trim();
   return password ? { "X-Admin-Password": password } : {};
-}
-
-function generateBrowserOwnerId() {
-  if (window.crypto?.randomUUID) {
-    return `owner-${window.crypto.randomUUID()}`;
-  }
-  const randomPart = Math.random().toString(36).slice(2, 10);
-  return `owner-${Date.now().toString(36)}-${randomPart}`;
 }
 
 function isOwnedServerPromptPreset(presetId) {
@@ -5482,7 +5346,7 @@ function normalizeLocalPromptPreset(item) {
   const normalized = {
     id,
     name,
-    wp_id: String(item.wp_id || appSettings.default_wp || ""),
+    wp_id: String(item.wp_id || appState.appSettings.default_wp || ""),
     note: String(item.note || ""),
     system_prompt: String(item.system_prompt || ""),
     user_prompt_template: String(item.user_prompt_template || ""),
@@ -5570,7 +5434,7 @@ async function deleteSelectedPromptPreset() {
 // Collection options are scoped to the active WP. Each WP currently has a
 // single collection, but the data model already supports several per WP.
 function populateCollections(currentCollection) {
-  const wp = getWpConfig(activeWpId);
+  const wp = getWpConfig(appState.activeWpId);
   const collections = wp?.collections || [];
   const wpGated = !wpAllowsSelectedProvider(wp);
   const collectionOptions = collections
@@ -5608,7 +5472,7 @@ function currentUsesSources() {
 let retrievalOptionState = { retriever: null, values: {} };
 
 function retrieverDescriptors() {
-  return appSettings.retrieval?.retrievers || [];
+  return appState.appSettings.retrieval?.retrievers || [];
 }
 
 function currentRetrieverDescriptor() {
@@ -5633,7 +5497,7 @@ function renderRetrievalOptions() {
 function syncRetrievalOptionsToCollection(values = null) {
   const selected = parseCollectionKey(retrievalCollection.value);
   const retrieverId = selected?.retriever ?? retrievalOptionState.retriever
-    ?? parseCollectionKey(wpDefaultCollectionKey(getWpConfig(activeWpId)))?.retriever ?? null;
+    ?? parseCollectionKey(wpDefaultCollectionKey(getWpConfig(appState.activeWpId)))?.retriever ?? null;
   if (retrieverId === retrievalOptionState.retriever && values === null) {
     return;
   }
@@ -5667,7 +5531,7 @@ function currentRetrievalPayload() {
 // A collection that is no longer offered falls back to the WP's default.
 function applyRetrievalSettings(retrieval, useSources) {
   const saved = retrieval || {};
-  const wp = getWpConfig(activeWpId);
+  const wp = getWpConfig(appState.activeWpId);
   const key = useSources === false
     ? NO_SOURCES_COLLECTION
     : matchingCollectionKey(wp?.collections, saved) || wpDefaultCollectionKey(wp);
@@ -5691,7 +5555,7 @@ function currentRetrievalEnabled() {
 function activePromptUsesSources() {
   return promptUsesSources(
     { systemPrompt: systemPrompt.value, userPromptTemplate: userPromptTemplate.value },
-    appSettings.prompt_defaults,
+    appState.appSettings.prompt_defaults,
   );
 }
 
@@ -5727,19 +5591,19 @@ function updateSourceModeUi() {
 // WP's default after a WP switch).
 function syncCollectionWithPrompt() {
   const preset = getPromptPresetById(activePromptPresetId);
-  const usesSources = !preset || presetWpId(preset) !== activeWpId || activePromptUsesSources();
+  const usesSources = !preset || presetWpId(preset) !== appState.activeWpId || activePromptUsesSources();
   if (!usesSources) {
     if (currentUsesSources()) {
-      collectionBeforePromptLock = { wpId: activeWpId, collection: retrievalCollection.value };
+      collectionBeforePromptLock = { wpId: appState.activeWpId, collection: retrievalCollection.value };
       populateCollections(NO_SOURCES_COLLECTION);
       return;
     }
-    collectionBeforePromptLock ??= { wpId: activeWpId, collection: NO_SOURCES_COLLECTION };
+    collectionBeforePromptLock ??= { wpId: appState.activeWpId, collection: NO_SOURCES_COLLECTION };
   } else if (collectionBeforePromptLock !== null) {
     const previous = collectionBeforePromptLock;
     collectionBeforePromptLock = null;
     populateCollections(
-      previous.wpId === activeWpId ? previous.collection : wpDefaultCollectionKey(getWpConfig(activeWpId)),
+      previous.wpId === appState.activeWpId ? previous.collection : wpDefaultCollectionKey(getWpConfig(appState.activeWpId)),
     );
     return;
   }
@@ -5769,41 +5633,12 @@ function updateLlmPolicyNote(policy, unlocked = false, browserApiKeyProvided = f
     llmPolicyNote.textContent = `Admin přístup je aktivní: pro ${providerLabel} jsou dostupné všechny načtené modely a vlastní model.`;
     return;
   }
-  const publicModels = providerPublicModels(provider, appSettings);
+  const publicModels = providerPublicModels(provider, appState.appSettings);
   if (publicModels.length > 0) {
     llmPolicyNote.textContent = `Bez admin přístupu jsou pro ${providerLabel} dostupné aktuálně načtené veřejné modely: ${publicModels.join(", ")}.`;
     return;
   }
   llmPolicyNote.textContent = `Pro ${providerLabel} zadej API klíč v Nastavení, nebo nastav veřejné modely v .env.`;
-}
-
-function nullableNumber(value) {
-  if (value === "") {
-    return null;
-  }
-  return Number(value);
-}
-
-function formatErrorDetail(detail) {
-  return formatRequestErrorDetail(detail);
-}
-
-function requestError(detail, fallback) {
-  const error = new Error(formatErrorDetail(detail || fallback));
-  error.detail = detail;
-  return error;
-}
-
-function nullableInteger(value) {
-  if (value === "") {
-    return null;
-  }
-  return Number.parseInt(value, 10);
-}
-
-function nullableString(value) {
-  const trimmed = String(value || "").trim();
-  return trimmed ? trimmed : null;
 }
 
 function isStorageQuotaError(error) {
@@ -5829,7 +5664,6 @@ function trySetLocalStorageJson(key, value) {
   }
 }
 
-let conversationStorageFailure = "";
 const storageSaveSucceeded = new Map();
 
 function refreshConversationStorageStatus() {
@@ -5843,8 +5677,8 @@ function refreshConversationStorageStatus() {
     // Storage access itself may be disabled. The write failure below remains visible.
   }
   const messages = [];
-  if (conversationStorageFailure) {
-    messages.push(conversationStorageFailure);
+  if (appState.conversationStorageFailure) {
+    messages.push(appState.conversationStorageFailure);
   }
   if (legacyHistory) {
     const sizeMiB = approximateLocalStorageMiB(legacyHistory).toFixed(1);
@@ -5864,7 +5698,7 @@ function reportStorageSaveFailure(key, label) {
   const message = "Změny se nepodařilo uložit: úložiště prohlížeče je plné. Žádná starší položka nebyla smazána. Otevřete Úložiště a uvolněte místo.";
   console.warn(`[rag-avatar] Could not save ${label}; browser localStorage quota is full. Existing entries were preserved.`);
   if (key === CONVERSATION_STORAGE_KEY) {
-    conversationStorageFailure = message;
+    appState.conversationStorageFailure = message;
     refreshConversationStorageStatus();
   } else if (statusEl) {
     statusEl.className = "status error";
@@ -5873,10 +5707,10 @@ function reportStorageSaveFailure(key, label) {
 }
 
 function clearStorageSaveFailure(key) {
-  if (key !== CONVERSATION_STORAGE_KEY || !conversationStorageFailure) {
+  if (key !== CONVERSATION_STORAGE_KEY || !appState.conversationStorageFailure) {
     return;
   }
-  conversationStorageFailure = "";
+  appState.conversationStorageFailure = "";
   refreshConversationStorageStatus();
 }
 
@@ -6167,8 +6001,8 @@ function commitStorageChange(changes) {
   for (const [key, list] of changes) {
     if (key === HISTORY_STORAGE_KEY) {
       const saved = saveHistoryEntriesSafely(list);
-      if (!list.some((entry) => entry.id === selectedHistoryId)) {
-        selectedHistoryId = saved[0]?.id ?? null;
+      if (!list.some((entry) => entry.id === appState.selectedHistoryId)) {
+        appState.selectedHistoryId = saved[0]?.id ?? null;
       }
       for (const id of [...selectedShareIds]) {
         if (!saved.some((entry) => entry.id === id)) {
@@ -6177,15 +6011,15 @@ function commitStorageChange(changes) {
       }
     } else {
       const saved = setConversationEntries(list);
-      if (!saved.some((entry) => entry.id === selectedConversationId)) {
-        selectedConversationId = saved[0]?.id ?? null;
-        conversationSourcesView = null;
-        conversationSelectedAssistantIndex = null;
+      if (!saved.some((entry) => entry.id === appState.selectedConversationId)) {
+        appState.selectedConversationId = saved[0]?.id ?? null;
+        appState.conversationSourcesView = null;
+        appState.conversationSelectedAssistantIndex = null;
       }
     }
   }
   renderHistory();
-  if (activeAppMode === APP_MODE_CONVERSATION && changes.some(([key]) => key === CONVERSATION_STORAGE_KEY)) {
+  if (appState.activeAppMode === APP_MODE_CONVERSATION && changes.some(([key]) => key === CONVERSATION_STORAGE_KEY)) {
     renderConversationWorkspace();
   }
   refreshStoragePressure();
@@ -6325,7 +6159,7 @@ function reportServerHistoryError(error, { kind, deleted }) {
   console.warn(`[rag-avatar] Server history ${deleted ? "delete" : "save"} failed`, error);
   setHistoryModeStatus(message, "error");
   if (kind === "conversation") {
-    conversationStorageFailure = message;
+    appState.conversationStorageFailure = message;
     refreshConversationStorageStatus();
   } else if (statusEl) {
     statusEl.hidden = false;
@@ -6449,7 +6283,7 @@ function renderHistoryModeSection() {
 }
 
 function historyBusy() {
-  return Boolean(activeQueryController || activeConversationController);
+  return Boolean(appState.activeQueryController || activeConversationController);
 }
 
 // Saves the user's choice and shows the chosen store. `importBrowser` first
@@ -6475,13 +6309,13 @@ async function saveHistoryModeChoice(mode, { importBrowser = false } = {}) {
     // Changes still on their way to the server go out before the switch.
     await pageHistory.flush();
     await activateHistoryMode(mode);
-    selectedHistoryId = null;
+    appState.selectedHistoryId = null;
     selectedShareIds.clear();
-    selectedConversationId = null;
-    conversationSourcesView = null;
-    conversationSelectedAssistantIndex = null;
+    appState.selectedConversationId = null;
+    appState.conversationSourcesView = null;
+    appState.conversationSelectedAssistantIndex = null;
     renderConversationWorkspace();
-    if (conversationSettingsActive) {
+    if (appState.conversationSettingsActive) {
       applyConversationSettings(ensureSelectedConversation());
     }
   }
@@ -6684,13 +6518,13 @@ function chunksToSources(chunks) {
 function renderQueryUsedInfo() {
   const typedQuestion = question.value.trim();
   if (retrievalQueryInfo && retrievalQueryText) {
-    const retrievalQuery = currentRetrievalQuery.trim();
+    const retrievalQuery = appState.currentRetrievalQuery.trim();
     const changed = retrievalQuery && retrievalQuery !== typedQuestion;
     retrievalQueryInfo.hidden = !changed;
     retrievalQueryText.textContent = changed ? retrievalQuery : "";
   }
   if (answerQuestionInfo && answerQuestionText) {
-    const answerQuestion = currentAnswerQuestion.trim();
+    const answerQuestion = appState.currentAnswerQuestion.trim();
     const changed = answerQuestion && answerQuestion !== typedQuestion;
     answerQuestionInfo.hidden = !changed;
     answerQuestionText.textContent = changed ? answerQuestion : "";
@@ -6712,9 +6546,9 @@ function withOmittedChunks(sources, chunks, omittedChunks) {
 function updateMainSourcesPanel(layout = lastMainSourcesLayout) {
   lastMainSourcesLayout = layout;
   const count = layout?.entries?.length || 0;
-  const presentation = sourcePanelPresentation(count, mainSourcesCollapsed);
+  const presentation = sourcePanelPresentation(count, appState.mainSourcesCollapsed);
   if (!presentation.hasSources) {
-    mainSourcesCollapsed = false;
+    appState.mainSourcesCollapsed = false;
   }
   if (sourcesPanel) {
     sourcesPanel.hidden = presentation.panelHidden;
@@ -6741,9 +6575,9 @@ function updateMainSourcesPanel(layout = lastMainSourcesLayout) {
 }
 
 function setMainSourcesCollapsed(collapsed) {
-  mainSourcesCollapsed = Boolean(collapsed);
+  appState.mainSourcesCollapsed = Boolean(collapsed);
   updateMainSourcesPanel();
-  if (mainSourcesCollapsed) {
+  if (appState.mainSourcesCollapsed) {
     sourcesReopenButton?.focus();
   } else {
     sourcesCollapseButton?.focus();
@@ -6753,10 +6587,10 @@ function setMainSourcesCollapsed(collapsed) {
 sourcesCollapseButton?.addEventListener("click", () => setMainSourcesCollapsed(true));
 sourcesReopenButton?.addEventListener("click", () => setMainSourcesCollapsed(false));
 
-function renderSources(sources, chunks, answerText = streamedAnswerText) {
+function renderSources(sources, chunks, answerText = appState.streamedAnswerText) {
   renderQueryUsedInfo();
-  const combined = withOmittedChunks(sources, chunks, currentOmittedChunks);
-  const layout = layoutSources(combined.sources, mainSourcesView, {
+  const combined = withOmittedChunks(sources, chunks, appState.currentOmittedChunks);
+  const layout = layoutSources(combined.sources, appState.mainSourcesView, {
     orderedCitationIds: extractOrderedCitationIds(answerText),
     omittedCitationIds: combined.omittedCitationIds,
   });
@@ -6765,15 +6599,15 @@ function renderSources(sources, chunks, answerText = streamedAnswerText) {
     sourcesEl,
     combined.sources,
     combined.chunks,
-    currentRetrievalQuery || question.value,
+    appState.currentRetrievalQuery || question.value,
     layout,
     "main-source",
     (patch) => {
-      mainSourcesView = { ...mainSourcesView, ...patch };
+      appState.mainSourcesView = { ...appState.mainSourcesView, ...patch };
       renderSources(sources, chunks, answerText);
     },
   );
-  renderBudgetNotes(sourcesEl, currentBudgetWarnings, currentOmittedChunks, currentTokenBudget, currentConversationSummary);
+  renderBudgetNotes(sourcesEl, appState.currentBudgetWarnings, appState.currentOmittedChunks, appState.currentTokenBudget, appState.currentConversationSummary);
   renderBaselineComparison();
 }
 
@@ -6781,20 +6615,20 @@ function renderSources(sources, chunks, answerText = streamedAnswerText) {
 // and collapse the uncited group. Never called for an aborted or errored stream,
 // where the citation set is incomplete.
 function completeMainSources(sources, chunks, answerText) {
-  mainSourcesView = completedSourcesView(mainSourcesView, extractOrderedCitationIds(answerText));
+  appState.mainSourcesView = completedSourcesView(appState.mainSourcesView, extractOrderedCitationIds(answerText));
   renderSources(sources, chunks, answerText);
 }
 
 function renderBaselineComparison() {
   // Server-side mSearch rescoring returns only the reordered list, so there is no
   // baseline to compare — just confirm it ran with a small note.
-  msearchRescoreNote.hidden = !(currentMsearchRescoreUsed && currentAnswerSources.length > 0);
-  const hasBaseline = Array.isArray(currentBaselineChunks) && currentBaselineChunks.length > 0;
+  msearchRescoreNote.hidden = !(appState.currentMsearchRescoreUsed && appState.currentAnswerSources.length > 0);
+  const hasBaseline = Array.isArray(appState.currentBaselineChunks) && appState.currentBaselineChunks.length > 0;
   toggleBaselineBtn.hidden = !hasBaseline;
   if (!hasBaseline) {
-    baselineVisible = false;
+    appState.baselineVisible = false;
   }
-  const show = hasBaseline && baselineVisible;
+  const show = hasBaseline && appState.baselineVisible;
   baselineColumnEl.hidden = !show;
   rerankedColumnTitleEl.hidden = !show;
   toggleBaselineBtn.setAttribute("aria-expanded", show ? "true" : "false");
@@ -6802,12 +6636,12 @@ function renderBaselineComparison() {
     ? "Skrýt pořadí bez re-rankingu"
     : "Porovnat s pořadím bez re-rankingu";
   if (show) {
-    const baselineSources = chunksToSources(currentBaselineChunks);
+    const baselineSources = chunksToSources(appState.currentBaselineChunks);
     renderSourceCards(
       baselineSourcesEl,
       baselineSources,
-      currentBaselineChunks,
-      currentRetrievalQuery || question.value,
+      appState.currentBaselineChunks,
+      appState.currentRetrievalQuery || question.value,
       layoutSources(baselineSources, STATIC_SOURCES_VIEW),
       "baseline-source",
     );
@@ -6834,10 +6668,10 @@ conversationMessages?.addEventListener("click", (event) => {
 
 historyDetail?.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-copy-scope='history']");
-  if (!button || !historyDetailEntry) {
+  if (!button || !appState.historyDetailEntry) {
     return;
   }
-  const entry = historyDetailEntry;
+  const entry = appState.historyDetailEntry;
   const sources =
     entry.sources && entry.sources.length ? entry.sources : chunksToSources(entry.retrieved_chunks || []);
   copyAnswerText(entry.answer || "", sources, {
@@ -6851,9 +6685,9 @@ continueInConversationButton?.addEventListener("click", () => {
 });
 
 shareAnswerButton?.addEventListener("click", () => {
-  answerSharePanelOpen = !answerSharePanelOpen;
+  appState.answerSharePanelOpen = !appState.answerSharePanelOpen;
   renderAnswerShare();
-  if (answerSharePanelOpen) {
+  if (appState.answerSharePanelOpen) {
     answerSharePanel?.querySelector("[data-note-input]")?.focus();
   }
 });
@@ -6863,14 +6697,14 @@ answerActions?.addEventListener("click", (event) => {
   if (!button) {
     return;
   }
-  copyAnswerText(streamedAnswerText, currentAnswerSources, {
+  copyAnswerText(appState.streamedAnswerText, appState.currentAnswerSources, {
     includeSources: button.dataset.copySources === "1",
     statusEl: copyAnswerStatus,
   });
 });
 
 toggleBaselineBtn.addEventListener("click", () => {
-  baselineVisible = !baselineVisible;
+  appState.baselineVisible = !appState.baselineVisible;
   renderBaselineComparison();
 });
 
@@ -6911,17 +6745,17 @@ async function copyAnswerText(answerText, sources, { includeSources, statusEl })
 // does not, so that one waits for the finished turn to be captured.
 function updateAnswerActions() {
   if (answerActions) {
-    answerActions.hidden = !streamedAnswerText.trim();
+    answerActions.hidden = !appState.streamedAnswerText.trim();
   }
   if (continueInConversationButton) {
-    continueInConversationButton.hidden = currentAnswerContinuation === null;
+    continueInConversationButton.hidden = appState.currentAnswerContinuation === null;
   }
   // Nothing to append for an answer without sources ("Bez zdrojů", or nothing found).
   if (copyAnswerWithSourcesButton) {
-    copyAnswerWithSourcesButton.hidden = !currentAnswerSources.length;
+    copyAnswerWithSourcesButton.hidden = !appState.currentAnswerSources.length;
   }
   if (shareAnswerButton) {
-    shareAnswerButton.hidden = currentAnswerHistoryId === null;
+    shareAnswerButton.hidden = appState.currentAnswerHistoryId === null;
   }
 }
 
@@ -6982,17 +6816,17 @@ function bindSharePanel(panel, entry, { withNote, rerender }) {
 // Share panel under the main answer: the note and the same share controls as the
 // history detail, so a fresh answer can be shared without opening the dialog.
 function renderAnswerShare() {
-  const entry = currentAnswerHistoryId === null ? null : findHistoryEntry(currentAnswerHistoryId);
+  const entry = appState.currentAnswerHistoryId === null ? null : findHistoryEntry(appState.currentAnswerHistoryId);
   if (shareAnswerButton) {
     shareAnswerButton.hidden = !entry;
     shareAnswerButton.innerHTML = shareToggleContent(entry);
     shareAnswerButton.classList.toggle("is-shared", Boolean(entry?.shared_id));
-    shareAnswerButton.setAttribute("aria-expanded", entry && answerSharePanelOpen ? "true" : "false");
+    shareAnswerButton.setAttribute("aria-expanded", entry && appState.answerSharePanelOpen ? "true" : "false");
   }
   if (!answerSharePanel) {
     return;
   }
-  answerSharePanel.hidden = !entry || !answerSharePanelOpen;
+  answerSharePanel.hidden = !entry || !appState.answerSharePanelOpen;
   if (answerSharePanel.hidden) {
     answerSharePanel.innerHTML = "";
     return;
@@ -7010,7 +6844,7 @@ function renderAnswerShare() {
 function renderAnswer(text) {
   renderQueryUsedInfo();
   updateAnswerActions();
-  answerEl.innerHTML = renderMarkdown(text, currentAnswerSources, "main-source");
+  answerEl.innerHTML = renderMarkdown(text, appState.currentAnswerSources, "main-source");
   updateUsedSourceHighlights(sourcesEl, extractCitationIds(text));
 }
 
@@ -7283,15 +7117,6 @@ function updateUsedSourceHighlights(container, usedCitationIds) {
   applyCitationHighlights();
 }
 
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
 function trimSourcePath(path) {
   return String(path).replace(/^data\/raw\//, "");
 }
@@ -7502,26 +7327,26 @@ function applyCitationHighlights() {
     card.classList.remove("active-source");
     card.querySelector(".source-cite-btn")?.setAttribute("aria-pressed", "false");
   }
-  if (!activeCitation) {
+  if (!appState.activeCitation) {
     return;
   }
-  const scope = CITATION_SCOPES.find((entry) => entry.name === activeCitation.scope);
+  const scope = CITATION_SCOPES.find((entry) => entry.name === appState.activeCitation.scope);
   const card = scope
-    ? document.querySelector(`${scope.sourcesSelector} ${sourceCardSelector(activeCitation.citationId)}`)
+    ? document.querySelector(`${scope.sourcesSelector} ${sourceCardSelector(appState.activeCitation.citationId)}`)
     : null;
   if (!card || !card.classList.contains("cited-source")) {
-    activeCitation = null;
+    appState.activeCitation = null;
     return;
   }
   card.classList.add("active-source");
   card.querySelector(".source-cite-btn")?.setAttribute("aria-pressed", "true");
-  for (const marker of citationMarkers(scope, activeCitation.citationId)) {
+  for (const marker of citationMarkers(scope, appState.activeCitation.citationId)) {
     marker.classList.add("citation-active");
   }
 }
 
 function setActiveCitation(next) {
-  activeCitation = next;
+  appState.activeCitation = next;
   applyCitationHighlights();
 }
 
@@ -7554,7 +7379,7 @@ function toggleCitationHighlightFromSource(event) {
   if (!card) {
     // Empty space inside a sources panel clears the highlight. Clicks elsewhere
     // leave it alone, so it survives scrolling and selecting text in the answer.
-    if (activeCitation && CITATION_SCOPES.some((scope) => event.target.closest(scope.sourcesSelector))) {
+    if (appState.activeCitation && CITATION_SCOPES.some((scope) => event.target.closest(scope.sourcesSelector))) {
       setActiveCitation(null);
     }
     return;
@@ -7569,7 +7394,7 @@ function toggleCitationHighlightFromSource(event) {
   if (!citationId || !scope || !card.classList.contains("cited-source")) {
     return;
   }
-  const isActive = activeCitation?.scope === scope.name && activeCitation.citationId === citationId;
+  const isActive = appState.activeCitation?.scope === scope.name && appState.activeCitation.citationId === citationId;
   setActiveCitation(isActive ? null : { scope: scope.name, citationId });
   if (!isActive) {
     scrollToFirstCitationMarker(scope, citationId);
@@ -7643,7 +7468,7 @@ function storeNewConversation(conversation) {
   conversations.unshift(conversation);
   const savedConversations = setConversationEntries(conversations);
   const stored = savedConversations.some((entry) => entry.id === conversation.id);
-  selectedConversationId = stored ? conversation.id : savedConversations[0]?.id ?? conversation.id;
+  appState.selectedConversationId = stored ? conversation.id : savedConversations[0]?.id ?? conversation.id;
   return stored;
 }
 
@@ -7672,7 +7497,7 @@ function createConversation() {
 // the settings that produced them rather than whatever the controls say now.
 // Returns whether the thread was created and opened.
 function continueInConversation(
-  turn = currentAnswerContinuation,
+  turn = appState.currentAnswerContinuation,
   reportError = (message) => showCopyStatus(copyAnswerStatus, message, true),
 ) {
   const conversation = conversationFromSingleTurn(turn, { id: Date.now() });
@@ -7682,7 +7507,7 @@ function continueInConversation(
   }
   // From History the thread may open inside conversation mode; pending edits
   // belong to the conversation selected until now, not to the new one.
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     saveCurrentSettingsSession();
   }
   if (!storeNewConversation(conversation)) {
@@ -7691,9 +7516,9 @@ function continueInConversation(
     return false;
   }
   // A seeded thread is opened on its own turn, with the panel settling itself.
-  conversationSelectedAssistantIndex = null;
-  conversationSourcesView = null;
-  if (activeAppMode === APP_MODE_CONVERSATION) {
+  appState.conversationSelectedAssistantIndex = null;
+  appState.conversationSourcesView = null;
+  if (appState.activeAppMode === APP_MODE_CONVERSATION) {
     applyConversationSettings(ensureSelectedConversation());
     renderConversationWorkspace();
   } else {
@@ -7731,10 +7556,10 @@ function ensureSelectedConversation() {
   if (!conversations.length) {
     return createConversation();
   }
-  if (!conversations.some((entry) => entry.id === selectedConversationId)) {
-    selectedConversationId = conversations[0].id;
+  if (!conversations.some((entry) => entry.id === appState.selectedConversationId)) {
+    appState.selectedConversationId = conversations[0].id;
   }
-  return conversations.find((entry) => entry.id === selectedConversationId) || conversations[0];
+  return conversations.find((entry) => entry.id === appState.selectedConversationId) || conversations[0];
 }
 
 function conversationRewriteEnabled(conversation) {
@@ -7749,10 +7574,10 @@ function updateConversation(updatedConversation, { select = true } = {}) {
   nextConversations.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const savedConversations = setConversationEntries(nextConversations);
   if (select) {
-    selectedConversationId = updatedConversation.id;
+    appState.selectedConversationId = updatedConversation.id;
   }
-  if (!savedConversations.some((entry) => entry.id === selectedConversationId)) {
-    selectedConversationId = savedConversations[0]?.id ?? null;
+  if (!savedConversations.some((entry) => entry.id === appState.selectedConversationId)) {
+    appState.selectedConversationId = savedConversations[0]?.id ?? null;
   }
   return storageSaveSucceeded.get(CONVERSATION_STORAGE_KEY) === true;
 }
@@ -7777,13 +7602,13 @@ function deleteConversation(id) {
   }
   const remaining = conversations.filter((entry) => entry.id !== id);
   const savedConversations = setConversationEntries(remaining);
-  if (id === selectedConversationId) {
-    selectedConversationId = savedConversations[0]?.id ?? null;
-    conversationSourcesView = null;
-    conversationSelectedAssistantIndex = null;
+  if (id === appState.selectedConversationId) {
+    appState.selectedConversationId = savedConversations[0]?.id ?? null;
+    appState.conversationSourcesView = null;
+    appState.conversationSelectedAssistantIndex = null;
   }
   renderConversationWorkspace();
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     applyConversationSettings(ensureSelectedConversation());
   }
 }
@@ -7814,7 +7639,7 @@ function captureSettingsSnapshot() {
   const activePrompt = activePromptPresetMetadata();
   return {
     settings_version: CONVERSATION_SETTINGS_VERSION,
-    wp_id: activeWpId,
+    wp_id: appState.activeWpId,
     prompt_preset_id: activePromptPresetId,
     prompt_preset_name: activePrompt.name,
     prompt_preset_note: activePrompt.note,
@@ -7834,7 +7659,7 @@ function captureSettingsSnapshot() {
 // The main page's settings: the backup taken when conversation mode opened, or
 // the live state otherwise. New conversations inherit this complete snapshot.
 function currentMainSettings() {
-  return mainSettingsSnapshot || captureSettingsSnapshot();
+  return appState.mainSettingsSnapshot || captureSettingsSnapshot();
 }
 
 function cancelScheduledSettingsDialogSync() {
@@ -7845,7 +7670,7 @@ function cancelScheduledSettingsDialogSync() {
 }
 
 function scheduleSettingsDialogSync() {
-  if (!conversationSettingsActive) {
+  if (!appState.conversationSettingsActive) {
     return;
   }
   cancelScheduledSettingsDialogSync();
@@ -7879,25 +7704,25 @@ function settingsWithPromptFrom(settings, promptOwner) {
 }
 
 function syncSettingsDialogEditToOwners() {
-  if (!conversationSettingsActive || !settingsDialogPreviousSnapshot || !mainSettingsSnapshot) {
+  if (!appState.conversationSettingsActive || !appState.settingsDialogPreviousSnapshot || !appState.mainSettingsSnapshot) {
     return;
   }
   // Prompt editors can temporarily show another WP. Keep that WP's prompt out
   // of the owner snapshot while still propagating model/API changes made in
   // the other Settings categories.
-  const editingOwnerPrompt = !settingsWpId || settingsWpId === activeWpId;
+  const editingOwnerPrompt = !appState.settingsWpId || appState.settingsWpId === appState.activeWpId;
   const observed = captureSettingsSnapshot();
   const current = editingOwnerPrompt
     ? observed
-    : settingsWithPromptFrom(observed, settingsDialogOwnerPromptSnapshot);
-  mainSettingsSnapshot = mergeChangedSettings(
-    mainSettingsSnapshot,
-    settingsDialogPreviousSnapshot,
+    : settingsWithPromptFrom(observed, appState.settingsDialogOwnerPromptSnapshot);
+  appState.mainSettingsSnapshot = mergeChangedSettings(
+    appState.mainSettingsSnapshot,
+    appState.settingsDialogPreviousSnapshot,
     current,
   );
-  settingsDialogPreviousSnapshot = current;
+  appState.settingsDialogPreviousSnapshot = current;
   if (editingOwnerPrompt) {
-    settingsDialogOwnerPromptSnapshot = current;
+    appState.settingsDialogOwnerPromptSnapshot = current;
   }
   persistActiveConversationSettings(current);
   syncConversationControlsFromMain({
@@ -7909,8 +7734,8 @@ function syncSettingsDialogEditToOwners() {
 
 function saveCurrentSettingsSession() {
   flushSettingsDialogEdits();
-  if (!conversationSettingsActive) {
-    mainSettingsSnapshot = captureSettingsSnapshot();
+  if (!appState.conversationSettingsActive) {
+    appState.mainSettingsSnapshot = captureSettingsSnapshot();
     return;
   }
   flushActiveConversationSettingsPersist();
@@ -7932,16 +7757,16 @@ function applySettingsToGlobals(settings) {
   if (providerValue) {
     loadProviderValues(providerValue, { preferStored: true });
   }
-  activeWpId = resolveWpId(s.wp_id);
-  wpSelect.value = activeWpId;
+  appState.activeWpId = resolveWpId(s.wp_id);
+  wpSelect.value = appState.activeWpId;
   syncProviderOptionsToWp(providerValue || undefined);
-  loadPredefinedQuestions(activeWpId);
+  loadPredefinedQuestions(appState.activeWpId);
   applyRetrievalSettings(s.retrieval, s.use_sources);
   const savedPromptId = promptPresetIdFromSettings(s);
   if (promptPresetExists(savedPromptId)) {
     applyPromptPresetById(savedPromptId);
   } else {
-    applyPromptPresetById(defaultPromptPresetId(activeWpId));
+    applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
   }
   // Re-apply saved prompt-text overrides (which can change the active tokens),
   // then re-render controls before restoring the saved selection values.
@@ -7950,7 +7775,7 @@ function applySettingsToGlobals(settings) {
   renderPlaceholderControls();
   applyPlaceholderSelections(s.selections);
   updatePromptTemplateWarning();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
   const modelValue = s.model || "";
   const unlocked = customModelAllowed();
   if (modelValue && Array.from(model.options).some((option) => option.value === modelValue)) {
@@ -7977,14 +7802,14 @@ function applySettingsToGlobals(settings) {
 // prompt, without touching the shared retrieval controls (unlike selectWp).
 function applyConvWp(wpId) {
   const keepNoSources = !currentUsesSources();
-  activeWpId = resolveWpId(wpId);
-  wpSelect.value = activeWpId;
+  appState.activeWpId = resolveWpId(wpId);
+  wpSelect.value = appState.activeWpId;
   syncProviderOptionsToWp();
-  loadPredefinedQuestions(activeWpId);
+  loadPredefinedQuestions(appState.activeWpId);
   populateCollections(
-    keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(activeWpId)),
+    keepNoSources ? NO_SOURCES_COLLECTION : wpDefaultCollectionKey(getWpConfig(appState.activeWpId)),
   );
-  applyPromptPresetById(defaultPromptPresetId(activeWpId));
+  applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
 }
 
 const CONVERSATION_CONTROL_BINDINGS = [
@@ -8092,7 +7917,7 @@ function handleConversationControlEvent(event) {
     updateSourceModeUi();
   } else if (binding.key === "provider") {
     loadProviderValues(event.target.value, { preferStored: true });
-    refreshModelOptions(appSettings);
+    refreshModelOptions(appState.appSettings);
     resetConvContextWindowToSelectedModel();
     optionKeys.push("model", "reasoning");
   } else if (binding.key === "model") {
@@ -8181,19 +8006,19 @@ function persistActiveConversationSettings(snapshot = captureSettingsSnapshot())
     conversationSettingsPersistTimer = null;
   }
   conversationSettingsPersistPending = false;
-  if (!conversationSettingsActive || selectedConversationId === null) {
+  if (!appState.conversationSettingsActive || appState.selectedConversationId === null) {
     return;
   }
   const entries = getConversationEntries();
-  const selected = entries.find((entry) => entry.id === selectedConversationId);
+  const selected = entries.find((entry) => entry.id === appState.selectedConversationId);
   if (!selected) {
     return;
   }
   const next = entries.map((entry) =>
-    entry.id === selectedConversationId ? { ...entry, settings: snapshot } : entry,
+    entry.id === appState.selectedConversationId ? { ...entry, settings: snapshot } : entry,
   );
   setConversationEntries(next);
-  updateConversationChips(next.find((entry) => entry.id === selectedConversationId));
+  updateConversationChips(next.find((entry) => entry.id === appState.selectedConversationId));
 }
 
 function scheduleActiveConversationSettingsPersist() {
@@ -8222,14 +8047,14 @@ function flushActiveConversationSettingsPersist({ force = false } = {}) {
 // Select a conversation and load its settings (used by list clicks and after
 // create/delete). Keeps settings application out of the streaming render path.
 function selectConversation(id) {
-  if (conversationSettingsActive) {
+  if (appState.conversationSettingsActive) {
     saveCurrentSettingsSession();
   }
-  selectedConversationId = id;
+  appState.selectedConversationId = id;
   // Whatever is stored is already final; let the panel settle itself on render.
-  conversationSourcesView = null;
-  conversationSelectedAssistantIndex = null;
-  if (conversationSettingsActive) {
+  appState.conversationSourcesView = null;
+  appState.conversationSelectedAssistantIndex = null;
+  if (appState.conversationSettingsActive) {
     applyConversationSettings(ensureSelectedConversation());
   }
   renderConversationWorkspace();
@@ -8241,16 +8066,12 @@ function selectConversation(id) {
 // goes through setAppMode, so the single place that knows "which mode am I
 // showing" is also the single place a router would later hook into.
 // ---------------------------------------------------------------------------
-const APP_MODE_SINGLE = "single";
-const APP_MODE_CONVERSATION = "conversation";
-let activeAppMode = APP_MODE_SINGLE;
-
 function setAppMode(mode) {
   const nextMode = mode === APP_MODE_CONVERSATION ? APP_MODE_CONVERSATION : APP_MODE_SINGLE;
-  if (nextMode === activeAppMode) {
+  if (nextMode === appState.activeAppMode) {
     return;
   }
-  activeAppMode = nextMode;
+  appState.activeAppMode = nextMode;
   const conversationActive = nextMode === APP_MODE_CONVERSATION;
   if (conversationActive) {
     enterConversationMode();
@@ -8290,7 +8111,7 @@ function setAppMode(mode) {
 
 function enterConversationMode() {
   saveCurrentSettingsSession();
-  conversationSettingsActive = true;
+  appState.conversationSettingsActive = true;
   renderConversationWorkspace();
   refreshConversationStorageStatus();
   applyConversationSettings(ensureSelectedConversation());
@@ -8336,20 +8157,20 @@ function deleteLegacyHistory() {
     return;
   }
   localStorage.removeItem(LEGACY_HISTORY_STORAGE_KEY);
-  conversationStorageFailure = "";
+  appState.conversationStorageFailure = "";
   refreshConversationStorageStatus();
 }
 
 // Restore the main page's own settings after the conversation modal closes.
 function restoreMainSettings() {
   saveCurrentSettingsSession();
-  conversationSettingsActive = false;
-  if (!mainSettingsSnapshot) {
+  appState.conversationSettingsActive = false;
+  if (!appState.mainSettingsSnapshot) {
     return;
   }
-  const restoreSnapshot = mainSettingsSnapshot;
+  const restoreSnapshot = appState.mainSettingsSnapshot;
   loadSettingsSession(restoreSnapshot, placeholderControls);
-  mainSettingsSnapshot = null;
+  appState.mainSettingsSnapshot = null;
 }
 
 // A thread is named by the question that started it; the stored title is only
@@ -8420,7 +8241,7 @@ function renderConversationList(conversations) {
           const summary = lastAssistant?.content ? shortenText(lastAssistant.content, 72) : "Bez odpovědi";
           return `
             <div class="conversation-item-row">
-              <button class="conversation-item ${entry.id === selectedConversationId ? "active" : ""}" type="button" data-conversation-id="${entry.id}">
+              <button class="conversation-item ${entry.id === appState.selectedConversationId ? "active" : ""}" type="button" data-conversation-id="${entry.id}">
                 <strong>${escapeHtml(title)}</strong>
                 <span class="conversation-item-preview">${escapeHtml(summary)}</span>
                 <span class="conversation-item-time">${escapeHtml(formatConversationTime(entry.updatedAt || entry.createdAt))}</span>
@@ -8586,7 +8407,7 @@ function setConversationSourcesCollapsed(collapsed, { focus = false } = {}) {
 function renderConversationSelectedTurn(conversation) {
   const binding = conversationSourcesBinding(
     conversation?.messages || [],
-    conversationSelectedAssistantIndex,
+    appState.conversationSelectedAssistantIndex,
   );
   const selectedAssistant = binding.message || undefined;
   const selectedSources = selectedAssistant?.sources?.length
@@ -8633,12 +8454,12 @@ function selectConversationAssistantTurn(messageIndex) {
   if (messageIndex !== null && messages[messageIndex]?.role !== "assistant") {
     return;
   }
-  if (conversationSelectedAssistantIndex === messageIndex) {
+  if (appState.conversationSelectedAssistantIndex === messageIndex) {
     return;
   }
-  conversationSelectedAssistantIndex = messageIndex;
+  appState.conversationSelectedAssistantIndex = messageIndex;
   // Each answer settles its own panel view; don't carry the previous one over.
-  conversationSourcesView = null;
+  appState.conversationSourcesView = null;
   renderConversationSelectedTurn(conversation);
 }
 
@@ -8689,13 +8510,13 @@ function modelDisplayName(rawModel) {
 function renderConversationSourceCards(selectedAssistant, sources, chunks) {
   const combined = withOmittedChunks(sources, chunks, selectedAssistant?.omitted_chunks || []);
   const orderedCitationIds = extractOrderedCitationIds(selectedAssistant?.content || "");
-  if (!conversationSourcesView) {
-    conversationSourcesView = completedSourcesView(
+  if (!appState.conversationSourcesView) {
+    appState.conversationSourcesView = completedSourcesView(
       createSourcesView({ canFlip: Boolean(selectedAssistant) }),
       orderedCitationIds,
     );
   }
-  const layout = layoutSources(combined.sources, conversationSourcesView, {
+  const layout = layoutSources(combined.sources, appState.conversationSourcesView, {
     orderedCitationIds,
     omittedCitationIds: combined.omittedCitationIds,
   });
@@ -8710,7 +8531,7 @@ function renderConversationSourceCards(selectedAssistant, sources, chunks) {
     layout,
     "conversation-source",
     (patch) => {
-      conversationSourcesView = { ...conversationSourcesView, ...patch };
+      appState.conversationSourcesView = { ...appState.conversationSourcesView, ...patch };
       renderConversationSourceCards(selectedAssistant, sources, chunks);
     },
   );
@@ -8939,7 +8760,7 @@ async function submitConversationTurn() {
     conversationCancelButton.disabled = false;
   }
   // A new turn is the one the panel should follow, whatever was selected before.
-  conversationSelectedAssistantIndex = null;
+  appState.conversationSelectedAssistantIndex = null;
   const cleanedMessages = removeLegacyTokenBudgetRejectedTurns(storedConversation.messages);
   const conversation =
     cleanedMessages.length === storedConversation.messages.length
@@ -9054,8 +8875,8 @@ async function submitConversationTurn() {
     wp_id: convSettings.wp_id,
     prompt_preset_id: convSettings.prompt_preset_id,
     prompt_preset_name: convSettings.prompt_preset_name,
-    system_prompt: promptOverride(convSettings.system_prompt, appSettings.prompt_defaults?.system_prompt),
-    user_prompt_template: promptOverride(convSettings.user_prompt_template, appSettings.prompt_defaults?.user_prompt_template),
+    system_prompt: promptOverride(convSettings.system_prompt, appState.appSettings.prompt_defaults?.system_prompt),
+    user_prompt_template: promptOverride(convSettings.user_prompt_template, appState.appSettings.prompt_defaults?.user_prompt_template),
     selections: { ...(convSettings.selections || {}) },
     placeholder_defs: convSettings.placeholder_defs || {},
     llm_provider: convSettings.llm_provider,
@@ -9081,7 +8902,7 @@ async function submitConversationTurn() {
 
   try {
     // A new turn puts the panel back in retrieved order until the answer settles.
-    conversationSourcesView = createSourcesView();
+    appState.conversationSourcesView = createSourcesView();
     const handleConversationSources = (data) => {
       latestRetrievalInfo = retrievalInfoFromEvent(data, prompt, latestRetrievalInfo);
       latestChunks = data.retrieved_chunks || [];
@@ -9174,8 +8995,8 @@ async function submitConversationTurn() {
         } else {
           messages.push(assistantMessage);
         }
-        conversationSourcesView = completedSourcesView(
-          conversationSourcesView,
+        appState.conversationSourcesView = completedSourcesView(
+          appState.conversationSourcesView,
           extractOrderedCitationIds(assistantMessage.content || ""),
         );
         // The server folded this many of the messages we uploaded, so stop
@@ -9252,14 +9073,6 @@ async function submitConversationTurn() {
   }
 }
 
-function shortenText(text, limit = 80) {
-  const compact = String(text || "").replace(/\s+/g, " ").trim();
-  if (compact.length <= limit) {
-    return compact;
-  }
-  return `${compact.slice(0, limit - 1).trimEnd()}…`;
-}
-
 function getHistoryEntries() {
   if (!usesBrowserHistory()) {
     return pageHistory.get("history");
@@ -9300,9 +9113,9 @@ function saveHistoryEntry(entry) {
     createdAt: new Date().toISOString(),
   });
   const savedHistory = saveHistoryEntriesSafely(history);
-  selectedHistoryId = savedHistory[0]?.id ?? null;
+  appState.selectedHistoryId = savedHistory[0]?.id ?? null;
   renderHistory();
-  return selectedHistoryId;
+  return appState.selectedHistoryId;
 }
 
 function sanitizeHistorySettings(settings) {
@@ -9551,8 +9364,8 @@ function renderHistory() {
     return;
   }
 
-  if (!filtered.some((entry) => entry.id === selectedHistoryId)) {
-    selectedHistoryId = filtered[0].id;
+  if (!filtered.some((entry) => entry.id === appState.selectedHistoryId)) {
+    appState.selectedHistoryId = filtered[0].id;
   }
 
   // Each row is a wrapper holding the batch checkbox as a SIBLING of the clickable
@@ -9566,7 +9379,7 @@ function renderHistory() {
               ? `<input type="checkbox" class="history-select" data-history-id="${entry.id}" ${selectedShareIds.has(entry.id) ? "checked" : ""} aria-label="Vybrat" />`
               : ""
           }
-          <button class="history-item ${entry.id === selectedHistoryId ? "active" : ""}" type="button" data-history-id="${entry.id}">
+          <button class="history-item ${entry.id === appState.selectedHistoryId ? "active" : ""}" type="button" data-history-id="${entry.id}">
             <strong>${escapeHtml(entry.question)}</strong>
             <span>${entry.mode === "retrieve" ? "Pouze zdroje" : "Odpověď"} · ${entry.sourceCount} zdrojů${entry.shared_id ? ` · <span class="history-shared-badge">${entry.shared_visibility === "link" ? "Sdíleno odkazem" : "Sdíleno"}</span>` : ""}</span>
             ${renderHistoryRowNote(entry.note)}
@@ -9579,7 +9392,7 @@ function renderHistory() {
 
   for (const item of historyList.querySelectorAll(".history-item")) {
     item.addEventListener("click", () => {
-      selectedHistoryId = Number(item.dataset.historyId);
+      appState.selectedHistoryId = Number(item.dataset.historyId);
       renderHistory();
       showHistoryPane("detail");
     });
@@ -9597,7 +9410,7 @@ function renderHistory() {
     });
   }
 
-  const selectedEntry = filtered.find((entry) => entry.id === selectedHistoryId) || filtered[0];
+  const selectedEntry = filtered.find((entry) => entry.id === appState.selectedHistoryId) || filtered[0];
   renderHistoryDetail(selectedEntry);
 }
 
@@ -9889,7 +9702,7 @@ function renderSharedHistory() {
 // The owner (this browser) or an admin may unshare an item.
 function sharedItemManageable(item) {
   // llmModelsUnlocked: a verified shared password or a logged-in admin account.
-  return Boolean(item.mine) || llmModelsUnlocked;
+  return Boolean(item.mine) || appState.llmModelsUnlocked;
 }
 
 // The Shared detail's card: who shared it, how, their note and a copy-link
@@ -9959,7 +9772,7 @@ function renderSharedHistoryDetail(item) {
   const canManage = sharedItemManageable(item);
   const expanded = canManage && sharedCardExpanded;
   // The copy buttons read the entry on display from here.
-  historyDetailEntry = item;
+  appState.historyDetailEntry = item;
   historyDetail.innerHTML = `
     <div class="history-detail-header">
       <div>
@@ -10142,12 +9955,12 @@ async function openSharedItemFromUrl(itemRequest, settingsReady) {
   let switchedWpId = null;
   if (item) {
     const itemWpId = item.settings?.wp_id;
-    if (itemWpId && resolveWpId(itemWpId) === itemWpId && itemWpId !== activeWpId) {
+    if (itemWpId && resolveWpId(itemWpId) === itemWpId && itemWpId !== appState.activeWpId) {
       selectWp(itemWpId);
       switchedWpId = itemWpId;
     }
   }
-  historyFilters.wp = activeWpId;
+  historyFilters.wp = appState.activeWpId;
   if (activeHistoryTab !== "shared") {
     return;
   }
@@ -10500,19 +10313,16 @@ async function refreshLocalSharedEntry(entry) {
     return;
   }
   const typing = document.activeElement?.matches?.("[data-note-input]");
-  if (changed && !typing && activeHistoryTab === "mine" && selectedHistoryId === entry.id && historyDialog.open) {
+  if (changed && !typing && activeHistoryTab === "mine" && appState.selectedHistoryId === entry.id && historyDialog.open) {
     renderHistory();
   }
 }
 
-// The entry currently mounted in the history detail, for the copy buttons.
-let historyDetailEntry = null;
-
 function renderHistoryDetail(entry) {
-  if (historyDetailEntry?.id !== entry.id) {
+  if (appState.historyDetailEntry?.id !== entry.id) {
     historySharePanelEntryId = null;
   }
-  historyDetailEntry = entry;
+  appState.historyDetailEntry = entry;
   historyDetail.innerHTML = `
     <div class="history-detail-header">
       <div>
@@ -10560,7 +10370,7 @@ function renderHistoryDetail(entry) {
     const index = filtered.findIndex((item) => item.id === entry.id);
     saveHistoryEntriesSafely(remainingHistory);
     const next = filtered[index + 1] || filtered[index - 1];
-    selectedHistoryId = next ? next.id : null;
+    appState.selectedHistoryId = next ? next.id : null;
     renderHistory();
     showHistoryPane("list");
   });
@@ -10693,7 +10503,7 @@ function historyCollectionLabel(settings) {
     return collectionLabel(retrieval.collection);
   }
   // A retriever that is one corpus: the WP collection on it.
-  const collection = (appSettings.wps || [])
+  const collection = (appState.appSettings.wps || [])
     .flatMap((wp) => wp.collections || [])
     .find((item) => retrieval?.retriever && item.retriever === retrieval.retriever && !item.collection);
   return collection?.label || retrieval?.retriever || null;
@@ -10706,7 +10516,7 @@ function savedRetrieverId(settings) {
   if (retrieval?.retriever) {
     return retrieval.retriever;
   }
-  const collection = (appSettings.wps || [])
+  const collection = (appState.appSettings.wps || [])
     .flatMap((wp) => wp.collections || [])
     .find((item) => retrieval?.collection && item.collection === retrieval.collection);
   return collection?.retriever || null;
@@ -10946,14 +10756,14 @@ function applyHistoryEntryToForm(entry) {
   // A history restore is another deliberate user choice; pending prepared-
   // question loads must not replace it even if the text happens to match an
   // earlier request snapshot.
-  questionEditRevision += 1;
-  managedQuestion = null;
+  appState.questionEditRevision += 1;
+  appState.managedQuestion = null;
   const providerValue = normalizeProviderId(entry.settings?.llm_provider || llmProvider.value || "");
   if (providerValue) {
     loadProviderValues(providerValue, { preferStored: true });
   }
-  activeWpId = resolveWpId(entry.settings?.wp_id);
-  wpSelect.value = activeWpId;
+  appState.activeWpId = resolveWpId(entry.settings?.wp_id);
+  wpSelect.value = appState.activeWpId;
   syncProviderOptionsToWp(providerValue || undefined);
   applyRetrievalSettings(entry.settings?.retrieval, entry.settings?.use_sources);
   const savedPromptId = promptPresetIdFromSettings(entry.settings || {});
@@ -10970,7 +10780,7 @@ function applyHistoryEntryToForm(entry) {
   renderPlaceholderControls();
   applyPlaceholderSelections(entry.settings?.selections);
   updatePromptTemplateWarning();
-  refreshModelOptions(appSettings);
+  refreshModelOptions(appState.appSettings);
   const modelValue = entry.settings?.model || "";
   const unlocked = customModelAllowed();
   if (modelValue && Array.from(model.options).some((option) => option.value === modelValue)) {
@@ -10993,10 +10803,10 @@ function applyHistoryEntryToForm(entry) {
   // Force the inline rows to rebuild fresh for the restored question; the row
   // matching restoredActionId (if the action still exists) is re-populated
   // below, once renderQueryTransformSection() has rebuilt fresh row state.
-  queryTransformSelectedActionId = null;
-  queryTransformRowsQuestion = null;
+  appState.queryTransformSelectedActionId = null;
+  appState.queryTransformRowsQuestion = null;
   if (restoredRetrievalQuery && restoredRetrievalQuery !== question.value.trim()) {
-    appliedQueryTransform = {
+    appState.appliedQueryTransform = {
       originalQuestion: question.value,
       retrievalQuery: restoredRetrievalQuery,
       useForAnswer: Boolean(
@@ -11005,28 +10815,28 @@ function applyHistoryEntryToForm(entry) {
       actionId: restoredActionId || null,
     };
   } else {
-    appliedQueryTransform = null;
+    appState.appliedQueryTransform = null;
   }
   renderQueryTransformSection();
-  if (appliedQueryTransform) {
+  if (appState.appliedQueryTransform) {
     // A history item with an explicit retrieval query should restore that
     // query even when the profile's current automatic default is disabled.
-    queryTransformApplyEnabled = true;
+    appState.queryTransformApplyEnabled = true;
     renderQueryTransformSection();
   }
   // Older entries have no recorded action id, and a preset may have since
   // dropped/renamed the action that produced this result — in both cases
   // queryTransformRowState won't have a matching row, and we fall back to
   // just showing the applied-transform note above the (unselected) rows.
-  if (appliedQueryTransform?.actionId && queryTransformRowState[appliedQueryTransform.actionId]) {
+  if (appState.appliedQueryTransform?.actionId && queryTransformRowState[appState.appliedQueryTransform.actionId]) {
     applyQueryTransformRowResult(
-      appliedQueryTransform.actionId,
-      appliedQueryTransform.retrievalQuery,
-      appliedQueryTransform.useForAnswer,
+      appState.appliedQueryTransform.actionId,
+      appState.appliedQueryTransform.retrievalQuery,
+      appState.appliedQueryTransform.useForAnswer,
     );
-    queryTransformSelectedActionId = appliedQueryTransform.actionId;
+    appState.queryTransformSelectedActionId = appState.appliedQueryTransform.actionId;
     updateQueryTransformRowSelectionUi();
-    collapseOtherRows(appliedQueryTransform.actionId);
+    collapseOtherRows(appState.appliedQueryTransform.actionId);
   }
   restoreAnswerFromHistoryEntry(entry);
   question.focus();
@@ -11040,36 +10850,36 @@ function restoreAnswerFromHistoryEntry(entry) {
   dismissWelcome();
   const restoredChunks = entry.retrieved_chunks || [];
   const restoredSources = (entry.sources && entry.sources.length ? entry.sources : chunksToSources(restoredChunks)) || [];
-  streamedAnswerText = entry.answer || "";
-  currentAnswerSources = restoredSources;
-  currentRetrievedChunks = restoredChunks;
-  currentRetrievalQuery = entry.retrieval_query || entry.settings?.retrieval_query || entry.question || "";
-  currentOmittedChunks = entry.omitted_chunks || [];
-  currentBudgetWarnings = entry.chunk_budget_warnings || [];
-  currentTokenBudget = entry.token_budget || null;
-  currentConversationSummary = entry.conversation_summary || "";
-  currentReasoning = entry.reasoning || "";
+  appState.streamedAnswerText = entry.answer || "";
+  appState.currentAnswerSources = restoredSources;
+  appState.currentRetrievedChunks = restoredChunks;
+  appState.currentRetrievalQuery = entry.retrieval_query || entry.settings?.retrieval_query || entry.question || "";
+  appState.currentOmittedChunks = entry.omitted_chunks || [];
+  appState.currentBudgetWarnings = entry.chunk_budget_warnings || [];
+  appState.currentTokenBudget = entry.token_budget || null;
+  appState.currentConversationSummary = entry.conversation_summary || "";
+  appState.currentReasoning = entry.reasoning || "";
   // A restored answer continues like a live one. Its sources lack snippet text,
   // which the thread does not miss: earlier turns reach the model as question
   // and answer only.
-  currentAnswerContinuation = continuationFromStoredEntry(entry);
+  appState.currentAnswerContinuation = continuationFromStoredEntry(entry);
   // A local entry, or a shared item this browser shared, can be shared from the
   // main page as well; anyone else's shared item cannot.
-  currentAnswerHistoryId =
+  appState.currentAnswerHistoryId =
     getHistoryEntries().find((item) => item.id === entry.id || (item.shared_id && item.shared_id === entry.id))?.id ?? null;
-  answerSharePanelOpen = false;
+  appState.answerSharePanelOpen = false;
   renderAnswerShare();
-  renderReasoning(currentReasoning);
+  renderReasoning(appState.currentReasoning);
   // Stored entries have no baseline / rescore comparison to show.
-  currentBaselineChunks = [];
-  currentMsearchRescoreUsed = false;
-  renderAnswer(streamedAnswerText);
+  appState.currentBaselineChunks = [];
+  appState.currentMsearchRescoreUsed = false;
+  renderAnswer(appState.streamedAnswerText);
   // A stored answer is final, so the panel opens in the settled state rather
   // than replaying the streaming notice.
-  mainSourcesView = createSourcesView({ canFlip: entry.mode !== "retrieve" });
+  appState.mainSourcesView = createSourcesView({ canFlip: entry.mode !== "retrieve" });
   // renderSources internally re-applies renderBudgetNotes from the current* state
   // vars set above, mirroring the live flow.
-  completeMainSources(currentAnswerSources, currentRetrievedChunks, streamedAnswerText);
+  completeMainSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
 }
 
 function formatHistoryTime(timestamp) {
@@ -11118,7 +10928,7 @@ function applyAccount(account) {
   currentAccount = account && typeof account === "object" ? account : { enabled: false };
   if (wasAdmin && !accountIsAdmin()) {
     // Demoted meanwhile: only a typed shared password can keep admin access.
-    llmModelsUnlocked = false;
+    appState.llmModelsUnlocked = false;
     setUnlockStatus("");
     verifyUnlockPassword({ silent: true });
   }
@@ -11139,7 +10949,7 @@ function applyAccount(account) {
     block.hidden = (block.dataset.accountHelp === "admin") !== accountIsAdmin();
   }
   if (accountIsAdmin()) {
-    llmModelsUnlocked = true;
+    appState.llmModelsUnlocked = true;
     setUnlockStatus("Admin přístup je aktivní díky přihlášenému admin účtu.", "success");
   }
   renderCacheButton();
@@ -11409,7 +11219,7 @@ let cacheQueryTimer = null;
 
 // Looks the button up itself: refreshModelOptions can run before this section.
 function renderCacheButton() {
-  document.querySelector("#cacheButton").hidden = !(appSettings.answer_cache_enabled && llmModelsUnlocked);
+  document.querySelector("#cacheButton").hidden = !(appState.appSettings.answer_cache_enabled && appState.llmModelsUnlocked);
 }
 
 function cacheFilter() {
@@ -11447,7 +11257,7 @@ function populateCacheWpFilter() {
   const selected = cacheWpFilter.value;
   cacheWpFilter.replaceChildren(
     new Option("Vše", ""),
-    ...(appSettings.wps || []).map((wp) => new Option(wp.label || wp.id, wp.id, false, wp.id === selected)),
+    ...(appState.appSettings.wps || []).map((wp) => new Option(wp.label || wp.id, wp.id, false, wp.id === selected)),
   );
 }
 
@@ -11547,7 +11357,7 @@ async function loadCacheEntries() {
 }
 
 function wpLabel(wpId) {
-  return (appSettings.wps || []).find((wp) => wp.id === wpId)?.label || wpId || "—";
+  return (appState.appSettings.wps || []).find((wp) => wp.id === wpId)?.label || wpId || "—";
 }
 
 function cacheCell(text, title = "") {
@@ -11666,7 +11476,7 @@ function collectionLabel(collectionId) {
   if (collectionId === NO_SOURCES_COLLECTION) {
     return NO_SOURCES_LABEL;
   }
-  const collection = (appSettings.wps || [])
+  const collection = (appState.appSettings.wps || [])
     .flatMap((wp) => wp.collections || [])
     .find((item) => item.collection === collectionId);
   return collection?.label || collectionId;
@@ -11742,11 +11552,11 @@ function populateCacheWarmForm() {
   const wp = cacheWarmWp.value;
   cacheWarmWp.replaceChildren(
     new Option("Všechna WP", "all"),
-    ...(appSettings.wps || []).map((item) => new Option(item.label || item.id, item.id, false, item.id === wp)),
+    ...(appState.appSettings.wps || []).map((item) => new Option(item.label || item.id, item.id, false, item.id === wp)),
   );
-  const provider = cacheWarmProvider.value || appSettings.llm_provider;
+  const provider = cacheWarmProvider.value || appState.appSettings.llm_provider;
   cacheWarmProvider.replaceChildren(
-    ...(appSettings.llm_providers || []).map((item) => new Option(item.label || item.id, item.id, false, item.id === provider)),
+    ...(appState.appSettings.llm_providers || []).map((item) => new Option(item.label || item.id, item.id, false, item.id === provider)),
   );
   populateCacheWarmCollections();
   populateCacheWarmModels();
@@ -11755,7 +11565,7 @@ function populateCacheWarmForm() {
 // A specific collection only for a single WP; "Bez zdrojů" for any.
 function populateCacheWarmCollections() {
   const selected = cacheWarmCollection.value;
-  const allWps = appSettings.wps || [];
+  const allWps = appState.appSettings.wps || [];
   const wps = cacheWarmWp.value === "all" ? allWps : allWps.filter((wp) => wp.id === cacheWarmWp.value);
   const collections = wps.length === 1 ? wps[0].collections || [] : [];
   const options = [
@@ -11770,7 +11580,7 @@ function populateCacheWarmCollections() {
 }
 
 function populateCacheWarmModels() {
-  const provider = (appSettings.llm_providers || []).find((item) => item.id === cacheWarmProvider.value);
+  const provider = (appState.appSettings.llm_providers || []).find((item) => item.id === cacheWarmProvider.value);
   const selected = new Set([...cacheWarmModels.selectedOptions].map((option) => option.value));
   if (!selected.size && provider?.default_model) {
     selected.add(provider.default_model);

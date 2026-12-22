@@ -36,7 +36,7 @@ function setRegistering(value) {
   setStatus("");
 }
 
-// The app's random browser id (BROWSER_OWNER_ID_STORAGE_KEY in main.js). The
+// The app's random browser id (BROWSER_OWNER_ID_STORAGE_KEY in browser-id.js). The
 // server links it to the account at login, so what this browser shared before
 // logging in stays the user's.
 function browserOwnerId() {

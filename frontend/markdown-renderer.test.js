@@ -120,7 +120,7 @@ describe("untrusted and streaming output", () => {
 describe("application integration", () => {
   it("uses the shared renderer for main, conversation, and history answers", () => {
     const appSource = readFileSync("frontend/app/main.js", "utf8");
-    expect(appSource).toContain('answerEl.innerHTML = renderMarkdown(text, currentAnswerSources, "main-source")');
+    expect(appSource).toContain('answerEl.innerHTML = renderMarkdown(text, appState.currentAnswerSources, "main-source")');
     expect(appSource).toContain('renderMarkdown(message.content || "", message.sources || [], "conversation-source")');
     expect(appSource).toContain('renderMarkdown(entry.answer, sources, "history-source")');
   });

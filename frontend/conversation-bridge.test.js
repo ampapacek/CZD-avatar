@@ -116,22 +116,22 @@ describe("continue-in-conversation wiring", () => {
       appSource.indexOf("function updateAnswerActions()"),
       appSource.indexOf("function renderAnswer(text)"),
     );
-    expect(updateBody).toContain("continueInConversationButton.hidden = currentAnswerContinuation === null");
+    expect(updateBody).toContain("continueInConversationButton.hidden = appState.currentAnswerContinuation === null");
 
     const runQueryBody = appSource.slice(
       appSource.indexOf("async function runQuery(retrieveOnlyMode"),
       appSource.indexOf("form.addEventListener(\"submit\""),
     );
-    expect(runQueryBody).toContain("currentAnswerContinuation = null;");
+    expect(runQueryBody).toContain("appState.currentAnswerContinuation = null;");
     // Captured only on the answering path, never on the retrieve-only one.
-    expect(runQueryBody.indexOf("currentAnswerContinuation = {"))
+    expect(runQueryBody.indexOf("appState.currentAnswerContinuation = {"))
       .toBeGreaterThan(runQueryBody.indexOf('mode: "retrieve"'));
 
     const restoreBody = appSource.slice(
       appSource.indexOf("function restoreAnswerFromHistoryEntry(entry)"),
       appSource.indexOf("function formatHistoryTime(timestamp)"),
     );
-    expect(restoreBody).toContain("currentAnswerContinuation = continuationFromStoredEntry(entry);");
+    expect(restoreBody).toContain("appState.currentAnswerContinuation = continuationFromStoredEntry(entry);");
   });
 
   it("stores the seeded thread and switches modes through the one mode switch", () => {
@@ -140,7 +140,7 @@ describe("continue-in-conversation wiring", () => {
       appSource.indexOf("function ensureSelectedConversation()"),
     );
 
-    expect(body).toContain("turn = currentAnswerContinuation");
+    expect(body).toContain("turn = appState.currentAnswerContinuation");
     expect(body).toContain("conversationFromSingleTurn(turn");
     expect(body).toContain("storeNewConversation(conversation)");
     expect(body).toContain("setAppMode(APP_MODE_CONVERSATION)");
