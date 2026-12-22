@@ -10,7 +10,6 @@ import {
   canEditPromptSpecificPlaceholders,
   getPromptPresetById,
   isLocalPromptPreset,
-  renderQueryTransformSettings,
   savePromptMidEdit,
   setPromptPresetStatus,
 } from "./main.js";
@@ -24,6 +23,7 @@ import {
   renderPlaceholderControls,
   slugifyPlaceholderName,
 } from "./placeholders.js";
+import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { appState } from "./state.js";
 
 const globalPlaceholderDefsList = document.querySelector("#globalPlaceholderDefsList");
