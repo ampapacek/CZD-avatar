@@ -43,7 +43,6 @@ import {
   currentRetrievalPayload,
   currentUsesSources,
   customModelAllowed,
-  defaultContextWindowTokens,
   getWpConfig,
   loadPredefinedQuestions,
   loadProviderValues,
@@ -52,14 +51,11 @@ import {
   refreshModelOptions,
   refreshReasoningEffortOptions,
   resolveWpId,
-  selectedModelContextWindow,
   selectedModelValue,
-  setContextWindowTokensValue,
   snapshotRetrieval,
   syncProviderOptionsToWp,
   syncRetrievalOptionsToCollection,
   updateCustomModelVisibility,
-  updateModelContextWindowNote,
   updateSourceModeUi,
   wpDefaultCollectionKey,
 } from "./main.js";
@@ -78,6 +74,12 @@ import {
   promptPresetExists,
 } from "./prompt-presets.js";
 import { appState } from "./state.js";
+import {
+  defaultContextWindowTokens,
+  selectedModelContextWindow,
+  setContextWindowTokensValue,
+  updateModelContextWindowNote,
+} from "./token-budget-fields.js";
 
 const conversationSettingsPopover = document.querySelector("#conversationSettingsPopover");
 const conversationSettingsClose = document.querySelector("#conversationSettingsClose");

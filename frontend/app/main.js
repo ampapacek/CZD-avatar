@@ -24,10 +24,7 @@ import {
   cssEscape,
   escapeHtml,
   formatErrorDetail,
-  nullableInteger,
-  nullableNumber,
   nullableString,
-  requestError,
   safeJson,
   shortenText,
 } from "../util.js";
@@ -41,7 +38,6 @@ import {
 import { installAnalyticsFetch, newAnalyticsId } from "./analytics.js";
 import {
   collapseReasoning,
-  formatTokenCount,
   initAnswerView,
   renderAnswer,
   renderReasoning,
@@ -50,7 +46,6 @@ import {
 import { ownerQuery } from "./browser-id.js";
 import {
   LLM_SETTINGS_STORAGE_KEY,
-  TOKEN_BUDGET_STORAGE_KEY,
   initBrowserStorage,
   trySetLocalStorageJson,
 } from "./browser-storage.js";
@@ -73,8 +68,6 @@ import { initConversationView, renderConversationWorkspace } from "./conversatio
 import { initConversations } from "./conversation.js";
 import {
   baselineSourcesEl,
-  contextWindowTokens,
-  convContextWindowTokens,
   convRetrievalCollection,
   convRetrievalOptionsBox,
   convTopK,
@@ -110,6 +103,7 @@ import {
   renderAccountHistoryMode,
 } from "./history-mode.js";
 import { activeHistoryTab, initHistory, renderHistory } from "./history.js";
+import { chatRequest, streamRetrieveWithHandlers } from "./llm-client.js";
 import {
   initPlaceholderEditor,
   renderGlobalPlaceholderDefs,
@@ -173,6 +167,12 @@ import {
 } from "./source-cards.js";
 import { appState } from "./state.js";
 import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
+import {
+  currentTokenBudgetSettings,
+  initTokenBudgetFields,
+  populateTokenBudgetFields,
+  updateContextWindowForSelectedModel,
+} from "./token-budget-fields.js";
 
 const form = document.querySelector("#chatForm");
 const questionStatus = document.querySelector("#questionStatus");
@@ -188,14 +188,6 @@ const toggleUnlockPasswordButton = document.querySelector("#toggleUnlockPassword
 const unlockModelsStatus = document.querySelector("#unlockModelsStatus");
 const refreshModelsButton = document.querySelector("#refreshModelsButton");
 const modelRefreshStatus = document.querySelector("#modelRefreshStatus");
-const mainContextWindowTokens = document.querySelector("#mainContextWindowTokens");
-const modelContextWindowNote = document.querySelector("#modelContextWindowNote");
-const outputBudgetShort = document.querySelector("#outputBudgetShort");
-const outputBudgetMedium = document.querySelector("#outputBudgetMedium");
-const outputBudgetLong = document.querySelector("#outputBudgetLong");
-const minPromptChunks = document.querySelector("#minPromptChunks");
-const tokenBudgetSafetyMargin = document.querySelector("#tokenBudgetSafetyMargin");
-const conversationSummaryTriggerTokens = document.querySelector("#conversationSummaryTriggerTokens");
 const providerApiKeyList = document.querySelector("#providerApiKeyList");
 const customProviderName = document.querySelector("#customProviderName");
 const customProviderBaseUrl = document.querySelector("#customProviderBaseUrl");
@@ -255,7 +247,6 @@ let collectionBeforePromptLock = null;
 const predefinedQuestionsByWp = new Map();
 const predefinedQuestionLoadsByWp = new Map();
 let predefinedQuestionsRenderRevision = 0;
-let contextWindowManuallyEdited = false;
 let llmSettingsState = {
   selected_provider: "",
   provider_settings: {},
@@ -1866,18 +1857,7 @@ customProviderModels.addEventListener("input", () => {
   persistLlmSettings();
   refreshModelOptions(appState.appSettings);
 });
-[contextWindowTokens, mainContextWindowTokens].forEach((input) => {
-  input?.addEventListener("input", () => {
-    contextWindowManuallyEdited = true;
-    syncContextWindowTokenInputs(input);
-    persistTokenBudgetSettings();
-    updateModelContextWindowNote();
-  });
-});
-[outputBudgetShort, outputBudgetMedium, outputBudgetLong, minPromptChunks, tokenBudgetSafetyMargin, conversationSummaryTriggerTokens].forEach((input) => {
-  input.addEventListener("input", persistTokenBudgetSettings);
-});
-document.querySelector("#resetTokenBudgetButton")?.addEventListener("click", resetTokenBudgetSettings);
+initTokenBudgetFields();
 unlockModelsButton.addEventListener("click", () => verifyUnlockPassword());
 logoutAdminButton.addEventListener("click", logoutAdminAccess);
 toggleUnlockPasswordButton.addEventListener("click", () => {
@@ -1998,7 +1978,7 @@ function customProviderConfig() {
   };
 }
 
-function getLlmProviders(settings = appState.appSettings) {
+export function getLlmProviders(settings = appState.appSettings) {
   const configuredProviders = Array.isArray(settings.llm_providers) ? settings.llm_providers : [];
   const providers = configuredProviders.filter((provider) => provider?.id !== CUSTOM_PROVIDER_ID);
   return customProviderConfigured() ? [...providers, customProviderConfig()] : providers;
@@ -2401,142 +2381,6 @@ function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
   loadProviderValues(llmProvider.value, { preferStored: true });
 }
 
-async function streamChat(payload) {
-  return streamChatWithHandlers(payload, {
-    onSources(data) {
-      appState.currentRetrievedChunks = data.retrieved_chunks || [];
-      appState.currentOmittedChunks = data.omitted_chunks || [];
-      appState.currentBudgetWarnings = data.chunk_budget_warnings || [];
-      appState.currentTokenBudget = data.token_budget || null;
-      appState.currentConversationSummary = data.conversation_summary || "";
-      appState.currentAnswerSources = data.sources || chunksToSources(appState.currentRetrievedChunks);
-      renderSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
-      statusEl.textContent = `Nalezeno ${appState.currentRetrievedChunks.length} chunků, odpovídám...`;
-    },
-    onToken(token) {
-      appState.streamedAnswerText += token;
-      renderAnswer(appState.streamedAnswerText);
-    },
-  });
-}
-
-function populateTokenBudgetFields(settings = appState.appSettings) {
-  const defaults = settings.token_budget_defaults || {};
-  const stored = loadTokenBudgetSettings();
-  contextWindowManuallyEdited = stored.context_window_tokens !== undefined && stored.context_window_tokens !== null;
-  setContextWindowTokensValue(
-    stored.context_window_tokens ?? selectedModelContextWindow() ?? defaultContextWindowTokens(settings),
-  );
-  outputBudgetShort.value = stored.output_token_budget_short ?? defaults.output_token_budget_short ?? 384;
-  outputBudgetMedium.value = stored.output_token_budget_medium ?? defaults.output_token_budget_medium ?? 768;
-  outputBudgetLong.value = stored.output_token_budget_long ?? defaults.output_token_budget_long ?? 1024;
-  minPromptChunks.value = stored.min_prompt_chunks ?? defaults.min_prompt_chunks ?? 3;
-  tokenBudgetSafetyMargin.value = stored.token_budget_safety_margin ?? defaults.token_budget_safety_margin ?? 0.1;
-  conversationSummaryTriggerTokens.value =
-    stored.conversation_summary_trigger_tokens ?? defaults.conversation_summary_trigger_tokens ?? 8000;
-  updateModelContextWindowNote();
-}
-
-// Drops the browser-stored token budget so the fields fall back to the server
-// defaults (and the selected model's context window), the values the cache
-// warming builds its keys from.
-function resetTokenBudgetSettings() {
-  try {
-    localStorage.removeItem(TOKEN_BUDGET_STORAGE_KEY);
-  } catch {
-    // Storage unavailable: nothing stored to drop.
-  }
-  populateTokenBudgetFields();
-  refreshReasoningEffortOptions();
-}
-
-function loadTokenBudgetSettings() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TOKEN_BUDGET_STORAGE_KEY) || "{}");
-    return raw && typeof raw === "object" ? raw : {};
-  } catch {
-    return {};
-  }
-}
-
-function persistTokenBudgetSettings() {
-  localStorage.setItem(TOKEN_BUDGET_STORAGE_KEY, JSON.stringify(currentTokenBudgetSettings()));
-}
-
-function currentTokenBudgetSettings() {
-  return {
-    context_window_tokens: nullableInteger(contextWindowTokens.value),
-    output_token_budget_short: nullableInteger(outputBudgetShort.value),
-    output_token_budget_medium: nullableInteger(outputBudgetMedium.value),
-    output_token_budget_long: nullableInteger(outputBudgetLong.value),
-    min_prompt_chunks: nullableInteger(minPromptChunks.value),
-    token_budget_safety_margin: nullableNumber(tokenBudgetSafetyMargin.value),
-    conversation_summary_trigger_tokens: nullableInteger(conversationSummaryTriggerTokens.value),
-  };
-}
-
-export function defaultContextWindowTokens(settings = appState.appSettings) {
-  return settings.token_budget_defaults?.context_window_tokens ?? 32768;
-}
-
-export function selectedModelContextWindow(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
-  const modelKey = String(modelName || "").trim();
-  if (!modelKey) {
-    return null;
-  }
-  const providerWindows =
-    provider?.model_context_windows && typeof provider.model_context_windows === "object"
-      ? provider.model_context_windows
-      : {};
-  const tokens = providerWindows[modelKey];
-  const parsed = Number(tokens);
-  if (Number.isFinite(parsed) && parsed >= 1024) {
-    return parsed;
-  }
-  const providerDefault = Number(provider?.default_context_window_tokens);
-  return Number.isFinite(providerDefault) && providerDefault >= 1024 ? providerDefault : null;
-}
-
-export function setContextWindowTokensValue(value) {
-  const nextValue = value ?? "";
-  if (contextWindowTokens) {
-    contextWindowTokens.value = nextValue;
-  }
-  if (mainContextWindowTokens) {
-    mainContextWindowTokens.value = nextValue;
-  }
-  if (convContextWindowTokens) {
-    convContextWindowTokens.value = nextValue;
-  }
-}
-
-function syncContextWindowTokenInputs(sourceInput) {
-  const value = sourceInput?.value ?? "";
-  if (sourceInput !== contextWindowTokens && contextWindowTokens) {
-    contextWindowTokens.value = value;
-  }
-  if (sourceInput !== mainContextWindowTokens && mainContextWindowTokens) {
-    mainContextWindowTokens.value = value;
-  }
-  if (sourceInput !== convContextWindowTokens && convContextWindowTokens) {
-    convContextWindowTokens.value = value;
-  }
-}
-
-function updateContextWindowForSelectedModel({ force = false, persist = false } = {}) {
-  if (!force && contextWindowManuallyEdited) {
-    updateModelContextWindowNote();
-    refreshReasoningEffortOptions();
-    return;
-  }
-  setContextWindowTokensValue(selectedModelContextWindow() ?? defaultContextWindowTokens());
-  if (persist) {
-    persistTokenBudgetSettings();
-  }
-  updateModelContextWindowNote();
-  refreshReasoningEffortOptions();
-}
-
 // Reasoning support is server-declared data, per provider — the instance config
 // plus whatever the provider's own catalogue publishes — not something the
 // client knows how to guess. A model that declares nothing gets no control at
@@ -2586,223 +2430,6 @@ export function refreshReasoningEffortOptions() {
   reasoningEffortField.hidden = false;
 }
 
-export function updateModelContextWindowNote() {
-  if (!modelContextWindowNote) {
-    return;
-  }
-  const knownWindow = selectedModelContextWindow();
-  const currentWindow = nullableInteger(contextWindowTokens?.value);
-  modelContextWindowNote.classList.remove("warning");
-  if (knownWindow) {
-    if (currentWindow && currentWindow > knownWindow) {
-      modelContextWindowNote.classList.add("warning");
-      modelContextWindowNote.textContent =
-        `Známé maximum pro tento model: ${formatTokenCount(knownWindow)} tokenů. `
-        + `Aktuálně používáte ${formatTokenCount(currentWindow)} tokenů, takže se kontext nemusí vejít.`;
-      return;
-    }
-    const suffix =
-      currentWindow && currentWindow !== knownWindow
-        ? ` Aktuálně používáte ${formatTokenCount(currentWindow)} tokenů.`
-        : "";
-    modelContextWindowNote.textContent = `Známé maximum pro tento model: ${formatTokenCount(knownWindow)} tokenů.${suffix}`;
-    return;
-  }
-  modelContextWindowNote.textContent =
-    `Pro tento model nemáme uložené maximum. Výchozí hodnota aplikace: ${formatTokenCount(defaultContextWindowTokens())} tokenů.`;
-}
-
-export async function chatRequest(payload, handlers = {}, { signal, turnId = null } = {}) {
-  if (providerSupportsStreaming(payload.llm_provider)) {
-    return streamChatWithHandlers(payload, handlers, { signal, turnId });
-  }
-  const data = await fetchChat(payload, { signal, turnId });
-  handlers.onSources?.(data);
-  if (data.answer) {
-    handlers.onToken?.(data.answer, data);
-  }
-  handlers.onDone?.(data);
-  return data;
-}
-
-async function fetchChat(payload, { signal, turnId = null } = {}) {
-  const response = await fetch("chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-    analyticsTurnId: turnId,
-  });
-  const data = await safeJson(response);
-  if (!response.ok) {
-    throw new Error(formatErrorDetail(data.detail || "Request failed"));
-  }
-  return data;
-}
-
-async function streamRetrieveWithHandlers(payload, handlers = {}, { signal, turnId = null } = {}) {
-  const response = await fetch("retrieve/stream", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-    analyticsTurnId: turnId,
-  });
-  if (!response.ok) {
-    const data = await safeJson(response);
-    throw new Error(formatErrorDetail(data.detail || "Request failed"));
-  }
-  if (!response.body) {
-    throw new Error("Streaming is not supported by this browser.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  let donePayload = null;
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (value) {
-      buffer += decoder.decode(value, { stream: !done });
-    }
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const rawEvent = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      const event = parseSseEvent(rawEvent);
-      if (event.event === "status") {
-        handlers.onStatus?.(event.data);
-      } else if (event.event === "preliminary_sources") {
-        handlers.onPreliminarySources?.(event.data);
-      } else if (event.event === "rerank_progress") {
-        handlers.onRerankProgress?.(event.data);
-      } else if (event.event === "sources") {
-        handlers.onSources?.(event.data);
-      } else if (event.event === "done") {
-        donePayload = event.data;
-        handlers.onDone?.(donePayload);
-      } else if (event.event === "error") {
-        throw requestError(event.data.detail, "Streaming retrieve failed");
-      }
-      separatorIndex = buffer.indexOf("\n\n");
-    }
-    if (done) {
-      break;
-    }
-  }
-
-  if (!donePayload) {
-    throw new Error("Streaming finished without retrieval results.");
-  }
-  return donePayload;
-}
-
-function providerSupportsStreaming(providerId = null) {
-  const provider = getLlmProviders(appState.appSettings).find(
-    (item) => item.id === normalizeProviderId(providerId || llmProvider.value || appState.appSettings.llm_provider || ""),
-  );
-  return provider?.supports_streaming !== false;
-}
-
-async function streamChatWithHandlers(payload, handlers = {}, { signal, turnId = null } = {}) {
-  const response = await fetch("chat/stream", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-    analyticsTurnId: turnId,
-  });
-  if (!response.ok) {
-    const data = await safeJson(response);
-    throw new Error(formatErrorDetail(data.detail || "Request failed"));
-  }
-  if (!response.body) {
-    throw new Error("Streaming is not supported by this browser.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  let donePayload = null;
-  let firstOutputPainted = false;
-
-  const yieldAfterFirstOutput = async () => {
-    if (firstOutputPainted) {
-      return;
-    }
-    firstOutputPainted = true;
-    // If the gateway flushes several SSE events together, let the browser paint
-    // the first reasoning/answer update before the final event is processed.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  };
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (value) {
-      buffer += decoder.decode(value, { stream: !done });
-    }
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const rawEvent = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      const event = parseSseEvent(rawEvent);
-      if (event.event === "status") {
-        handlers.onStatus?.(event.data);
-      } else if (event.event === "preliminary_sources") {
-        handlers.onPreliminarySources?.(event.data);
-      } else if (event.event === "rerank_progress") {
-        handlers.onRerankProgress?.(event.data);
-      } else if (event.event === "sources") {
-        handlers.onSources?.(event.data);
-      } else if (event.event === "reasoning") {
-        handlers.onReasoning?.(event.data.text || "", event.data);
-        await yieldAfterFirstOutput();
-      } else if (event.event === "token") {
-        handlers.onToken?.(event.data.text || "", event.data);
-        await yieldAfterFirstOutput();
-      } else if (event.event === "done") {
-        donePayload = event.data;
-        handlers.onDone?.(donePayload);
-      } else if (event.event === "error") {
-        throw requestError(event.data.detail, "Streaming failed");
-      }
-      separatorIndex = buffer.indexOf("\n\n");
-    }
-    if (done) {
-      break;
-    }
-  }
-
-  if (!donePayload) {
-    throw new Error("Streaming finished without a final response.");
-  }
-  return donePayload;
-}
-
-function parseSseEvent(rawEvent) {
-  const lines = rawEvent.split(/\r?\n/);
-  let eventName = "message";
-  const dataLines = [];
-  for (const line of lines) {
-    if (line.startsWith("event:")) {
-      eventName = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice(5).trimStart());
-    }
-  }
-  const dataText = dataLines.join("\n");
-  let data = {};
-  if (dataText) {
-    try {
-      data = JSON.parse(dataText);
-    } catch {
-      data = { text: dataText };
-    }
-  }
-  return { event: eventName, data };
-}
-
 // The active WP's provider restriction (allowed_providers) hides every other
 // provider, including the custom one, from the select.
 function activeWpAllowedProviders() {
@@ -2842,7 +2469,7 @@ export function syncProviderOptionsToWp(preferredProvider = llmSettingsState.sel
   }
 }
 
-function selectedProviderConfig(settings = appState.appSettings) {
+export function selectedProviderConfig(settings = appState.appSettings) {
   const providers = getLlmProviders(settings);
   const providerId = normalizeProviderId(llmProvider?.value || settings.llm_provider || "");
   return providers.find((provider) => provider.id === providerId) || providers[0] || null;

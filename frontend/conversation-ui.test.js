@@ -19,7 +19,7 @@ describe("conversation request UI", () => {
   });
 
   it("resets the stored token budget to the server defaults", () => {
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/token-budget-fields.js", "utf8");
     const body = appSource.slice(
       appSource.indexOf("function resetTokenBudgetSettings()"),
       appSource.indexOf("function loadTokenBudgetSettings()"),

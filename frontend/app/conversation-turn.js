@@ -32,9 +32,9 @@ import {
 import { conversationMessages, conversationQuestion, conversationSubmitButton } from "./dom.js";
 import { getConversationEntries, sanitizeHistorySettings } from "./history-data.js";
 import { promptPresetNoteFromSettings, savedRetrieverId } from "./history-detail.js";
+import { chatRequest } from "./llm-client.js";
 import {
   buildRequestPayload,
-  chatRequest,
   maybeSubmitOnCommandEnter,
   promptOverride,
   retrieverDescriptors,
