@@ -137,9 +137,10 @@ describe("continue-in-conversation wiring", () => {
   });
 
   it("stores the seeded thread and switches modes through the one mode switch", () => {
-    const body = appSource.slice(
-      appSource.indexOf("function continueInConversation("),
-      appSource.indexOf("function ensureSelectedConversation()"),
+    const conversationSource = readFileSync("frontend/app/conversation.js", "utf8");
+    const body = conversationSource.slice(
+      conversationSource.indexOf("function continueInConversation("),
+      conversationSource.indexOf("function ensureSelectedConversation()"),
     );
 
     expect(body).toContain("turn = appState.currentAnswerContinuation");

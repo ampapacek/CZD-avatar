@@ -1,14 +1,8 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
-import {
-  continuationFromHistoryEntry,
-  conversationFromSingleTurn,
-} from "../conversation-bridge.js";
-import { effectiveConversationSettings } from "../conversation-settings.js";
 import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
 import { modelSelectorView, restoredModel } from "../model-filter.js";
 import {
   collectionKey,
-  declaredOptions,
   findRetriever,
   matchingCollectionKey,
   optionValues,
@@ -16,7 +10,6 @@ import {
   readOptionControls,
   renderOptionControls,
 } from "../retrieval-options.js";
-import { updateFollowingBottom } from "../scroll-follow.js";
 import {
   NO_SOURCES_COLLECTION,
   NO_SOURCES_LABEL,
@@ -25,18 +18,7 @@ import {
   queryTransformNeeded,
   retrievalEnabled,
 } from "../source-mode.js";
-import {
-  abandonedSourcesView,
-  completedSourcesView,
-  createSourcesView,
-  extractOrderedCitationIds,
-} from "../sources-panel.js";
-import {
-  isTokenBudgetErrorDetail,
-  removeLegacyTokenBudgetRejectedTurns,
-  requestStatusMessage,
-  rollbackRejectedTurn,
-} from "../token-budget.js";
+import { abandonedSourcesView, createSourcesView } from "../sources-panel.js";
 import { nextTabIndex, wpTopicLabel } from "../ui-state.js";
 import {
   cssEscape,
@@ -63,66 +45,44 @@ import {
   initAnswerView,
   renderAnswer,
   renderReasoning,
-  showCopyStatus,
   updateAnswerActions,
 } from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import {
-  CONVERSATION_STORAGE_KEY,
   LLM_SETTINGS_STORAGE_KEY,
   LOCAL_PLACEHOLDER_DEFS_STORAGE_KEY,
   LOCAL_PROMPT_PRESETS_STORAGE_KEY,
   TOKEN_BUDGET_STORAGE_KEY,
   initBrowserStorage,
-  refreshConversationStorageStatus,
-  storageSaveSucceeded,
   trySetLocalStorageJson,
 } from "./browser-storage.js";
 import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
 import { initCitationsView, setActiveCitation } from "./citations-view.js";
 import {
-  applyConversationSettings,
   cancelScheduledSettingsDialogSync,
   captureSettingsSnapshot,
-  currentMainSettings,
   flushActiveConversationSettingsPersist,
   flushSettingsDialogEdits,
   initConversationSettingsSync,
   modelDisplayName,
   persistActiveConversationSettings,
-  restoreMainSettings,
-  saveCurrentSettingsSession,
   scheduleActiveConversationSettingsPersist,
-  setConversationSettingsPopover,
   syncConversationControlsFromMain,
   syncSettingsDialogEditToOwners,
 } from "./conversation-settings-sync.js";
-import {
-  conversationDisplayTitle,
-  conversationSourcesCollapsed,
-  initConversationView,
-  renderConversationWorkspace,
-  retrievalInfoFromEvent,
-  setConversationSourcesCollapsed,
-} from "./conversation-view.js";
+import { initConversationTurn } from "./conversation-turn.js";
+import { initConversationView, renderConversationWorkspace } from "./conversation-view.js";
+import { initConversations } from "./conversation.js";
 import {
   activePromptPreset,
   baselineSourcesEl,
   contextWindowTokens,
-  continueInConversationButton,
   convContextWindowTokens,
   convRetrievalCollection,
   convRetrievalOptionsBox,
   convTopK,
   convWpSelect,
-  conversationMessages,
-  conversationQuestion,
-  conversationRewriteQuery,
-  conversationSubmitButton,
-  conversationView,
-  copyAnswerStatus,
   customModel,
-  historyDialog,
   historyFilterWp,
   llmProvider,
   llmUnlockPassword,
@@ -144,18 +104,8 @@ import {
   userPromptTemplate,
   wpSelect,
 } from "./dom.js";
-import {
-  getConversationEntries,
-  sanitizeHistorySettings,
-  saveHistoryEntry,
-  setConversationEntries,
-} from "./history-data.js";
-import {
-  initHistoryDetail,
-  promptPresetIdFromSettings,
-  promptPresetNoteFromSettings,
-  savedRetrieverId,
-} from "./history-detail.js";
+import { sanitizeHistorySettings, saveHistoryEntry } from "./history-data.js";
+import { initHistoryDetail, promptPresetIdFromSettings } from "./history-detail.js";
 import {
   accountHistoryMode,
   activateHistoryMode,
@@ -179,7 +129,6 @@ import {
   initSharing,
   renderAnswerShare,
   saveAccountAuthorName,
-  setHistoryShareStatus,
 } from "./sharing.js";
 import {
   chunksToSources,
@@ -189,7 +138,7 @@ import {
   renderSources,
   updateMainSourcesPanel,
 } from "./source-cards.js";
-import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
+import { appState } from "./state.js";
 import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 
 const form = document.querySelector("#chatForm");
@@ -312,14 +261,6 @@ const answerWelcomeWp = document.querySelector("#answerWelcomeWp");
 const answerWelcomeExamples = document.querySelector("#answerWelcomeExamples");
 const answerWelcomeList = document.querySelector("#answerWelcomeList");
 const answerWelcomeGuide = document.querySelector("#answerWelcomeGuide");
-const modeSingleButton = document.querySelector("#modeSingleButton");
-const modeConversationButton = document.querySelector("#modeConversationButton");
-const workspaceEl = document.querySelector(".workspace");
-const conversationForm = document.querySelector("#conversationForm");
-const conversationCancelButton = document.querySelector("#conversationCancelButton");
-const conversationRequestStatus = document.querySelector("#conversationRequestStatus");
-const newConversationButton = document.querySelector("#newConversationButton");
-const conversationSubmitShortcut = document.querySelector("#conversationSubmitShortcut");
 const settingsButton = document.querySelector("#settingsButton");
 const closeSettingsButton = document.querySelector("#closeSettingsButton");
 const settingsCategoryTabs = document.querySelector("#settingsCategoryTabs");
@@ -1809,47 +1750,13 @@ initHistory();
 initSharedHistory();
 initSharing();
 
-modeSingleButton?.addEventListener("click", () => {
-  setAppMode(APP_MODE_SINGLE);
-});
-modeConversationButton?.addEventListener("click", () => {
-  setAppMode(APP_MODE_CONVERSATION);
-});
-newConversationButton.addEventListener("click", () => {
-  createConversation();
-  if (appState.conversationSettingsActive) {
-    applyConversationSettings(ensureSelectedConversation());
-  }
-  renderConversationWorkspace();
-  conversationQuestion.focus();
-});
+initConversations();
 initConversationView();
 
-conversationForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  await submitConversationTurn();
-});
-conversationCancelButton?.addEventListener("click", () => {
-  conversationCancelButton.disabled = true;
-  activeConversationController?.abort();
-});
-conversationRewriteQuery?.addEventListener("change", () => {
-  const conversation = ensureSelectedConversation();
-  updateConversation({
-    ...conversation,
-    rewrite_query_for_retrieval: conversationRewriteQuery.checked,
-    updatedAt: new Date().toISOString(),
-  });
-  renderConversationWorkspace();
-});
+initConversationTurn();
 initBrowserStorage();
 initCitationsView();
 question.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, form));
-conversationQuestion.addEventListener("keydown", (event) => maybeSubmitOnCommandEnter(event, conversationForm));
-conversationQuestion.addEventListener("input", () => autoGrowTextarea(conversationQuestion));
-if (conversationSubmitShortcut) {
-  conversationSubmitShortcut.textContent = isMacPlatform() ? "\u2318" : "Ctrl";
-}
 
 topK.addEventListener("input", () => {
   topKValue.value = topK.value;
@@ -2080,7 +1987,7 @@ document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
   });
 });
 
-function buildRequestPayload(overrides = {}) {
+export function buildRequestPayload(overrides = {}) {
   const activePrompt = activePromptPresetMetadata();
   const payload = {
     question: question.value,
@@ -2338,12 +2245,12 @@ function selectedProviderSettings(providerId = llmProvider.value) {
   return (llmSettingsState.provider_settings || {})[normalizeProviderId(providerId)] || {};
 }
 
-function selectedProviderApiKey(providerId = llmProvider.value) {
+export function selectedProviderApiKey(providerId = llmProvider.value) {
   const settings = selectedProviderSettings(providerId);
   return settings.api_key_saved === true ? String(settings.api_key || "").trim() : "";
 }
 
-function selectedProviderBaseUrl(providerId = llmProvider.value) {
+export function selectedProviderBaseUrl(providerId = llmProvider.value) {
   const normalizedProviderId = normalizeProviderId(providerId);
   if (normalizedProviderId === CUSTOM_PROVIDER_ID) {
     return String(customProviderSettings().base_url || "").trim();
@@ -2799,7 +2706,7 @@ export function updateModelContextWindowNote() {
     `Pro tento model nemáme uložené maximum. Výchozí hodnota aplikace: ${formatTokenCount(defaultContextWindowTokens())} tokenů.`;
 }
 
-async function chatRequest(payload, handlers = {}, { signal, turnId = null } = {}) {
+export async function chatRequest(payload, handlers = {}, { signal, turnId = null } = {}) {
   if (providerSupportsStreaming(payload.llm_provider)) {
     return streamChatWithHandlers(payload, handlers, { signal, turnId });
   }
@@ -5301,7 +5208,7 @@ export function updateCustomModelVisibility(unlocked) {
   customModelField.classList.toggle("is-hidden", !showCustomField);
 }
 
-function promptOverride(value, defaultValue) {
+export function promptOverride(value, defaultValue) {
   const current = String(value || "").trim();
   const baseline = String(defaultValue || "").trim();
   if (!current || current === baseline) {
@@ -5313,11 +5220,7 @@ function promptOverride(value, defaultValue) {
 initSourceCards();
 initAnswerView();
 
-continueInConversationButton?.addEventListener("click", () => {
-  continueInConversation();
-});
-
-function maybeSubmitOnCommandEnter(event, targetForm) {
+export function maybeSubmitOnCommandEnter(event, targetForm) {
   // The composer advertises this shortcut, so accept the modifier each platform
   // actually offers rather than Command only.
   const modifier = event.metaKey || event.ctrlKey;
@@ -5330,609 +5233,6 @@ function maybeSubmitOnCommandEnter(event, targetForm) {
     return;
   }
   targetForm.requestSubmit();
-}
-
-function isMacPlatform() {
-  const platform = navigator.userAgentData?.platform || navigator.platform || "";
-  return /mac/i.test(platform);
-}
-
-// Grow the composer with its content instead of a fixed rows="3", capped so a
-// long draft never eats the thread.
-function autoGrowTextarea(textarea, maxHeight = 220) {
-  if (!textarea) {
-    return;
-  }
-  textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
-  textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
-}
-
-// Puts a freshly built conversation at the top of the list and selects it.
-// Returns whether storage actually kept it: the selection falls back to what
-// survived, so a quota-trimmed save cannot leave the workspace pointing at a
-// thread that is no longer there.
-function storeNewConversation(conversation) {
-  const conversations = getConversationEntries();
-  conversations.unshift(conversation);
-  const savedConversations = setConversationEntries(conversations);
-  const stored = savedConversations.some((entry) => entry.id === conversation.id);
-  appState.selectedConversationId = stored ? conversation.id : savedConversations[0]?.id ?? conversation.id;
-  return stored;
-}
-
-export function createConversation() {
-  const conversation = {
-    id: Date.now(),
-    title: "Nová konverzace",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    conversation_summary: "",
-    // How many leading messages the server has already folded into
-    // conversation_summary. They stay on screen but are no longer uploaded, so
-    // the running context shrinks instead of growing forever.
-    conversation_compacted_through: 0,
-    rewrite_query_for_retrieval: true,
-    // New conversations inherit the main page's current settings, then own them.
-    settings: currentMainSettings(),
-    messages: [],
-  };
-  storeNewConversation(conversation);
-  return conversation;
-}
-
-// The bridge out of single-turn mode: the question and answer on screen (or a
-// stored one from History) become a conversation's first complete turn, under
-// the settings that produced them rather than whatever the controls say now.
-// Returns whether the thread was created and opened.
-function continueInConversation(
-  turn = appState.currentAnswerContinuation,
-  reportError = (message) => showCopyStatus(copyAnswerStatus, message, true),
-) {
-  const conversation = conversationFromSingleTurn(turn, { id: Date.now() });
-  if (!conversation) {
-    reportError("Není co převést do konverzace.");
-    return false;
-  }
-  // From History the thread may open inside conversation mode; pending edits
-  // belong to the conversation selected until now, not to the new one.
-  if (appState.conversationSettingsActive) {
-    saveCurrentSettingsSession();
-  }
-  if (!storeNewConversation(conversation)) {
-    refreshConversationStorageStatus();
-    reportError("Konverzaci se nepodařilo uložit.");
-    return false;
-  }
-  // A seeded thread is opened on its own turn, with the panel settling itself.
-  appState.conversationSelectedAssistantIndex = null;
-  appState.conversationSourcesView = null;
-  if (appState.activeAppMode === APP_MODE_CONVERSATION) {
-    applyConversationSettings(ensureSelectedConversation());
-    renderConversationWorkspace();
-  } else {
-    setAppMode(APP_MODE_CONVERSATION);
-  }
-  return true;
-}
-
-// A stored answer (local entry or shared item) as a turn to continue. Fields
-// an older entry never recorded come from the current main-page settings.
-export function continuationFromStoredEntry(entry) {
-  return continuationFromHistoryEntry(entry, {
-    baseSettings: currentMainSettings(),
-    title: shortenText(entry?.question || "", 64),
-  });
-}
-
-export function continueStoredEntryInConversation(entry) {
-  const continued = continueInConversation(continuationFromStoredEntry(entry), (message) =>
-    setHistoryShareStatus(message, "error"),
-  );
-  if (continued) {
-    historyDialog.close();
-  }
-}
-
-export function continueStoredEntryButton(entry) {
-  return continuationFromStoredEntry(entry)
-    ? `<button id="continueHistoryButton" type="button" title="Založí konverzaci z této otázky a odpovědi, s nastavením, se kterým vznikla.">Pokračovat v konverzaci</button>`
-    : "";
-}
-
-export function ensureSelectedConversation() {
-  const conversations = getConversationEntries();
-  if (!conversations.length) {
-    return createConversation();
-  }
-  if (!conversations.some((entry) => entry.id === appState.selectedConversationId)) {
-    appState.selectedConversationId = conversations[0].id;
-  }
-  return conversations.find((entry) => entry.id === appState.selectedConversationId) || conversations[0];
-}
-
-export function conversationRewriteEnabled(conversation) {
-  return conversation?.rewrite_query_for_retrieval !== false;
-}
-
-function updateConversation(updatedConversation, { select = true } = {}) {
-  const conversations = getConversationEntries();
-  const nextConversations = conversations.map((entry) =>
-    entry.id === updatedConversation.id ? updatedConversation : entry,
-  );
-  nextConversations.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  const savedConversations = setConversationEntries(nextConversations);
-  if (select) {
-    appState.selectedConversationId = updatedConversation.id;
-  }
-  if (!savedConversations.some((entry) => entry.id === appState.selectedConversationId)) {
-    appState.selectedConversationId = savedConversations[0]?.id ?? null;
-  }
-  return storageSaveSucceeded.get(CONVERSATION_STORAGE_KEY) === true;
-}
-
-// Updates from a streaming turn must not pull the view back to its thread when
-// the reader has opened another one meanwhile.
-function updateStreamingConversation(updatedConversation) {
-  return updateConversation(updatedConversation, { select: false });
-}
-
-// Deleting is a per-item action in the list, so it names the thread it is about
-// to destroy and asks first.
-export function deleteConversation(id) {
-  const conversations = getConversationEntries();
-  const target = conversations.find((entry) => entry.id === id);
-  if (!target) {
-    return;
-  }
-  const label = conversationDisplayTitle(target);
-  if (!window.confirm(`Smazat konverzaci „${label}“? Tuto akci nelze vrátit zpět.`)) {
-    return;
-  }
-  const remaining = conversations.filter((entry) => entry.id !== id);
-  const savedConversations = setConversationEntries(remaining);
-  if (id === appState.selectedConversationId) {
-    appState.selectedConversationId = savedConversations[0]?.id ?? null;
-    appState.conversationSourcesView = null;
-    appState.conversationSelectedAssistantIndex = null;
-  }
-  renderConversationWorkspace();
-  if (appState.conversationSettingsActive) {
-    applyConversationSettings(ensureSelectedConversation());
-  }
-}
-
-// Select a conversation and load its settings (used by list clicks and after
-// create/delete). Keeps settings application out of the streaming render path.
-export function selectConversation(id) {
-  if (appState.conversationSettingsActive) {
-    saveCurrentSettingsSession();
-  }
-  appState.selectedConversationId = id;
-  // Whatever is stored is already final; let the panel settle itself on render.
-  appState.conversationSourcesView = null;
-  appState.conversationSelectedAssistantIndex = null;
-  if (appState.conversationSettingsActive) {
-    applyConversationSettings(ensureSelectedConversation());
-  }
-  renderConversationWorkspace();
-}
-
-// ---------------------------------------------------------------------------
-// Application mode. Conversation mode is a view inside the shell, not a window
-// on top of it: exactly one of the two views is mounted at a time. Every switch
-// goes through setAppMode, so the single place that knows "which mode am I
-// showing" is also the single place a router would later hook into.
-// ---------------------------------------------------------------------------
-function setAppMode(mode) {
-  const nextMode = mode === APP_MODE_CONVERSATION ? APP_MODE_CONVERSATION : APP_MODE_SINGLE;
-  if (nextMode === appState.activeAppMode) {
-    return;
-  }
-  appState.activeAppMode = nextMode;
-  const conversationActive = nextMode === APP_MODE_CONVERSATION;
-  if (conversationActive) {
-    enterConversationMode();
-  } else {
-    setConversationSettingsPopover(false);
-    restoreMainSettings();
-  }
-  // The main workspace and the sources panel are hidden by CSS rather than by
-  // `hidden`, so the sources panel's own collapsed/expanded state survives a
-  // round trip through conversation mode untouched.
-  document.body.classList.toggle("mode-conversation", conversationActive);
-  if (conversationView) {
-    conversationView.hidden = !conversationActive;
-  }
-  if (workspaceEl) {
-    workspaceEl.setAttribute("aria-hidden", conversationActive ? "true" : "false");
-  }
-  for (const [button, isActive] of [
-    [modeSingleButton, !conversationActive],
-    [modeConversationButton, conversationActive],
-  ]) {
-    button?.classList.toggle("active", isActive);
-    button?.setAttribute("aria-selected", isActive ? "true" : "false");
-  }
-  if (conversationActive) {
-    // The thread was rendered while the view was still hidden, so it had no
-    // height to scroll; land on the latest turn now that it does.
-    if (conversationMessages) {
-      conversationMessages.scrollTop = conversationMessages.scrollHeight;
-    }
-    autoGrowTextarea(conversationQuestion);
-    // preventScroll: the composer is at the bottom of a full-height view, and
-    // scrolling it into view would push the topbar off screen.
-    conversationQuestion?.focus({ preventScroll: true });
-  }
-}
-
-function enterConversationMode() {
-  saveCurrentSettingsSession();
-  appState.conversationSettingsActive = true;
-  renderConversationWorkspace();
-  refreshConversationStorageStatus();
-  applyConversationSettings(ensureSelectedConversation());
-  setConversationSourcesCollapsed(conversationSourcesCollapsed);
-  autoGrowTextarea(conversationQuestion);
-}
-
-// In-flight conversation request, aborted by the conversation cancel button.
-export let activeConversationController = null;
-
-function setConversationRequestStatus(message, { error = false } = {}) {
-  if (!conversationRequestStatus) {
-    return;
-  }
-  // An error is shown even to a reader who scrolled up; a progress message
-  // follows the thread's bottom like the streamed text.
-  updateFollowingBottom(
-    message ? conversationMessages : null,
-    () => {
-      conversationRequestStatus.textContent = message || "";
-      conversationRequestStatus.classList.toggle("error", error);
-    },
-    { force: error },
-  );
-}
-
-async function submitConversationTurn() {
-  if (activeConversationController) {
-    return;
-  }
-  const prompt = conversationQuestion.value.trim();
-  if (!prompt) {
-    return;
-  }
-  flushActiveConversationSettingsPersist();
-  const storedConversation = ensureSelectedConversation();
-  const convSettings = effectiveConversationSettings(storedConversation?.settings, currentMainSettings());
-  if (!convSettings) {
-    renderConversationWorkspace();
-    return;
-  }
-  const controller = new AbortController();
-  const turnId = newAnalyticsId();
-  activeConversationController = controller;
-  let requestFailed = false;
-  setConversationRequestStatus(requestStatusMessage("thinking"));
-  conversationSubmitButton.disabled = true;
-  if (conversationCancelButton) {
-    conversationCancelButton.hidden = false;
-    conversationCancelButton.disabled = false;
-  }
-  // A new turn is the one the panel should follow, whatever was selected before.
-  appState.conversationSelectedAssistantIndex = null;
-  const cleanedMessages = removeLegacyTokenBudgetRejectedTurns(storedConversation.messages);
-  const conversation =
-    cleanedMessages.length === storedConversation.messages.length
-      ? storedConversation
-      : { ...storedConversation, messages: cleanedMessages, updatedAt: new Date().toISOString() };
-  if (conversation !== storedConversation) {
-    updateConversation(conversation);
-  }
-  const rewriteQueryForRetrieval = conversationRewriteEnabled(conversation);
-  const userMessage = {
-    role: "user",
-    content: prompt,
-    request_turn_id: turnId,
-    createdAt: new Date().toISOString(),
-  };
-  const workingConversation = {
-    ...conversation,
-    // A settings-less legacy thread borrows the current settings until the
-    // user continues it; that first new turn makes the borrowed snapshot its own.
-    settings: convSettings,
-    title: conversation.messages.length ? conversation.title : shortenText(prompt, 64),
-    updatedAt: new Date().toISOString(),
-    rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-    messages: [...conversation.messages, userMessage],
-  };
-  const turnSaved = updateConversation(workingConversation);
-  if (!turnSaved) {
-    renderConversationWorkspace();
-    refreshConversationStorageStatus();
-    setConversationRequestStatus("");
-    conversationSubmitButton.disabled = false;
-    if (conversationCancelButton) {
-      conversationCancelButton.hidden = true;
-    }
-    activeConversationController = null;
-    return;
-  }
-  appState.conversationScrollToEndOnRender = true;
-  renderConversationWorkspace();
-  conversationQuestion.value = "";
-  autoGrowTextarea(conversationQuestion);
-
-  let assistantText = "";
-  let assistantReasoning = "";
-  // Reasoning deltas and answer tokens both grow the same in-progress assistant
-  // message, so they share one writer rather than two copies that drift.
-  const upsertStreamingAssistantMessage = ({ reasoningStreaming }) => {
-    const liveConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id);
-    if (!liveConversation) {
-      return;
-    }
-    const messages = [...liveConversation.messages];
-    const lastMessage = messages[messages.length - 1];
-    const streamed = {
-      content: assistantText,
-      reasoning: assistantReasoning,
-      reasoning_streaming: reasoningStreaming,
-      sources: latestSources,
-      retrieved_chunks: latestChunks,
-    };
-    if (lastMessage?.role === "assistant") {
-      Object.assign(lastMessage, streamed, latestRetrievalInfo);
-    } else {
-      messages.push({
-        role: "assistant",
-        question: prompt,
-        ...latestRetrievalInfo,
-        ...streamed,
-        settings: sanitizedPayload,
-        omitted_chunks: [],
-        token_budget: null,
-        chunk_budget_warnings: [],
-        model_used: payload.model,
-        upstream_model: null,
-        response_time_seconds: null,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    updateStreamingConversation({
-      ...liveConversation,
-      rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-      updatedAt: new Date().toISOString(),
-      messages,
-    });
-    renderConversationWorkspace();
-  };
-  const clearStreamingReasoningFlag = () => {
-    const liveConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id);
-    const lastMessage = liveConversation?.messages?.[liveConversation.messages.length - 1];
-    if (!lastMessage?.reasoning_streaming) {
-      return;
-    }
-    const messages = [...liveConversation.messages];
-    messages[messages.length - 1] = { ...lastMessage, reasoning_streaming: false };
-    updateStreamingConversation({ ...liveConversation, messages });
-    renderConversationWorkspace();
-  };
-  let latestSources = [];
-  let latestChunks = [];
-  let latestRetrievalInfo = retrievalInfoFromEvent({}, prompt);
-  // Build the payload from the conversation's own settings. Legacy threads
-  // borrow only retrieval fields that predate their saved settings shape.
-  const compactedThrough = Number(conversation.conversation_compacted_through) || 0;
-  const payload = buildRequestPayload({
-    question: prompt,
-    conversation_summary: conversation.conversation_summary || null,
-    rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-    conversation_history: conversation.messages.slice(compactedThrough).map((message) => ({
-      role: message.role,
-      content: message.content,
-    })),
-    wp_id: convSettings.wp_id,
-    prompt_preset_id: convSettings.prompt_preset_id,
-    prompt_preset_name: convSettings.prompt_preset_name,
-    system_prompt: promptOverride(convSettings.system_prompt, appState.appSettings.prompt_defaults?.system_prompt),
-    user_prompt_template: promptOverride(convSettings.user_prompt_template, appState.appSettings.prompt_defaults?.user_prompt_template),
-    selections: { ...(convSettings.selections || {}) },
-    placeholder_defs: convSettings.placeholder_defs || {},
-    llm_provider: convSettings.llm_provider,
-    model: convSettings.model,
-    llm_base_url: nullableString(selectedProviderBaseUrl(convSettings.llm_provider)),
-    llm_api_key: nullableString(selectedProviderApiKey(convSettings.llm_provider)),
-    context_window_tokens: convSettings.context_window_tokens,
-    reasoning_effort: nullableString(convSettings.reasoning_effort),
-    use_sources: convSettings.use_sources !== false,
-    retrieval: {
-      ...(convSettings.retrieval || {}),
-      options: declaredOptions(
-        findRetriever(retrieverDescriptors(), savedRetrieverId(convSettings)),
-        convSettings.retrieval?.options,
-      ),
-      rerank: { enabled: false },
-    },
-  });
-  const sanitizedPayload = {
-    ...sanitizeHistorySettings(payload),
-    prompt_preset_note: promptPresetNoteFromSettings(convSettings),
-  };
-
-  try {
-    // A new turn puts the panel back in retrieved order until the answer settles.
-    appState.conversationSourcesView = createSourcesView();
-    const handleConversationSources = (data) => {
-      latestRetrievalInfo = retrievalInfoFromEvent(data, prompt, latestRetrievalInfo);
-      latestChunks = data.retrieved_chunks || [];
-      latestSources = data.sources || chunksToSources(latestChunks);
-      const liveConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id) || workingConversation;
-      const messages = [...liveConversation.messages];
-      const placeholderAssistant = messages[messages.length - 1];
-      if (placeholderAssistant?.role === "assistant") {
-        placeholderAssistant.content = assistantText;
-        placeholderAssistant.sources = latestSources;
-        placeholderAssistant.retrieved_chunks = latestChunks;
-        Object.assign(placeholderAssistant, latestRetrievalInfo);
-      } else {
-        messages.push({
-          role: "assistant",
-          question: prompt,
-          ...latestRetrievalInfo,
-          content: assistantText,
-          settings: sanitizedPayload,
-          sources: latestSources,
-          retrieved_chunks: latestChunks,
-          omitted_chunks: [],
-          token_budget: null,
-          chunk_budget_warnings: [],
-          model_used: payload.model,
-          upstream_model: null,
-          response_time_seconds: null,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      updateStreamingConversation({
-        ...liveConversation,
-        rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-        updatedAt: new Date().toISOString(),
-        messages,
-      });
-      renderConversationWorkspace();
-    };
-    await chatRequest(payload, {
-      onStatus(data) {
-        setConversationRequestStatus(requestStatusMessage(data.phase));
-      },
-      onPreliminarySources(data) {
-        setConversationRequestStatus(requestStatusMessage("thinking"));
-        handleConversationSources(data);
-      },
-      onSources(data) {
-        setConversationRequestStatus(requestStatusMessage("thinking"));
-        handleConversationSources(data);
-      },
-      onReasoning(delta) {
-        setConversationRequestStatus("");
-        assistantReasoning += delta;
-        // The trace arrives before the answer does, so this is what creates the
-        // assistant bubble on a reasoning model — with `reasoning_streaming` set
-        // so the panel renders open until the first answer token clears it.
-        upsertStreamingAssistantMessage({ reasoningStreaming: true });
-      },
-      onToken(token) {
-        setConversationRequestStatus("");
-        assistantText += token;
-        upsertStreamingAssistantMessage({ reasoningStreaming: false });
-      },
-      onDone(data) {
-        latestRetrievalInfo = retrievalInfoFromEvent(data, prompt, latestRetrievalInfo);
-        const liveConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id) || workingConversation;
-        const messages = [...liveConversation.messages];
-        const assistantMessage = {
-          role: "assistant",
-          question: prompt,
-          ...latestRetrievalInfo,
-          content: data.answer || assistantText,
-          settings: sanitizedPayload,
-          sources: data.sources || latestSources,
-          retrieved_chunks: data.retrieved_chunks || latestChunks,
-          omitted_chunks: data.omitted_chunks || [],
-          token_budget: data.token_budget || null,
-          chunk_budget_warnings: data.chunk_budget_warnings || [],
-          reasoning: data.reasoning || assistantReasoning,
-          reasoning_streaming: false,
-          conversation_compacted_through: compactedThrough + (Number(data.conversation_folded_message_count) || 0),
-          model_used: data.model || payload.model,
-          upstream_model: data.upstream_model || null,
-          response_time_seconds: data.response_time_seconds,
-          cache_hit: isCachedAnswer(data),
-          createdAt: new Date().toISOString(),
-        };
-        if (messages[messages.length - 1]?.role === "assistant") {
-          messages[messages.length - 1] = assistantMessage;
-        } else {
-          messages.push(assistantMessage);
-        }
-        appState.conversationSourcesView = completedSourcesView(
-          appState.conversationSourcesView,
-          extractOrderedCitationIds(assistantMessage.content || ""),
-        );
-        // The server folded this many of the messages we uploaded, so stop
-        // uploading them. The marker only ever moves forward.
-        const foldedNow = Number(data.conversation_folded_message_count) || 0;
-        updateStreamingConversation({
-          ...liveConversation,
-          conversation_summary: data.conversation_summary || liveConversation.conversation_summary || "",
-          conversation_compacted_through: compactedThrough + foldedNow,
-          rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-          updatedAt: new Date().toISOString(),
-          messages,
-        });
-        renderConversationWorkspace();
-      },
-    }, { signal: controller.signal, turnId });
-  } catch (error) {
-    if (error.name === "AbortError") {
-      return;
-    }
-    requestFailed = true;
-    const failedConversation = getConversationEntries().find((entry) => entry.id === workingConversation.id) || workingConversation;
-    const tokenBudgetRejected = isTokenBudgetErrorDetail(error.detail);
-    if (tokenBudgetRejected) {
-      updateStreamingConversation({
-        ...failedConversation,
-        title: conversation.messages.length ? failedConversation.title : conversation.title,
-        updatedAt: new Date().toISOString(),
-        rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-        messages: rollbackRejectedTurn(failedConversation.messages, turnId),
-      });
-      if (!conversationQuestion.value.trim()) {
-        conversationQuestion.value = prompt;
-      }
-    } else {
-      updateStreamingConversation({
-        ...failedConversation,
-        updatedAt: new Date().toISOString(),
-        rewrite_query_for_retrieval: rewriteQueryForRetrieval,
-        messages: [
-          ...failedConversation.messages,
-          {
-            role: "assistant",
-            question: prompt,
-            ...latestRetrievalInfo,
-            content: `Nepodařilo se dokončit odpověď: ${error.message}`,
-            settings: sanitizedPayload,
-            sources: [],
-            retrieved_chunks: [],
-            model_used: payload.model,
-            response_time_seconds: null,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      });
-    }
-    renderConversationWorkspace();
-    setConversationRequestStatus(error.message, { error: true });
-  } finally {
-    if (activeConversationController === controller) {
-      activeConversationController = null;
-    }
-    // An aborted or failed stream never reaches `onDone`, and the flag is
-    // stored with the message — leave it set and the panel stays wedged open
-    // for the life of the conversation.
-    clearStreamingReasoningFlag();
-    if (!requestFailed) {
-      setConversationRequestStatus("");
-    }
-    conversationSubmitButton.disabled = false;
-    if (conversationCancelButton) {
-      conversationCancelButton.hidden = true;
-    }
-  }
 }
 
 // The requested id carries a host prefix ("LLM3.") the upstream server never

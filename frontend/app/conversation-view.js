@@ -28,6 +28,14 @@ import {
   setConversationSettingsPopover,
   updateConversationChips,
 } from "./conversation-settings-sync.js";
+import { activeConversationController } from "./conversation-turn.js";
+import {
+  conversationRewriteEnabled,
+  createConversation,
+  deleteConversation,
+  ensureSelectedConversation,
+  selectConversation,
+} from "./conversation.js";
 import {
   conversationMessages,
   conversationQuestion,
@@ -37,16 +45,7 @@ import {
   conversationView,
 } from "./dom.js";
 import { getConversationEntries } from "./history-data.js";
-import {
-  activeConversationController,
-  conversationRewriteEnabled,
-  createConversation,
-  deleteConversation,
-  ensureSelectedConversation,
-  formatModelUsageLabel,
-  rawModelUsageLabel,
-  selectConversation,
-} from "./main.js";
+import { formatModelUsageLabel, rawModelUsageLabel } from "./main.js";
 import { chunksToSources, renderSourceCards, withOmittedChunks } from "./source-cards.js";
 import { appState } from "./state.js";
 

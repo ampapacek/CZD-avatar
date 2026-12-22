@@ -6,6 +6,7 @@ import { updateStreamingReasoning } from "../reasoning-panel.js";
 import { tokenBudgetView } from "../token-budget.js";
 import { escapeHtml } from "../util.js";
 import { updateUsedSourceHighlights } from "./citations-view.js";
+import { ensureSelectedConversation } from "./conversation.js";
 import {
   continueInConversationButton,
   conversationMessages,
@@ -15,7 +16,6 @@ import {
   shareAnswerButton,
   sourcesEl,
 } from "./dom.js";
-import { ensureSelectedConversation } from "./main.js";
 import { chunksToSources } from "./source-cards.js";
 import { appState } from "./state.js";
 

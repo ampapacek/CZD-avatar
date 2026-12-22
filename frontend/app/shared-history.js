@@ -3,6 +3,7 @@
 import { escapeHtml, safeJson } from "../util.js";
 import { showCopyStatus } from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
+import { continueStoredEntryButton, continueStoredEntryInConversation } from "./conversation.js";
 import { historyDetail, historyDialog, historyList, llmUnlockPassword } from "./dom.js";
 import {
   applyHistoryEntryToForm,
@@ -23,14 +24,7 @@ import {
   setHistoryTab,
   showHistoryPane,
 } from "./history.js";
-import {
-  adminPasswordHeaders,
-  continueStoredEntryButton,
-  continueStoredEntryInConversation,
-  getWpConfig,
-  resolveWpId,
-  selectWp,
-} from "./main.js";
+import { adminPasswordHeaders, getWpConfig, resolveWpId, selectWp } from "./main.js";
 import {
   bindNoteField,
   bindShareActions,

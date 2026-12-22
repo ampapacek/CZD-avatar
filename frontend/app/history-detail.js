@@ -13,6 +13,11 @@ import { escapeHtml } from "../util.js";
 import { renderAnswer, renderBudgetNotes, renderReasoning } from "./answer-view.js";
 import { saveHistoryEntriesSafely } from "./browser-storage.js";
 import {
+  continuationFromStoredEntry,
+  continueStoredEntryButton,
+  continueStoredEntryInConversation,
+} from "./conversation.js";
+import {
   customModel,
   historyDetail,
   historyDialog,
@@ -38,9 +43,6 @@ import {
   applyQueryTransformRowResult,
   applyRetrievalSettings,
   collapseOtherRows,
-  continuationFromStoredEntry,
-  continueStoredEntryButton,
-  continueStoredEntryInConversation,
   customModelAllowed,
   defaultPromptPresetId,
   dismissWelcome,

@@ -119,7 +119,9 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("has no way to dismiss the mode by accident", () => {
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = ["main", "conversation", "conversation-turn", "conversation-view", "conversation-settings-sync"]
+      .map((name) => readFileSync(`frontend/app/${name}.js`, "utf8"))
+      .join("\n");
 
     expect(document.querySelector("#closeConversationButton")).toBeNull();
     // The backdrop-close handler went with the dialog rather than being orphaned.
@@ -256,7 +258,7 @@ describe("conversation mode is a view, not a dialog", () => {
   it("makes New conversation a row of the list and deletion a per-item action", () => {
     const panel = document.querySelector(".conversation-list-panel");
     const newButton = document.querySelector("#newConversationButton");
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/conversation.js", "utf8");
 
     expect(newButton.closest(".conversation-list-scroll")).not.toBeNull();
     expect(panel.querySelector(".conversation-list-header h2").textContent.trim()).toBe("Konverzace");
