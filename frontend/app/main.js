@@ -1,5 +1,4 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
-import { answerForCopy } from "../answer-export.js";
 import {
   continuationFromHistoryEntry,
   conversationFromSingleTurn,
@@ -24,14 +23,10 @@ import {
   filterHistory,
   groupHistory,
 } from "../history-filters.js";
-import { extractCitationIds, renderMarkdown } from "../markdown-renderer.js";
+import { renderMarkdown } from "../markdown-renderer.js";
 import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
 import { modelSelectorView, restoredModel } from "../model-filter.js";
-import {
-  captureReasoningPanels,
-  restoreReasoningPanels,
-  updateStreamingReasoning,
-} from "../reasoning-panel.js";
+import { captureReasoningPanels, restoreReasoningPanels } from "../reasoning-panel.js";
 import {
   collectionKey,
   declaredOptions,
@@ -42,7 +37,6 @@ import {
   readOptionControls,
   renderOptionControls,
 } from "../retrieval-options.js";
-import { safeHttpUrl } from "../safe-url.js";
 import { updateFollowingBottom } from "../scroll-follow.js";
 import {
   NO_SOURCES_COLLECTION,
@@ -53,15 +47,11 @@ import {
   retrievalEnabled,
 } from "../source-mode.js";
 import {
-  CITATION_ORDER,
-  RETRIEVED_ORDER,
   abandonedSourcesView,
   completedSourcesView,
   createSourcesView,
   extractOrderedCitationIds,
   layoutSources,
-  sourceCardLabel,
-  sourceScoreParts,
 } from "../sources-panel.js";
 import {
   conversationQueryRewriteView,
@@ -71,7 +61,7 @@ import {
   rollbackRejectedTurn,
   tokenBudgetView,
 } from "../token-budget.js";
-import { nextTabIndex, sourcePanelPresentation, wpTopicLabel } from "../ui-state.js";
+import { nextTabIndex, wpTopicLabel } from "../ui-state.js";
 import {
   cssEscape,
   escapeHtml,
@@ -91,6 +81,17 @@ import {
   initAccount,
 } from "./account.js";
 import { installAnalyticsFetch, newAnalyticsId } from "./analytics.js";
+import {
+  collapseReasoning,
+  formatTokenCount,
+  initAnswerView,
+  renderAnswer,
+  renderBudgetNotes,
+  renderReasoning,
+  renderTokenBudgetDetails,
+  showCopyStatus,
+  updateAnswerActions,
+} from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import {
   CONVERSATION_STORAGE_KEY,
@@ -105,20 +106,17 @@ import {
   trySetLocalStorageJson,
 } from "./browser-storage.js";
 import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
-import {
-  applyCitationHighlights,
-  initCitationsView,
-  setActiveCitation,
-  updateUsedSourceHighlights,
-} from "./citations-view.js";
+import { initCitationsView, setActiveCitation } from "./citations-view.js";
 import {
   baselineSourcesEl,
   contextWindowTokens,
+  continueInConversationButton,
   convContextWindowTokens,
   convRetrievalOptionsBox,
   conversationMessages,
   conversationQuestion,
   conversationView,
+  copyAnswerStatus,
   customModel,
   historyBatchToggle,
   historyDetail,
@@ -138,7 +136,6 @@ import {
   retrievalOptionsBox,
   retrieveButton,
   settingsDialog,
-  shareAnswerButton,
   shareSelectedLinkButton,
   shareSelectedListedButton,
   sourcesEl,
@@ -166,6 +163,11 @@ import {
 } from "./history-mode.js";
 import { collectionLabel } from "./labels.js";
 import {
+  formatTimingLabel,
+  onRerankProgressUpdate,
+  stopRerankCountdown,
+} from "./request-status.js";
+import {
   fetchSharedItemFromUrl,
   initSharedHistory,
   loadSharedHistory,
@@ -188,11 +190,20 @@ import {
   setHistoryShareStatus,
   syncedSharedIds,
 } from "./sharing.js";
+import {
+  chunksToSources,
+  completeMainSources,
+  initSourceCards,
+  renderBaselineComparison,
+  renderSourceCards,
+  renderSources,
+  updateMainSourcesPanel,
+  withOmittedChunks,
+} from "./source-cards.js";
 import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
 import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 
 const form = document.querySelector("#chatForm");
-const shellEl = document.querySelector(".shell");
 const questionStatus = document.querySelector("#questionStatus");
 const placeholderControls = document.querySelector("#placeholderControls");
 const curatedModelFilter = document.querySelector("#curatedModelFilter");
@@ -209,8 +220,6 @@ const refreshModelsButton = document.querySelector("#refreshModelsButton");
 const modelRefreshStatus = document.querySelector("#modelRefreshStatus");
 const mainContextWindowTokens = document.querySelector("#mainContextWindowTokens");
 const modelContextWindowNote = document.querySelector("#modelContextWindowNote");
-const reasoningPanel = document.querySelector("#reasoningPanel");
-const reasoningText = document.querySelector("#reasoningText");
 const outputBudgetShort = document.querySelector("#outputBudgetShort");
 const outputBudgetMedium = document.querySelector("#outputBudgetMedium");
 const outputBudgetLong = document.querySelector("#outputBudgetLong");
@@ -225,7 +234,6 @@ const saveCustomProviderApiKeyButton = document.querySelector("#saveCustomProvid
 const clearCustomProviderApiKeyButton = document.querySelector("#clearCustomProviderApiKeyButton");
 const customProviderDefaultModel = document.querySelector("#customProviderDefaultModel");
 const customProviderModels = document.querySelector("#customProviderModels");
-const copyAnswerWithSourcesButton = document.querySelector("#copyAnswerWithSourcesButton");
 const queryTransformSection = document.querySelector("#queryTransformSection");
 const queryTransformApplyToggle = document.querySelector("#queryTransformApplyToggle");
 const queryTransformRowsEl = document.querySelector("#queryTransformRows");
@@ -307,37 +315,16 @@ const queryTransformActionUseForAnswer = document.querySelector("#queryTransform
 const queryTransformActionError = document.querySelector("#queryTransformActionError");
 const deleteQueryTransformActionButton = document.querySelector("#deleteQueryTransformActionButton");
 const saveQueryTransformActionButton = document.querySelector("#saveQueryTransformActionButton");
-const msearchRescoreNote = document.querySelector("#msearchRescoreNote");
 const submitButton = document.querySelector("#submitButton");
 const cancelButton = document.querySelector("#cancelButton");
 const randomQuestionButton = document.querySelector("#randomQuestionButton");
 const loadingIndicator = document.querySelector("#loadingIndicator");
-const rerankProgressEl = document.querySelector("#rerankProgress");
-const rerankProgressFill = document.querySelector("#rerankProgressFill");
-const rerankProgressLabel = document.querySelector("#rerankProgressLabel");
 const answerPanel = document.querySelector("#answerPanel");
-const answerEl = document.querySelector("#answer");
 const answerWelcome = document.querySelector("#answerWelcome");
 const answerWelcomeWp = document.querySelector("#answerWelcomeWp");
 const answerWelcomeExamples = document.querySelector("#answerWelcomeExamples");
 const answerWelcomeList = document.querySelector("#answerWelcomeList");
 const answerWelcomeGuide = document.querySelector("#answerWelcomeGuide");
-const answerQuestionInfo = document.querySelector("#answerQuestionInfo");
-const answerQuestionText = document.querySelector("#answerQuestionText");
-const sourcesPanel = document.querySelector("#sourcesPanel");
-const sourcesBody = document.querySelector("#sourcesBody");
-const sourcesCount = document.querySelector("#sourcesCount");
-const sourcesCollapseButton = document.querySelector("#sourcesCollapse");
-const sourcesReopenButton = document.querySelector("#sourcesReopen");
-const sourcesReopenCount = document.querySelector("#sourcesReopenCount");
-const answerActions = document.querySelector("#answerActions");
-const copyAnswerStatus = document.querySelector("#copyAnswerStatus");
-const continueInConversationButton = document.querySelector("#continueInConversationButton");
-const retrievalQueryInfo = document.querySelector("#retrievalQueryInfo");
-const retrievalQueryText = document.querySelector("#retrievalQueryText");
-const baselineColumnEl = document.querySelector("#baselineColumn");
-const rerankedColumnTitleEl = document.querySelector("#rerankedColumnTitle");
-const toggleBaselineBtn = document.querySelector("#toggleBaseline");
 const modeSingleButton = document.querySelector("#modeSingleButton");
 const modeConversationButton = document.querySelector("#modeConversationButton");
 const workspaceEl = document.querySelector(".workspace");
@@ -446,13 +433,10 @@ export let activeHistoryTab = "mine";
 // most sharing is one item at a time from its detail.
 let historyBatchMode = false;
 export const selectedShareIds = new Set();
-let lastMainSourcesLayout = null;
 let welcomeDismissed = false;
 // Collapsing conversation sources is one view preference for conversation mode,
 // independent of the single-question shell's sources-collapsed class.
 let conversationSourcesCollapsed = false;
-// The baseline column is a rank-vs-rank comparison, so it never flips.
-const STATIC_SOURCES_VIEW = createSourcesView({ canFlip: false, complete: true });
 // Per-action UI state for the inline "Upravit dotaz" rows, keyed by action id.
 // Rebuilt whenever the question text or the resolved set of actions changes.
 let queryTransformRowState = {};
@@ -2936,11 +2920,6 @@ function selectedModelContextWindow(modelName = selectedModelValue(), provider =
   return Number.isFinite(providerDefault) && providerDefault >= 1024 ? providerDefault : null;
 }
 
-function formatTokenCount(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed.toLocaleString("cs-CZ") : "";
-}
-
 function setContextWindowTokensValue(value) {
   const nextValue = value ?? "";
   if (contextWindowTokens) {
@@ -3028,33 +3007,6 @@ function refreshReasoningEffortOptions() {
   reasoningEffort.innerHTML = options.join("");
   reasoningEffort.value = support.efforts.includes(previous) ? previous : REASONING_DEFAULT_VALUE;
   reasoningEffortField.hidden = false;
-}
-
-// Some models reason whether or not they are asked to. Showing the trace beats
-// discarding it silently, but it is not part of the answer, so it stays folded.
-//
-// While it streams it is the exception: a reasoning model writes its whole
-// trace before its first answer token, so for those seconds the trace is the
-// only thing happening and the panel is worth having open. `collapseReasoning`
-// folds it again as soon as the answer starts. While it streams the reader may
-// fold it or scroll back up, and later deltas leave both alone.
-function renderReasoning(text, { streaming = false } = {}) {
-  if (!reasoningPanel || !reasoningText) {
-    return;
-  }
-  const trimmed = String(text || "").trim();
-  reasoningPanel.hidden = !trimmed;
-  if (streaming) {
-    updateStreamingReasoning(reasoningPanel, reasoningText, trimmed);
-  } else {
-    reasoningText.textContent = trimmed;
-  }
-}
-
-function collapseReasoning() {
-  if (reasoningPanel) {
-    reasoningPanel.open = false;
-  }
 }
 
 function updateModelContextWindowNote() {
@@ -5598,631 +5550,12 @@ function promptOverride(value, defaultValue) {
   return current;
 }
 
-function chunksToSources(chunks) {
-  return chunks.map((chunk) => ({
-    citation_id: chunk.citation_id,
-    chunk_id: chunk.chunk_id,
-    source_kind: chunk.metadata?.source_kind,
-    title: chunk.metadata?.title,
-    source_path: chunk.metadata?.source_path,
-    source_path_display: chunk.metadata?.source_path_display,
-    page_number: chunk.metadata?.page_number,
-    url: chunk.metadata?.url,
-    document_url: chunk.metadata?.document_url,
-    source_url: chunk.metadata?.source_url,
-    source_name: chunk.metadata?.source_name,
-    source_citation: chunk.metadata?.source_citation,
-    score: chunk.score,
-  }));
-}
-
-function renderQueryUsedInfo() {
-  const typedQuestion = question.value.trim();
-  if (retrievalQueryInfo && retrievalQueryText) {
-    const retrievalQuery = appState.currentRetrievalQuery.trim();
-    const changed = retrievalQuery && retrievalQuery !== typedQuestion;
-    retrievalQueryInfo.hidden = !changed;
-    retrievalQueryText.textContent = changed ? retrievalQuery : "";
-  }
-  if (answerQuestionInfo && answerQuestionText) {
-    const answerQuestion = appState.currentAnswerQuestion.trim();
-    const changed = answerQuestion && answerQuestion !== typedQuestion;
-    answerQuestionInfo.hidden = !changed;
-    answerQuestionText.textContent = changed ? answerQuestion : "";
-  }
-}
-
-// Chunks the token budget dropped are shown as ordinary cards inside the
-// uncited group, badged, rather than buried in a separate details block: "the
-// model did not cite it" and "the model never saw it" are different facts.
-function withOmittedChunks(sources, chunks, omittedChunks) {
-  const omitted = omittedChunks || [];
-  return {
-    sources: (sources || []).concat(chunksToSources(omitted)),
-    chunks: (chunks || []).concat(omitted),
-    omittedCitationIds: omitted.map((chunk) => chunk.citation_id).filter(Boolean),
-  };
-}
-
-function updateMainSourcesPanel(layout = lastMainSourcesLayout) {
-  lastMainSourcesLayout = layout;
-  const count = layout?.entries?.length || 0;
-  const presentation = sourcePanelPresentation(count, appState.mainSourcesCollapsed);
-  if (!presentation.hasSources) {
-    appState.mainSourcesCollapsed = false;
-  }
-  if (sourcesPanel) {
-    sourcesPanel.hidden = presentation.panelHidden;
-  }
-  if (sourcesBody) {
-    sourcesBody.hidden = presentation.bodyHidden;
-  }
-  if (sourcesReopenButton) {
-    sourcesReopenButton.hidden = presentation.reopenHidden;
-    sourcesReopenButton.setAttribute("aria-expanded", presentation.isCollapsed ? "false" : "true");
-    sourcesReopenButton.setAttribute("aria-label", `Zobrazit ${presentation.label.toLowerCase()}`);
-  }
-  if (sourcesCollapseButton) {
-    sourcesCollapseButton.setAttribute("aria-expanded", presentation.isCollapsed ? "false" : "true");
-  }
-  if (sourcesCount) {
-    sourcesCount.textContent = presentation.hasSources ? `(${presentation.count})` : "";
-  }
-  if (sourcesReopenCount) {
-    sourcesReopenCount.textContent = String(presentation.count);
-  }
-  shellEl?.classList.toggle("has-sources", presentation.hasSources);
-  shellEl?.classList.toggle("sources-collapsed", presentation.isCollapsed);
-}
-
-function setMainSourcesCollapsed(collapsed) {
-  appState.mainSourcesCollapsed = Boolean(collapsed);
-  updateMainSourcesPanel();
-  if (appState.mainSourcesCollapsed) {
-    sourcesReopenButton?.focus();
-  } else {
-    sourcesCollapseButton?.focus();
-  }
-}
-
-sourcesCollapseButton?.addEventListener("click", () => setMainSourcesCollapsed(true));
-sourcesReopenButton?.addEventListener("click", () => setMainSourcesCollapsed(false));
-
-function renderSources(sources, chunks, answerText = appState.streamedAnswerText) {
-  renderQueryUsedInfo();
-  const combined = withOmittedChunks(sources, chunks, appState.currentOmittedChunks);
-  const layout = layoutSources(combined.sources, appState.mainSourcesView, {
-    orderedCitationIds: extractOrderedCitationIds(answerText),
-    omittedCitationIds: combined.omittedCitationIds,
-  });
-  updateMainSourcesPanel(layout);
-  renderSourceCards(
-    sourcesEl,
-    combined.sources,
-    combined.chunks,
-    appState.currentRetrievalQuery || question.value,
-    layout,
-    "main-source",
-    (patch) => {
-      appState.mainSourcesView = { ...appState.mainSourcesView, ...patch };
-      renderSources(sources, chunks, answerText);
-    },
-  );
-  renderBudgetNotes(sourcesEl, appState.currentBudgetWarnings, appState.currentOmittedChunks, appState.currentTokenBudget, appState.currentConversationSummary);
-  renderBaselineComparison();
-}
-
-// Settle the main panel once a stream finishes cleanly: flip to citation order
-// and collapse the uncited group. Never called for an aborted or errored stream,
-// where the citation set is incomplete.
-function completeMainSources(sources, chunks, answerText) {
-  appState.mainSourcesView = completedSourcesView(appState.mainSourcesView, extractOrderedCitationIds(answerText));
-  renderSources(sources, chunks, answerText);
-}
-
-function renderBaselineComparison() {
-  // Server-side mSearch rescoring returns only the reordered list, so there is no
-  // baseline to compare — just confirm it ran with a small note.
-  msearchRescoreNote.hidden = !(appState.currentMsearchRescoreUsed && appState.currentAnswerSources.length > 0);
-  const hasBaseline = Array.isArray(appState.currentBaselineChunks) && appState.currentBaselineChunks.length > 0;
-  toggleBaselineBtn.hidden = !hasBaseline;
-  if (!hasBaseline) {
-    appState.baselineVisible = false;
-  }
-  const show = hasBaseline && appState.baselineVisible;
-  baselineColumnEl.hidden = !show;
-  rerankedColumnTitleEl.hidden = !show;
-  toggleBaselineBtn.setAttribute("aria-expanded", show ? "true" : "false");
-  toggleBaselineBtn.textContent = show
-    ? "Skrýt pořadí bez re-rankingu"
-    : "Porovnat s pořadím bez re-rankingu";
-  if (show) {
-    const baselineSources = chunksToSources(appState.currentBaselineChunks);
-    renderSourceCards(
-      baselineSourcesEl,
-      baselineSources,
-      appState.currentBaselineChunks,
-      appState.currentRetrievalQuery || question.value,
-      layoutSources(baselineSources, STATIC_SOURCES_VIEW),
-      "baseline-source",
-    );
-  } else {
-    baselineSourcesEl.innerHTML = "";
-  }
-}
-
-conversationMessages?.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-copy-scope='conversation']");
-  if (!button) {
-    return;
-  }
-  const index = Number(button.closest(".conversation-message")?.dataset.messageIndex);
-  const message = ensureSelectedConversation()?.messages?.[index];
-  if (!message) {
-    return;
-  }
-  copyAnswerText(message.content || "", message.sources || [], {
-    includeSources: button.dataset.copySources === "1",
-    statusEl: button.parentElement?.querySelector(".copy-status"),
-  });
-});
-
-historyDetail?.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-copy-scope='history']");
-  if (!button || !appState.historyDetailEntry) {
-    return;
-  }
-  const entry = appState.historyDetailEntry;
-  const sources =
-    entry.sources && entry.sources.length ? entry.sources : chunksToSources(entry.retrieved_chunks || []);
-  copyAnswerText(entry.answer || "", sources, {
-    includeSources: button.dataset.copySources === "1",
-    statusEl: button.parentElement?.querySelector(".copy-status"),
-  });
-});
+initSourceCards();
+initAnswerView();
 
 continueInConversationButton?.addEventListener("click", () => {
   continueInConversation();
 });
-
-answerActions?.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-copy-scope='main']");
-  if (!button) {
-    return;
-  }
-  copyAnswerText(appState.streamedAnswerText, appState.currentAnswerSources, {
-    includeSources: button.dataset.copySources === "1",
-    statusEl: copyAnswerStatus,
-  });
-});
-
-toggleBaselineBtn.addEventListener("click", () => {
-  appState.baselineVisible = !appState.baselineVisible;
-  renderBaselineComparison();
-});
-
-// Copy support. The clipboard gets the answer as displayed — citation markers
-// as the `[Z3]` the reader saw, model-invented source lists gone — optionally
-// followed by a key of the cited sources.
-let copyStatusTimer = null;
-
-export function showCopyStatus(statusEl, message, isError = false) {
-  if (!statusEl) {
-    return;
-  }
-  statusEl.textContent = message;
-  statusEl.classList.toggle("copy-status-error", isError);
-  window.clearTimeout(copyStatusTimer);
-  copyStatusTimer = window.setTimeout(() => {
-    statusEl.textContent = "";
-    statusEl.classList.remove("copy-status-error");
-  }, 2500);
-}
-
-async function copyAnswerText(answerText, sources, { includeSources, statusEl }) {
-  const text = answerForCopy(answerText, sources, { includeSources });
-  if (!text) {
-    showCopyStatus(statusEl, "Není co kopírovat.", true);
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    showCopyStatus(statusEl, includeSources ? "Zkopírováno se zdroji." : "Zkopírováno.");
-  } catch (error) {
-    showCopyStatus(statusEl, `Kopírování selhalo: ${error.message}`, true);
-  }
-}
-
-// The main panel's buttons appear only once there is an answer to copy. The
-// copy buttons work on a half-streamed answer; continuing into a conversation
-// does not, so that one waits for the finished turn to be captured.
-function updateAnswerActions() {
-  if (answerActions) {
-    answerActions.hidden = !appState.streamedAnswerText.trim();
-  }
-  if (continueInConversationButton) {
-    continueInConversationButton.hidden = appState.currentAnswerContinuation === null;
-  }
-  // Nothing to append for an answer without sources ("Bez zdrojů", or nothing found).
-  if (copyAnswerWithSourcesButton) {
-    copyAnswerWithSourcesButton.hidden = !appState.currentAnswerSources.length;
-  }
-  if (shareAnswerButton) {
-    shareAnswerButton.hidden = appState.currentAnswerHistoryId === null;
-  }
-}
-
-function renderAnswer(text) {
-  renderQueryUsedInfo();
-  updateAnswerActions();
-  answerEl.innerHTML = renderMarkdown(text, appState.currentAnswerSources, "main-source");
-  updateUsedSourceHighlights(sourcesEl, extractCitationIds(text));
-}
-
-const CITE_TOGGLE_TITLE = "Zvýraznit místa v odpovědi, kde je zdroj citován";
-const SOURCES_PROVISIONAL_ORDER_NOTE =
-  "Zdroje jsou zatím řazené podle relevance vyhledávání; po dokončení odpovědi se seřadí podle citací.";
-
-// Top slot of the panel: the provisional-order notice while the answer streams,
-// then either the order toggle or — when nothing was cited — the reason why the
-// panel did not reorder.
-function sourcesOrderControlHtml(layout) {
-  if (layout.showNotice) {
-    return `<p class="sources-order-note">${escapeHtml(SOURCES_PROVISIONAL_ORDER_NOTE)}</p>`;
-  }
-  if (layout.showNoCitationsNotice) {
-    return `<p class="sources-order-note sources-order-note-warning">Odpověď necituje žádný zdroj.</p>`;
-  }
-  if (!layout.showOrderToggle) {
-    return "";
-  }
-  const label =
-    layout.order === CITATION_ORDER ? "Seřadit podle relevance" : "Seřadit podle citací";
-  return `<button type="button" class="ghost-button sources-order-toggle">${escapeHtml(label)}</button>`;
-}
-
-// Bottom slot: the uncited group's disclosure. Only meaningful in citation order.
-function sourcesUncitedControlHtml(layout) {
-  if (!layout.showUncitedToggle) {
-    return "";
-  }
-  const label = layout.hiddenCount
-    ? `Zobrazit necitované zdroje (${layout.uncitedCount})`
-    : "Skrýt necitované";
-  return `<button type="button" class="ghost-button sources-uncited-toggle">${escapeHtml(label)}</button>`;
-}
-
-/**
- * Render one sources panel.
- *
- * `layout` comes from `layoutSources` and carries the whole view
- * decision (order, which cards are visible, which are cited).
- * `onViewChange` receives a patch for the caller's own view state; panels that
- * have no controls (the baseline column, history) simply omit it.
- */
-function renderSourceCards(container, sources, chunks, highlightQuery, layout, idPrefix = "source", onViewChange = null) {
-  if (!sources.length) {
-    container.textContent = "Žádné zdroje nebyly vráceny.";
-    applyCitationHighlights();
-    return;
-  }
-  const highlightTerms = extractHighlightTerms(highlightQuery);
-  const chunkById = new Map((chunks || []).map((chunk) => [chunk.chunk_id, chunk]));
-  const cards = layout.visible
-    .map((entry) => {
-      const source = entry.source;
-      const chunk = chunkById.get(source.chunk_id);
-      const title = escapeHtml(source.title || "Neznámý dokument");
-      // mSearch ids are storage paths (version folder, `_page_N` suffix) that
-      // mean nothing next to the title; the card keeps only the page and links.
-      const path =
-        source.source_kind === "msearch"
-          ? ""
-          : escapeHtml(source.source_path_display || trimSourcePath(source.source_path || ""));
-      const page = source.page_number ? `str. ${escapeHtml(source.page_number)}` : "";
-      const citationText = source.source_citation || chunk?.metadata?.source_citation || "";
-      const citationLine = citationText ? `<p class="source-citation">${escapeHtml(citationText)}</p>` : "";
-      const documentUrl = safeHttpUrl(source.document_url) || safeHttpUrl(source.url);
-      const sourceUrl = source.source_url && source.source_url !== documentUrl ? safeHttpUrl(source.source_url) : "";
-      const url = documentUrl ? `<a href="${escapeHtml(documentUrl)}" target="_blank" rel="noreferrer">Dokument</a>` : "";
-      const metaUrl = sourceUrl ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noreferrer">Zdroj</a>` : "";
-      const locationLine = [path, page, url, metaUrl].filter(Boolean).join(" · ");
-      const fullText = chunk?.text || "";
-      const excerptText = fullText.slice(0, 420);
-      const excerpt = highlightText(excerptText, highlightTerms);
-      const fullChunk = highlightText(fullText, highlightTerms);
-      const canExpand = fullText.length > 420;
-      const citationId = entry.citationId;
-      const scoreLine = sourceScoreParts(source, chunk).join(" · ");
-      const isUsed = entry.cited;
-      // `cited-source` is the fact (click target, cite toggle); `used-source` is
-      // the green, painted only where it tells the cited from the uncited.
-      const citedClass = isUsed ? " cited-source" : "";
-      const usedClass = isUsed && layout.highlightCited ? " used-source" : "";
-      const budgetStatus = chunk?.metadata?.budget_status || "";
-      const trimmedBadge = budgetStatus === "trimmed" ? `<span class="source-badge">zkráceno pro prompt</span>` : "";
-      // The model never saw this chunk, which is a stronger statement than "did
-      // not cite it" — worth its own badge rather than blending into the group.
-      const omittedBadge = entry.omitted ? `<span class="source-badge">vynecháno z promptu</span>` : "";
-      const originalText = chunk?.metadata?.original_text || "";
-      // The label is the id the answer cites (`[Z3]`). Its button toggles the
-      // highlight while the answer cites this source; otherwise it is disabled
-      // and reads as plain text.
-      const label = escapeHtml(sourceCardLabel(entry));
-      const citeButton = label
-        ? `<button type="button" class="source-cite-btn" aria-pressed="false" title="${CITE_TOGGLE_TITLE}"${isUsed ? "" : " disabled"}>${label}</button> `
-        : "";
-      return `
-        <article class="source${citedClass}${usedClass}" id="${escapeHtml(idPrefix)}-${escapeHtml(citationId)}" data-citation-id="${escapeHtml(citationId)}">
-          <strong>${citeButton}${title} ${trimmedBadge}${omittedBadge}</strong>
-          ${citationLine}
-          ${locationLine ? `<p>${locationLine}</p>` : ""}
-          <p class="score">${escapeHtml(scoreLine)}</p>
-          <p class="excerpt">${excerpt}${excerptText.length >= 420 ? "..." : ""}</p>
-          ${
-            canExpand
-              ? `<details class="chunk-details">
-                  <summary>Zobrazit celý úryvek</summary>
-	                  <p class="full-chunk">${fullChunk}</p>
-	                </details>`
-	              : ""
-	          }
-          ${
-            originalText
-              ? `<details class="chunk-details">
-                  <summary>Původní nalezený úryvek</summary>
-                  <p class="full-chunk">${highlightText(originalText, highlightTerms)}</p>
-                </details>`
-              : ""
-          }
-        </article>
-      `;
-    })
-    .join("");
-  container.innerHTML = sourcesOrderControlHtml(layout) + cards + sourcesUncitedControlHtml(layout);
-  if (onViewChange) {
-    container.querySelector(".sources-order-toggle")?.addEventListener("click", () => {
-      onViewChange({
-        order: layout.order === CITATION_ORDER ? RETRIEVED_ORDER : CITATION_ORDER,
-      });
-    });
-    container.querySelector(".sources-uncited-toggle")?.addEventListener("click", () => {
-      onViewChange({ showUncited: layout.hiddenCount > 0 });
-    });
-  }
-  applyCitationHighlights();
-}
-
-// The token budget as a subtraction the reader can follow: the context window
-// is what the model has, the output reserve comes off the top, and the rest is
-// what the prompt is allowed to fill. The old one-line version listed the same
-// four numbers in an order that implied no relationship between them.
-function tokenBudgetRow(label, value, { kind = "" } = {}) {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  const className = kind ? ` class="budget-row-${kind}"` : "";
-  return `<tr${className}><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(formatTokenCount(value))}</td></tr>`;
-}
-
-function renderTokenBudgetDetails(
-  tokenBudget,
-  { conversationSummary = "", foldedMessages = 0, className = "", showCompactionThreshold = false } = {},
-) {
-  const view = tokenBudgetView(tokenBudget, { conversationSummary, foldedMessages });
-  if (!view) {
-    return "";
-  }
-  const safetyMarginLabel =
-    view.safetyMarginPercent !== null
-      ? `− bezpečnostní rezerva ${view.safetyMarginPercent} %`
-      : "− bezpečnostní rezerva";
-  const headline =
-    view.totalInput !== null && view.usableInput !== null
-      ? `Tokenový rozpočet · ${formatTokenCount(view.totalInput)} z ${formatTokenCount(view.usableInput)} tokenů vstupu${view.inputUsagePercent !== null ? ` (${view.inputUsagePercent} %)` : ""}`
-      : "Tokenový rozpočet";
-
-  const chunkCounts = [
-    view.usedChunks ? `${view.usedChunks} v promptu` : "",
-    view.trimmedChunks ? `${view.trimmedChunks} zkráceno` : "",
-    view.omittedChunks ? `${view.omittedChunks} vynecháno` : "",
-  ].filter(Boolean);
-  const detailsClass = ["budget-details", className].filter(Boolean).join(" ");
-  const historyRow = view.historyTokens
-    ? tokenBudgetRow("↳ z toho historie konverzace", view.historyTokens, { kind: "subset" })
-    : "";
-  const foldedNote = view.foldedMessages
-    ? `<p class="budget-note-line">Ve shrnutí je ${escapeHtml(view.foldedMessages)} starších zpráv.</p>`
-    : "";
-  const historyCounts = view.historyMessages
-    ? `<p class="budget-note-line">Historie: ${escapeHtml(view.usedHistoryMessages)} z ${escapeHtml(view.historyMessages)} zpráv v promptu${view.omittedHistoryMessages ? ` · ${escapeHtml(view.omittedHistoryMessages)} vynecháno` : ""}.</p>`
-    : "";
-  const compactionThreshold = showCompactionThreshold && view.effectiveCompactionTrigger !== null
-    ? `<p class="budget-note-line">Efektivní kompresní práh: ${escapeHtml(formatTokenCount(view.effectiveCompactionTrigger))} tokenů nebo více než ${escapeHtml(view.compactionMessageTrigger)} zpráv.</p>`
-    : "";
-  const summaryBlock = view.conversationSummary
-    ? `<div class="context-summary-block"><h4>Komprimovaný kontext konverzace</h4><p>${escapeHtml(view.conversationSummary)}</p></div>`
-    : "";
-
-  return `
-    <details class="${escapeHtml(detailsClass)}">
-      <summary>${escapeHtml(headline)}</summary>
-      <table class="budget-table">
-        <tbody>
-          ${tokenBudgetRow("Kontextové okno", view.contextWindow)}
-          ${tokenBudgetRow("− rezerva na odpověď", view.reservedOutput)}
-          ${view.safetyMargin ? tokenBudgetRow(safetyMarginLabel, view.safetyMargin) : ""}
-          ${tokenBudgetRow("= k dispozici pro vstup", view.usableInput, { kind: "subtotal" })}
-        </tbody>
-        <tbody>
-          ${tokenBudgetRow("Prompt bez zdrojů celkem", view.nonSourceTokens)}
-          ${historyRow}
-          ${tokenBudgetRow("Zdroje odeslané modelu", view.sourceTokens)}
-          ${tokenBudgetRow("= vstup celkem", view.totalInput, { kind: "subtotal" })}
-        </tbody>
-        <tbody>
-          ${tokenBudgetRow("Nalezené zdroje před úpravou", view.retrievedSourceTokens)}
-        </tbody>
-      </table>
-      ${chunkCounts.length ? `<p class="budget-note-line">Zdroje: ${escapeHtml(chunkCounts.join(" · "))}.</p>` : ""}
-      ${view.summaryUsed ? `<p class="budget-note-line">Historie konverzace je poslána jako shrnutí.</p>` : ""}
-      ${historyCounts}
-      ${compactionThreshold}
-      ${foldedNote}
-      ${summaryBlock}
-    </details>
-  `;
-}
-
-function renderBudgetNotes(container, warnings = [], omittedChunks = [], tokenBudget = null, conversationSummary = "") {
-  const parts = [];
-  if (warnings.length) {
-    parts.push(`
-      <div class="budget-note">
-        ${warnings.map((warning) => `<p>${escapeHtml(warning)}</p>`).join("")}
-      </div>
-    `);
-  }
-  const tokenBudgetHtml = renderTokenBudgetDetails(tokenBudget);
-  if (tokenBudgetHtml) {
-    parts.push(tokenBudgetHtml);
-  }
-  if (conversationSummary) {
-    parts.push(`
-      <details class="budget-details">
-        <summary>Komprimovaný kontext konverzace</summary>
-        <p>${escapeHtml(conversationSummary)}</p>
-      </details>
-    `);
-  }
-  if (omittedChunks.length) {
-    // The chunks themselves render as badged cards in the uncited group; this
-    // only says how many the budget dropped.
-    parts.push(`
-      <p class="budget-note-line">Token budget vynechal ${omittedChunks.length} nalezených chunků z promptu.</p>
-    `);
-  }
-  if (parts.length) {
-    container.insertAdjacentHTML("afterbegin", parts.join(""));
-  }
-}
-
-function trimSourcePath(path) {
-  return String(path).replace(/^data\/raw\//, "");
-}
-
-function extractHighlightTerms(text) {
-  const stopwords = new Set([
-    "a",
-    "aby",
-    "ale",
-    "ano",
-    "asi",
-    "bez",
-    "by",
-    "byl",
-    "byla",
-    "byli",
-    "bylo",
-    "co",
-    "do",
-    "ho",
-    "i",
-    "jak",
-    "jaký",
-    "jaká",
-    "jaké",
-    "jakou",
-    "jako",
-    "je",
-    "jeho",
-    "její",
-    "jejich",
-    "jen",
-    "jsme",
-    "jsou",
-    "jste",
-    "k",
-    "kde",
-    "kdo",
-    "když",
-    "má",
-    "mají",
-    "mezi",
-    "mi",
-    "mně",
-    "na",
-    "nad",
-    "ne",
-    "nebo",
-    "než",
-    "o",
-    "od",
-    "on",
-    "ona",
-    "oni",
-    "po",
-    "pod",
-    "pro",
-    "proč",
-    "proto",
-    "před",
-    "při",
-    "se",
-    "si",
-    "s",
-    "tak",
-    "také",
-    "tato",
-    "ten",
-    "tento",
-    "této",
-    "to",
-    "toho",
-    "tom",
-    "u",
-    "už",
-    "v",
-    "ve",
-    "vy",
-    "z",
-    "za",
-    "ze",
-  ]);
-  const tokens = String(text)
-    .toLocaleLowerCase("cs-CZ")
-    .match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu);
-  if (!tokens) {
-    return [];
-  }
-  return Array.from(new Set(tokens.filter((token) => token.length >= 4 && !stopwords.has(token)))).sort(
-    (a, b) => b.length - a.length,
-  );
-}
-
-function highlightText(text, terms) {
-  if (!terms.length || !text) {
-    return escapeHtml(text);
-  }
-  const pattern = new RegExp(`(${terms.map(escapeRegExp).join("|")})`, "giu");
-  let lastIndex = 0;
-  let result = "";
-
-  for (const match of text.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    const matchedText = match[0];
-    result += escapeHtml(text.slice(lastIndex, start));
-    result += `<mark class="source-highlight">${escapeHtml(matchedText)}</mark>`;
-    lastIndex = start + matchedText.length;
-  }
-
-  result += escapeHtml(text.slice(lastIndex));
-  return result;
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function maybeSubmitOnCommandEnter(event, targetForm) {
   // The composer advertises this shortcut, so accept the modifier each platform
@@ -7858,67 +7191,6 @@ function rawModelUsageLabel(requestedModel, upstreamModel) {
     return `${requested} · ${upstream}`;
   }
   return requested || upstream || "";
-}
-
-// Re-ranking countdown: each batch event re-anchors a deadline, and a ticking
-// interval renders the remaining time between batches so the ETA visibly counts
-// down instead of only jumping when a batch lands.
-let rerankCountdownTimer = null;
-let rerankEtaDeadline = null; // performance.now() ms when ETA hits zero, or null
-let rerankCounted = ""; // last "done/total" text, kept while only the clock ticks
-
-function renderRerankCountdown() {
-  let etaText = "";
-  if (rerankEtaDeadline !== null) {
-    const remaining = Math.max(0, (rerankEtaDeadline - performance.now()) / 1000);
-    etaText = remaining > 0.05 ? ` · ~${remaining.toFixed(1)}s` : " · dokončuji…";
-  }
-  rerankProgressLabel.textContent = `Re-ranking${rerankCounted}${etaText}`;
-}
-
-function onRerankProgressUpdate(progress) {
-  rerankProgressEl.hidden = false;
-  if (progress.total) {
-    rerankCounted = ` ${progress.done}/${progress.total}`;
-    rerankProgressFill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`;
-  }
-  // Re-anchor the countdown from the freshly observed ETA (self-correcting).
-  rerankEtaDeadline = typeof progress.eta_seconds === "number" ? performance.now() + progress.eta_seconds * 1000 : null;
-  renderRerankCountdown();
-  if (rerankCountdownTimer === null) {
-    rerankCountdownTimer = window.setInterval(renderRerankCountdown, 100);
-  }
-}
-
-function stopRerankCountdown() {
-  if (rerankCountdownTimer !== null) {
-    window.clearInterval(rerankCountdownTimer);
-    rerankCountdownTimer = null;
-  }
-  rerankEtaDeadline = null;
-  rerankCounted = "";
-  rerankProgressEl.hidden = true;
-  rerankProgressFill.style.width = "0";
-}
-
-function formatTimingLabel(doneData, modelLabel) {
-  // Total time, with a per-stage breakdown (rerank only when it ran, generation
-  // always) so the user can see where the wall time went.
-  const parts = [];
-  if (typeof doneData.rerank_time_seconds === "number") {
-    parts.push(`re-ranking ${doneData.rerank_time_seconds.toFixed(1)}s`);
-  }
-  if (typeof doneData.generation_time_seconds === "number") {
-    parts.push(`generování ${doneData.generation_time_seconds.toFixed(1)}s`);
-  }
-  let label = `Hotovo za ${doneData.response_time_seconds}s`;
-  if (parts.length) {
-    label += ` (${parts.join(" · ")})`;
-  }
-  if (modelLabel) {
-    label += ` · ${modelLabel}`;
-  }
-  return label;
 }
 
 // --- History filter bar --------------------------------------------------------

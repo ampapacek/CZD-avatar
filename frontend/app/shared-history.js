@@ -1,6 +1,7 @@
 // Shared history: the Shared tab's list and detail, changing or removing a shared item, and the
 // `?shared=<id>` links that open one.
 import { escapeHtml, safeJson } from "../util.js";
+import { showCopyStatus } from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { historyDetail, historyDialog, historyList, llmUnlockPassword } from "./dom.js";
 import {
@@ -24,7 +25,6 @@ import {
   resolveWpId,
   selectWp,
   setHistoryTab,
-  showCopyStatus,
   showHistoryPane,
 } from "./main.js";
 import {

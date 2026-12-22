@@ -38,3 +38,5 @@ export const settingsDialog = document.querySelector("#settingsDialog");
 export const accountDialog = document.querySelector("#accountDialog");
 export const storageDialog = document.querySelector("#storageDialog");
 export const shareAnswerButton = document.querySelector("#shareAnswerButton");
+export const copyAnswerStatus = document.querySelector("#copyAnswerStatus");
+export const continueInConversationButton = document.querySelector("#continueInConversationButton");

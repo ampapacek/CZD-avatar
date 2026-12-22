@@ -98,6 +98,7 @@ describe("conversationFromSingleTurn", () => {
 
 describe("continue-in-conversation wiring", () => {
   const appSource = readFileSync("frontend/app/main.js", "utf8");
+  const answerViewSource = readFileSync("frontend/app/answer-view.js", "utf8");
 
   it("offers the action beside the other answer actions, hidden until there is one", () => {
     const document = new JSDOM(readFileSync("app/static/index.html", "utf8")).window.document;
@@ -112,9 +113,9 @@ describe("continue-in-conversation wiring", () => {
   it("shows it only while a finished answer is captured", () => {
     // The copy buttons work mid-stream; this one must not. A restored history
     // entry is finished, so it can be continued too.
-    const updateBody = appSource.slice(
-      appSource.indexOf("function updateAnswerActions()"),
-      appSource.indexOf("function renderAnswer(text)"),
+    const updateBody = answerViewSource.slice(
+      answerViewSource.indexOf("function updateAnswerActions()"),
+      answerViewSource.indexOf("function renderAnswer(text)"),
     );
     expect(updateBody).toContain("continueInConversationButton.hidden = appState.currentAnswerContinuation === null");
 
