@@ -202,7 +202,8 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("collapses conversation sources independently of the single-turn shell", () => {
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/main.js", "utf8")
+      + readFileSync("frontend/app/conversation-view.js", "utf8");
     const css = readFileSync("app/static/styles.css", "utf8");
 
     expect(document.querySelector("#conversationSourcesCollapse")).not.toBeNull();
@@ -232,7 +233,7 @@ describe("conversation mode is a view, not a dialog", () => {
   });
 
   it("keeps the turn rail DOM stable while streaming and moves focus when sources collapse", () => {
-    const appSource = readFileSync("frontend/app/main.js", "utf8");
+    const appSource = readFileSync("frontend/app/conversation-view.js", "utf8");
 
     expect(appSource).toContain("turnRailSignature(conversationId, messages)");
     expect(appSource).toContain("if (signature === conversationTurnRailSignature)");

@@ -46,3 +46,5 @@ export const conversationSettingsToggle = document.querySelector("#conversationS
 export const convWpSelect = document.querySelector("#convWpSelect");
 export const convRetrievalCollection = document.querySelector("#convRetrievalCollection");
 export const convTopK = document.querySelector("#convTopK");
+export const conversationRewriteQuery = document.querySelector("#conversationRewriteQuery");
+export const conversationSubmitButton = document.querySelector("#conversationSubmitButton");

@@ -86,4 +86,8 @@ export const appState = {
   // open. Swapping this lets the existing prompt/placeholder machinery target the
   // conversation container without duplicating it.
   activePlaceholderContainer: placeholderControls,
+  // Set when the reader sends a question: the next render of the thread scrolls
+  // to its end even if they had scrolled up. Otherwise the thread follows new
+  // text only while the reader is at its bottom.
+  conversationScrollToEndOnRender: false,
 };

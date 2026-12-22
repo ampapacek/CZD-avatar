@@ -26,6 +26,7 @@ import {
   saveHistoryEntriesSafely,
   storagePendingSaves,
 } from "./browser-storage.js";
+import { conversationDisplayTitle, renderConversationWorkspace } from "./conversation-view.js";
 import { storageDialog } from "./dom.js";
 import {
   getConversationEntries,
@@ -34,7 +35,6 @@ import {
 } from "./history-data.js";
 import { historyMode, renderHistoryModeSection, usesBrowserHistory } from "./history-mode.js";
 import { renderHistory, selectedShareIds } from "./history.js";
-import { conversationDisplayTitle, renderConversationWorkspace } from "./main.js";
 import { APP_MODE_CONVERSATION, appState } from "./state.js";
 
 const storagePressureNotice = document.querySelector("#storagePressureNotice");
