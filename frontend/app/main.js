@@ -1,6 +1,5 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
-import { modelDisplayLabels, setModelDisplayNames, shortenModelName } from "../model-display.js";
-import { modelSelectorView, restoredModel } from "../model-filter.js";
+import { setModelDisplayNames } from "../model-display.js";
 import {
   collectionKey,
   findRetriever,
@@ -20,14 +19,7 @@ import {
 } from "../source-mode.js";
 import { abandonedSourcesView, createSourcesView } from "../sources-panel.js";
 import { nextTabIndex, wpTopicLabel } from "../ui-state.js";
-import {
-  cssEscape,
-  escapeHtml,
-  formatErrorDetail,
-  nullableString,
-  safeJson,
-  shortenText,
-} from "../util.js";
+import { escapeHtml, nullableString, safeJson, shortenText } from "../util.js";
 import {
   accountIsAdmin,
   applyAccount,
@@ -44,12 +36,8 @@ import {
   updateAnswerActions,
 } from "./answer-view.js";
 import { ownerQuery } from "./browser-id.js";
-import {
-  LLM_SETTINGS_STORAGE_KEY,
-  initBrowserStorage,
-  trySetLocalStorageJson,
-} from "./browser-storage.js";
-import { initCacheAdmin, renderCacheButton } from "./cache-admin.js";
+import { initBrowserStorage } from "./browser-storage.js";
+import { initCacheAdmin } from "./cache-admin.js";
 import { initCitationsView, setActiveCitation } from "./citations-view.js";
 import {
   cancelScheduledSettingsDialogSync,
@@ -57,10 +45,7 @@ import {
   flushActiveConversationSettingsPersist,
   flushSettingsDialogEdits,
   initConversationSettingsSync,
-  modelDisplayName,
-  persistActiveConversationSettings,
   scheduleActiveConversationSettingsPersist,
-  syncConversationControlsFromMain,
   syncSettingsDialogEditToOwners,
 } from "./conversation-settings-sync.js";
 import { initConversationTurn } from "./conversation-turn.js";
@@ -72,15 +57,12 @@ import {
   convRetrievalOptionsBox,
   convTopK,
   convWpSelect,
-  customModel,
   historyFilterWp,
   llmProvider,
   llmUnlockPassword,
   model,
-  promptPreset,
   question,
   reasoningEffort,
-  reasoningEffortField,
   retrievalCollection,
   retrievalOptionsBox,
   retrieveButton,
@@ -135,8 +117,29 @@ import {
   promptPresetExists,
   renderPromptPresets,
   settingsWpScope,
-  updatePromptActionButtonStates,
 } from "./prompt-presets.js";
+import {
+  initProviderSettings,
+  logLlmModelRefresh,
+  populateCustomProviderFields,
+  renderProviderApiKeyFields,
+  verifyUnlockPassword,
+} from "./provider-settings.js";
+import {
+  formatModelUsageLabel,
+  getLlmProviders,
+  loadLlmSettings,
+  loadProviderValues,
+  normalizeProviderId,
+  populateProviderOptions,
+  rawModelUsageLabel,
+  refreshModelOptions,
+  selectedModelValue,
+  selectedProviderApiKey,
+  selectedProviderBaseUrl,
+  syncProviderOptionsToWp,
+  wpAllowsSelectedProvider,
+} from "./providers.js";
 import {
   initQueryTransformEditor,
   renderQueryTransformSettings,
@@ -171,31 +174,10 @@ import {
   currentTokenBudgetSettings,
   initTokenBudgetFields,
   populateTokenBudgetFields,
-  updateContextWindowForSelectedModel,
 } from "./token-budget-fields.js";
 
 const form = document.querySelector("#chatForm");
 const questionStatus = document.querySelector("#questionStatus");
-const curatedModelFilter = document.querySelector("#curatedModelFilter");
-const showAllCuratedModels = document.querySelector("#showAllCuratedModels");
-const curatedModelFilterNote = document.querySelector("#curatedModelFilterNote");
-const customModelField = document.querySelector("#customModelField");
-const llmBaseUrl = document.querySelector("#llmBaseUrl");
-const llmApiKey = document.querySelector("#llmApiKey");
-const unlockModelsButton = document.querySelector("#unlockModelsButton");
-const logoutAdminButton = document.querySelector("#logoutAdminButton");
-const toggleUnlockPasswordButton = document.querySelector("#toggleUnlockPasswordButton");
-const unlockModelsStatus = document.querySelector("#unlockModelsStatus");
-const refreshModelsButton = document.querySelector("#refreshModelsButton");
-const modelRefreshStatus = document.querySelector("#modelRefreshStatus");
-const providerApiKeyList = document.querySelector("#providerApiKeyList");
-const customProviderName = document.querySelector("#customProviderName");
-const customProviderBaseUrl = document.querySelector("#customProviderBaseUrl");
-const customProviderApiKey = document.querySelector("#customProviderApiKey");
-const saveCustomProviderApiKeyButton = document.querySelector("#saveCustomProviderApiKeyButton");
-const clearCustomProviderApiKeyButton = document.querySelector("#clearCustomProviderApiKeyButton");
-const customProviderDefaultModel = document.querySelector("#customProviderDefaultModel");
-const customProviderModels = document.querySelector("#customProviderModels");
 const queryTransformSection = document.querySelector("#queryTransformSection");
 const queryTransformApplyToggle = document.querySelector("#queryTransformApplyToggle");
 const queryTransformRowsEl = document.querySelector("#queryTransformRows");
@@ -204,7 +186,6 @@ const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap")
 const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
 const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
 const settingsWpSelect = document.querySelector("#settingsWpSelect");
-const llmPolicyNote = document.querySelector("#llmPolicyNote");
 const promptSourcesLockNote = document.querySelector("#promptSourcesLockNote");
 const convPromptSourcesLockNote = document.querySelector("#convPromptSourcesLockNote");
 const submitButton = document.querySelector("#submitButton");
@@ -230,10 +211,6 @@ const themeToggleLabel = document.querySelector("#themeToggleLabel");
 
 installAnalyticsFetch({ onResponse: handleAccountResponse });
 
-const CUSTOM_PROVIDER_ID = "custom";
-const DEFAULT_CUSTOM_PROVIDER_LABEL = "Custom provider";
-export const CUSTOM_MODEL_VALUE = "__custom__";
-
 let welcomeDismissed = false;
 // Per-action UI state for the inline "Upravit dotaz" rows, keyed by action id.
 // Rebuilt whenever the question text or the resolved set of actions changes.
@@ -247,15 +224,6 @@ let collectionBeforePromptLock = null;
 const predefinedQuestionsByWp = new Map();
 const predefinedQuestionLoadsByWp = new Map();
 let predefinedQuestionsRenderRevision = 0;
-let llmSettingsState = {
-  selected_provider: "",
-  provider_settings: {},
-  admin_password: "",
-};
-
-export function normalizeProviderId(providerId) {
-  return String(providerId || "").trim().toLowerCase();
-}
 
 export function getWpConfigs() {
   return Array.isArray(appState.appSettings.wps) ? appState.appSettings.wps : [];
@@ -923,19 +891,6 @@ export function selectWp(wpId, { promptId, collectionId } = {}) {
   });
 }
 
-// Whether the selected provider may receive this WP's collection content. The
-// restriction lives on the WP (allowed_providers in the instance config), not on
-// individual collection ids, which change as new collection versions are
-// published. A custom provider never matches a configured one.
-function wpAllowsSelectedProvider(wp) {
-  const allowed = wp?.allowed_providers;
-  if (!Array.isArray(allowed)) {
-    return true;
-  }
-  const selected = normalizeProviderId(llmProvider.value);
-  return selected !== CUSTOM_PROVIDER_ID && allowed.includes(selected);
-}
-
 async function loadSettings() {
   const response = await fetch(`settings?${ownerQuery()}`, { analyticsAppOpen: true });
   const settings = await response.json();
@@ -945,17 +900,17 @@ async function loadSettings() {
   applyAccount(settings.account);
   const historyReady = activateHistoryMode(accountHistoryMode(settings.account), { initial: true });
   appState.localPlaceholderDefs = loadLocalPlaceholderDefs();
-  llmSettingsState = loadLlmSettings();
+  appState.llmSettingsState = loadLlmSettings();
   const providers = getLlmProviders(settings);
   const selectedProvider =
-    normalizeProviderId(llmSettingsState.selected_provider || settings.llm_provider || providers[0]?.id || "");
+    normalizeProviderId(appState.llmSettingsState.selected_provider || settings.llm_provider || providers[0]?.id || "");
   // Remember the starting choice so leaving a provider-restricted WP restores it.
-  llmSettingsState.selected_provider = selectedProvider;
+  appState.llmSettingsState.selected_provider = selectedProvider;
   populateProviderOptions(providers, selectedProvider);
   populateCustomProviderFields();
   renderProviderApiKeyFields();
   loadProviderValues(selectedProvider, { preferStored: true });
-  llmUnlockPassword.value = llmSettingsState.admin_password || "";
+  llmUnlockPassword.value = appState.llmSettingsState.admin_password || "";
   populateTokenBudgetFields(settings);
   if (llmUnlockPassword.value.trim() && !accountIsAdmin()) {
     await verifyUnlockPassword({ silent: true });
@@ -1748,130 +1703,8 @@ themeToggle.addEventListener("click", () => {
   applyTheme(nextTheme);
   localStorage.setItem("theme", nextTheme);
 });
-llmProvider.addEventListener("change", () => {
-  const providerId = normalizeProviderId(llmProvider.value);
-  llmSettingsState.selected_provider = providerId;
-  loadProviderValues(providerId, { preferStored: true });
-  // Start from the model remembered for the new provider, else its default;
-  // never the previous provider's model.
-  refreshModelOptions(appState.appSettings, {
-    currentModel: rememberedModelForProvider(selectedProviderConfig(appState.appSettings)),
-  });
-  updateContextWindowForSelectedModel();
-  populateCollections(retrievalCollection.value);
-  persistLlmSettings();
-});
-llmBaseUrl.addEventListener("input", () => {
-  persistLlmSettings();
-  populateCollections(retrievalCollection.value);
-});
-llmApiKey.addEventListener("input", () => {
-  persistLlmSettings();
-  refreshModelOptions(appState.appSettings);
-});
-providerApiKeyList.addEventListener("click", (event) => {
-  const toggleButton = event.target.closest("[data-toggle-secret]");
-  if (toggleButton) {
-    toggleSecretField(toggleButton);
-    return;
-  }
-  const clearButton = event.target.closest("[data-clear-provider-api-key]");
-  if (clearButton) {
-    clearProviderApiKey(clearButton.dataset.clearProviderApiKey);
-    renderProviderApiKeyFields();
-    refreshModelOptions(appState.appSettings);
-    return;
-  }
-  const button = event.target.closest("[data-save-provider-api-key]");
-  if (!button) {
-    return;
-  }
-  const providerId = button.dataset.saveProviderApiKey;
-  const input = providerApiKeyList.querySelector(`[data-provider-api-key="${cssEscape(providerId)}"]`);
-  if (!input) {
-    return;
-  }
-  if (!input.value.trim()) {
-    clearProviderApiKey(providerId);
-    renderProviderApiKeyFields();
-    refreshModelOptions(appState.appSettings);
-    return;
-  }
-  saveProviderApiKey(providerId, input.value);
-  input.placeholder = "Klíč je uložený v tomto prohlížeči";
-  renderProviderApiKeyFields();
-  refreshModelOptions(appState.appSettings);
-});
-refreshModelsButton.addEventListener("click", refreshProviderModels);
-showAllCuratedModels.addEventListener("change", () => refreshModelOptions(appState.appSettings));
-customModel.addEventListener("input", () => {
-  persistLlmSettings();
-  updateContextWindowForSelectedModel();
-});
-model.addEventListener("change", () => {
-  updateCustomModelVisibility(customModelAllowed());
-  refreshModelOptions(appState.appSettings);
-  persistLlmSettings();
-  updateContextWindowForSelectedModel();
-  if (model.value === CUSTOM_MODEL_VALUE) {
-    customModel.focus();
-  }
-});
-llmUnlockPassword.addEventListener("input", () => {
-  appState.llmModelsUnlocked = accountIsAdmin();
-  setUnlockStatus("");
-  persistLlmSettings();
-  refreshModelOptions(appState.appSettings);
-  updatePromptActionButtonStates(promptPreset.value);
-});
-customProviderName.addEventListener("input", () => {
-  persistLlmSettings();
-  populateProviderOptions(getLlmProviders(appState.appSettings), llmProvider.value);
-});
-customProviderBaseUrl.addEventListener("input", () => {
-  persistLlmSettings();
-  loadProviderValues(llmProvider.value, { preferStored: true });
-  populateCollections(retrievalCollection.value);
-});
-saveCustomProviderApiKeyButton.addEventListener("click", () => {
-  if (!customProviderApiKey.value.trim()) {
-    clearProviderApiKey(CUSTOM_PROVIDER_ID);
-    populateCustomProviderFields();
-    refreshModelOptions(appState.appSettings);
-    return;
-  }
-  saveProviderApiKey(CUSTOM_PROVIDER_ID, customProviderApiKey.value);
-  customProviderApiKey.placeholder = "Klíč je uložený v tomto prohlížeči";
-  refreshModelOptions(appState.appSettings);
-});
-clearCustomProviderApiKeyButton.addEventListener("click", () => {
-  clearProviderApiKey(CUSTOM_PROVIDER_ID);
-  populateCustomProviderFields();
-  refreshModelOptions(appState.appSettings);
-});
-customProviderDefaultModel.addEventListener("input", () => {
-  persistLlmSettings();
-  refreshModelOptions(appState.appSettings);
-});
-customProviderModels.addEventListener("input", () => {
-  persistLlmSettings();
-  refreshModelOptions(appState.appSettings);
-});
+initProviderSettings();
 initTokenBudgetFields();
-unlockModelsButton.addEventListener("click", () => verifyUnlockPassword());
-logoutAdminButton.addEventListener("click", logoutAdminAccess);
-toggleUnlockPasswordButton.addEventListener("click", () => {
-  toggleSecretField(toggleUnlockPasswordButton);
-});
-
-document.querySelectorAll("[data-toggle-secret]").forEach((button) => {
-  button.addEventListener("click", (event) => {
-    if (event.currentTarget === toggleUnlockPasswordButton) {
-      return;
-    }
-    toggleSecretField(event.currentTarget);
-  });
-});
 
 export function buildRequestPayload(overrides = {}) {
   const activePrompt = activePromptPresetMetadata();
@@ -1919,663 +1752,6 @@ function buildRetrievePayload(overrides = {}) {
     ...activeQueryTransformPayload({ includeAnswerFlag: false }),
     ...overrides,
   };
-}
-
-function loadLlmSettings() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LLM_SETTINGS_STORAGE_KEY) || "{}");
-    if (raw.provider_settings && typeof raw.provider_settings === "object") {
-      return {
-        selected_provider: typeof raw.selected_provider === "string" ? normalizeProviderId(raw.selected_provider) : "",
-        provider_settings: raw.provider_settings,
-        admin_password: typeof raw.admin_password === "string" ? raw.admin_password : "",
-      };
-    }
-    const legacyProvider = typeof raw.llm_provider === "string" ? normalizeProviderId(raw.llm_provider) : "";
-    const legacySettings = legacyProvider
-      ? {
-          [legacyProvider]: {
-            base_url: typeof raw.llm_base_url === "string" ? raw.llm_base_url : "",
-            api_key: typeof raw.llm_api_key === "string" ? raw.llm_api_key : "",
-            custom_model: typeof raw.llm_custom_model === "string" ? raw.llm_custom_model : "",
-          },
-        }
-      : {};
-    return {
-      selected_provider: legacyProvider,
-      provider_settings: legacySettings,
-      admin_password: typeof raw.admin_password === "string" ? raw.admin_password : "",
-    };
-  } catch {
-    return { selected_provider: "", provider_settings: {}, admin_password: "" };
-  }
-}
-
-function customProviderSettings() {
-  return (llmSettingsState.provider_settings || {})[CUSTOM_PROVIDER_ID] || {};
-}
-
-// Without a base URL the custom provider cannot be called, so a name or key
-// alone (for example one a password manager filled in) does not offer it.
-function customProviderConfigured() {
-  return Boolean(String(customProviderSettings().base_url || "").trim());
-}
-
-function customProviderConfig() {
-  const settings = customProviderSettings();
-  const defaultModel = String(settings.default_model || settings.custom_model || "").trim();
-  const configuredModels = splitModelList(settings.models || "");
-  const modelPresets = Array.from(new Set([defaultModel, settings.custom_model, ...configuredModels].filter(Boolean)));
-  return {
-    id: CUSTOM_PROVIDER_ID,
-    label: String(settings.label || "").trim() || DEFAULT_CUSTOM_PROVIDER_LABEL,
-    base_url: String(settings.base_url || "").trim(),
-    default_model: defaultModel,
-    model_presets: modelPresets,
-    public_models: [],
-    supports_streaming: true,
-    api_key_label: "API key",
-  };
-}
-
-export function getLlmProviders(settings = appState.appSettings) {
-  const configuredProviders = Array.isArray(settings.llm_providers) ? settings.llm_providers : [];
-  const providers = configuredProviders.filter((provider) => provider?.id !== CUSTOM_PROVIDER_ID);
-  return customProviderConfigured() ? [...providers, customProviderConfig()] : providers;
-}
-
-function configuredEnvProviders(settings = appState.appSettings) {
-  return (Array.isArray(settings.llm_providers) ? settings.llm_providers : []).filter(
-    (provider) => provider?.id !== CUSTOM_PROVIDER_ID,
-  );
-}
-
-function renderProviderApiKeyFields() {
-  const providers = configuredEnvProviders(appState.appSettings);
-  providerApiKeyList.innerHTML = providers
-    .map((provider) => {
-      const savedKey = selectedProviderApiKey(provider.id);
-      const placeholder = savedKey ? "Klíč je uložený v tomto prohlížeči" : provider.api_key_label || "API key";
-      const providerLabel = provider.label || provider.id || "vybraného poskytovatele";
-      const publicModels = providerPublicModels(provider, appState.appSettings);
-      const policyNote =
-        publicModels.length > 0
-          ? `Bez admin přístupu jsou pro ${providerLabel} dostupné aktuálně načtené veřejné modely: ${publicModels.join(", ")}.`
-          : `Pro ${providerLabel} zadej API klíč v Nastavení, nebo nastav veřejné modely v .env.`;
-      return `
-        <label class="field provider-key-row">
-          <span>${escapeHtml(provider.label || provider.id)}</span>
-          <div class="inline-actions">
-            <div class="secret-field">
-              <input type="password" data-provider-api-key="${escapeHtml(provider.id)}" value="${escapeHtml(savedKey)}" placeholder="${escapeHtml(placeholder)}" autocomplete="off" />
-              <button class="secret-toggle" type="button" data-toggle-secret aria-label="Zobrazit API klíč" title="Zobrazit API klíč">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-              </button>
-            </div>
-            <button class="secondary" type="button" data-save-provider-api-key="${escapeHtml(provider.id)}">Uložit klíč</button>
-            <button class="secondary danger-lite" type="button" data-clear-provider-api-key="${escapeHtml(provider.id)}">Smazat klíč</button>
-          </div>
-          <span class="field-note">${escapeHtml(policyNote)}</span>
-        </label>
-      `;
-    })
-    .join("");
-}
-
-function populateCustomProviderFields() {
-  const settings = customProviderSettings();
-  customProviderName.value = String(settings.label || "").trim();
-  customProviderBaseUrl.value = String(settings.base_url || "").trim();
-  customProviderDefaultModel.value = String(settings.default_model || "").trim();
-  customProviderModels.value = String(settings.models || "").trim();
-  customProviderApiKey.value = selectedProviderApiKey(CUSTOM_PROVIDER_ID);
-  customProviderApiKey.placeholder = selectedProviderApiKey(CUSTOM_PROVIDER_ID)
-    ? "Klíč je uložený v tomto prohlížeči"
-    : "Uložit klíč pro vlastního providera";
-}
-
-export function persistLlmSettings() {
-  const providerId = normalizeProviderId(llmProvider.value);
-  const providerSettings = { ...(llmSettingsState.provider_settings || {}) };
-  const selectedSettings = { ...(providerSettings[providerId] || {}) };
-  selectedSettings.custom_model = customModel.value.trim();
-  // The selector's value ("__custom__" for "Jiný"), restored after a reload or
-  // when switching back to this provider. Empty before the options are filled.
-  if (model.value) {
-    selectedSettings.model = model.value;
-  }
-  providerSettings[providerId] = selectedSettings;
-  providerSettings[CUSTOM_PROVIDER_ID] = {
-    ...(providerSettings[CUSTOM_PROVIDER_ID] || {}),
-    label: customProviderName.value.trim(),
-    base_url: customProviderBaseUrl.value.trim(),
-    default_model: customProviderDefaultModel.value.trim(),
-    models: customProviderModels.value.trim(),
-  };
-  if (providerId === CUSTOM_PROVIDER_ID) {
-    providerSettings[CUSTOM_PROVIDER_ID] = {
-      ...providerSettings[CUSTOM_PROVIDER_ID],
-      custom_model: customModel.value.trim(),
-    };
-  }
-  llmSettingsState = {
-    // On a provider-restricted WP the select may hold an auto-picked provider;
-    // keep the user's saved choice (an explicit change updates it first).
-    selected_provider: activeWpAllowedProviders() ? llmSettingsState.selected_provider || providerId : providerId,
-    provider_settings: providerSettings,
-    admin_password: llmUnlockPassword.value,
-  };
-  // Quota-safe: a full localStorage must NOT throw here. This runs inside the
-  // admin-unlock try/catch, where a raw setItem throw would be misreported as a
-  // failed login. Returns whether the settings were actually persisted.
-  return trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: llmSettingsState.selected_provider,
-    provider_settings: llmSettingsState.provider_settings,
-    admin_password: llmSettingsState.admin_password,
-  });
-}
-
-function saveProviderApiKey(providerId, apiKey) {
-  const normalizedProviderId = normalizeProviderId(providerId);
-  const nextApiKey = String(apiKey || "").trim();
-  if (!normalizedProviderId || !nextApiKey) {
-    return;
-  }
-  const providerSettings = { ...(llmSettingsState.provider_settings || {}) };
-  providerSettings[normalizedProviderId] = {
-    ...(providerSettings[normalizedProviderId] || {}),
-    api_key: nextApiKey,
-    api_key_saved: true,
-  };
-  llmSettingsState = {
-    ...llmSettingsState,
-    provider_settings: providerSettings,
-  };
-  // Quota-safe like persistLlmSettings: with a full localStorage the key is
-  // kept for this page only.
-  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: llmSettingsState.selected_provider,
-    provider_settings: llmSettingsState.provider_settings,
-    admin_password: llmSettingsState.admin_password,
-  });
-}
-
-function clearProviderApiKey(providerId) {
-  const normalizedProviderId = normalizeProviderId(providerId);
-  if (!normalizedProviderId) {
-    return;
-  }
-  const providerSettings = { ...(llmSettingsState.provider_settings || {}) };
-  providerSettings[normalizedProviderId] = {
-    ...(providerSettings[normalizedProviderId] || {}),
-  };
-  delete providerSettings[normalizedProviderId].api_key;
-  delete providerSettings[normalizedProviderId].api_key_saved;
-  llmSettingsState = {
-    ...llmSettingsState,
-    provider_settings: providerSettings,
-  };
-  // Quota-safe like persistLlmSettings: with a full localStorage the key is
-  // kept for this page only.
-  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: llmSettingsState.selected_provider,
-    provider_settings: llmSettingsState.provider_settings,
-    admin_password: llmSettingsState.admin_password,
-  });
-}
-
-function selectedProviderSettings(providerId = llmProvider.value) {
-  return (llmSettingsState.provider_settings || {})[normalizeProviderId(providerId)] || {};
-}
-
-export function selectedProviderApiKey(providerId = llmProvider.value) {
-  const settings = selectedProviderSettings(providerId);
-  return settings.api_key_saved === true ? String(settings.api_key || "").trim() : "";
-}
-
-export function selectedProviderBaseUrl(providerId = llmProvider.value) {
-  const normalizedProviderId = normalizeProviderId(providerId);
-  if (normalizedProviderId === CUSTOM_PROVIDER_ID) {
-    return String(customProviderSettings().base_url || "").trim();
-  }
-  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === normalizedProviderId);
-  return provider?.base_url || "";
-}
-
-function splitModelList(value) {
-  return String(value || "")
-    .split(/[\n,]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
-export function customModelAllowed(provider = selectedProviderConfig()) {
-  return Boolean(provider?.id === CUSTOM_PROVIDER_ID || appState.llmModelsUnlocked || selectedProviderApiKey(provider?.id).trim());
-}
-
-function toggleSecretField(button) {
-  const field = button.closest(".secret-field");
-  const input = field?.querySelector("input");
-  if (!input) {
-    return;
-  }
-  const show = input.type === "password";
-  input.type = show ? "text" : "password";
-  const label = show ? "Skrýt hodnotu" : "Zobrazit hodnotu";
-  button.setAttribute("aria-label", label);
-  button.title = label;
-}
-
-export async function verifyUnlockPassword({ silent = false } = {}) {
-  const password = llmUnlockPassword.value.trim();
-  if (!password) {
-    appState.llmModelsUnlocked = accountIsAdmin();
-    refreshModelOptions(appState.appSettings);
-    updatePromptActionButtonStates(promptPreset.value);
-    renderQueryTransformSettings();
-    if (!silent) {
-      setUnlockStatus("Zadej admin heslo.", "error");
-      statusEl.className = "status error";
-      statusEl.textContent = "Zadej admin heslo.";
-    }
-    return false;
-  }
-  unlockModelsButton.disabled = true;
-  if (!silent) {
-    setUnlockStatus("Ověřuji heslo...");
-  }
-  try {
-    const response = await fetch("unlock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.unlocked) {
-      // 429: the shared password is blocked for a while after repeated wrong guesses.
-      throw new Error(response.status === 429 && data.detail ? data.detail : "Admin heslo není správné.");
-    }
-    appState.llmModelsUnlocked = true;
-    // Unlock already succeeded server-side; persisting is best-effort, so a full
-    // localStorage must not turn a valid login into a failure.
-    const persisted = persistLlmSettings();
-    refreshModelOptions(appState.appSettings);
-    if (appState.conversationSettingsActive) {
-      syncConversationControlsFromMain({ refreshOptions: true });
-      // Locking can drop the selected model from the list and move model.value;
-      // the thread's stored settings must follow, or the next turn silently runs
-      // on a model the user no longer sees selected.
-      persistActiveConversationSettings();
-    }
-    updatePromptActionButtonStates(promptPreset.value);
-    renderQueryTransformSettings();
-    if (!silent) {
-      if (persisted) {
-        setUnlockStatus("Admin přístup je aktivní.", "success");
-        statusEl.className = "status";
-        statusEl.textContent = "Admin přístup je aktivní.";
-      } else {
-        setUnlockStatus(
-          "Admin přístup je aktivní pro tuto relaci, ale nepodařilo se ho uložit (plné úložiště prohlížeče – zkus smazat historii).",
-          "success",
-        );
-        statusEl.className = "status";
-        statusEl.textContent = "Admin přístup je aktivní (neuložen – plné úložiště).";
-      }
-    }
-    return true;
-  } catch (error) {
-    appState.llmModelsUnlocked = accountIsAdmin();
-    refreshModelOptions(appState.appSettings);
-    if (appState.conversationSettingsActive) {
-      syncConversationControlsFromMain({ refreshOptions: true });
-      // Locking can drop the selected model from the list and move model.value;
-      // the thread's stored settings must follow, or the next turn silently runs
-      // on a model the user no longer sees selected.
-      persistActiveConversationSettings();
-    }
-    updatePromptActionButtonStates(promptPreset.value);
-    renderQueryTransformSettings();
-    if (!silent) {
-      setUnlockStatus(error.message, "error");
-      statusEl.className = "status error";
-      statusEl.textContent = error.message;
-    }
-    return false;
-  } finally {
-    unlockModelsButton.disabled = false;
-  }
-}
-
-function logoutAdminAccess() {
-  appState.llmModelsUnlocked = accountIsAdmin();
-  llmUnlockPassword.value = "";
-  persistLlmSettings();
-  refreshModelOptions(appState.appSettings);
-  renderPromptPresets();
-  renderPlaceholderControls();
-  renderQueryTransformSettings();
-  const message = accountIsAdmin()
-    ? "Sdílené heslo bylo zapomenuto. Admin účet má přístup dál."
-    : "Admin přístup byl odhlášen.";
-  setUnlockStatus(message, "success");
-  statusEl.className = "status";
-  statusEl.textContent = message;
-  if (appState.conversationSettingsActive) {
-    syncConversationControlsFromMain({ refreshOptions: true });
-    persistActiveConversationSettings();
-  }
-}
-
-export function setUnlockStatus(message, variant = "") {
-  if (!unlockModelsStatus) {
-    return;
-  }
-  unlockModelsStatus.textContent = message;
-  unlockModelsStatus.classList.toggle("success", variant === "success");
-  unlockModelsStatus.classList.toggle("error", variant === "error");
-}
-
-function setModelRefreshStatus(message, variant = "") {
-  if (!modelRefreshStatus) {
-    return;
-  }
-  modelRefreshStatus.textContent = message;
-  modelRefreshStatus.classList.toggle("success", variant === "success");
-  modelRefreshStatus.classList.toggle("error", variant === "error");
-}
-
-async function refreshProviderModels() {
-  const previousProvider = normalizeProviderId(llmProvider.value);
-  const previousModel = selectedModelValue();
-  const originalLabel = refreshModelsButton.textContent;
-  console.info("[rag-avatar] LLM model refresh requested", {
-    trigger: "manual-refresh",
-    provider: previousProvider,
-  });
-  refreshModelsButton.disabled = true;
-  refreshModelsButton.textContent = "Obnovuji...";
-  setModelRefreshStatus("Obnovuji modely a kolekce...");
-  try {
-    const response = await fetch("llm-providers/refresh", { method: "POST" });
-    const data = await safeJson(response);
-    if (!response.ok) {
-      throw new Error(formatErrorDetail(data.detail || "Nepodařilo se obnovit seznam modelů."));
-    }
-    logLlmModelRefresh("manual-refresh", data);
-    applyLlmSettingsUpdate(data, previousProvider);
-    refreshModelOptions(appState.appSettings);
-    if (Array.isArray(data.wps)) {
-      // Live mSearch collections came back too; refresh the selector in place,
-      // keeping the current collection selected when it still exists.
-      appState.appSettings.wps = data.wps;
-      populateCollections(retrievalCollection.value);
-    }
-    if (previousModel && Array.from(model.options).some((option) => option.value === previousModel)) {
-      model.value = previousModel;
-      updateContextWindowForSelectedModel();
-    }
-    renderProviderApiKeyFields();
-    if (appState.conversationSettingsActive) {
-      syncSettingsDialogEditToOwners();
-      syncConversationControlsFromMain({ refreshOptions: true });
-    }
-    const provider = selectedProviderConfig(appState.appSettings);
-    const modelCount = Array.isArray(provider?.model_presets) ? provider.model_presets.length : 0;
-    const collectionCount = getWpConfig(appState.activeWpId)?.collections?.length ?? 0;
-    setModelRefreshStatus(
-      `Aktualizováno: ${modelCount} modelů, ${collectionCount} kolekcí v této WP.`,
-      "success",
-    );
-  } catch (error) {
-    console.error("[rag-avatar] LLM model refresh failed", {
-      trigger: "manual-refresh",
-      provider: previousProvider,
-      error,
-    });
-    setModelRefreshStatus(error.message, "error");
-  } finally {
-    refreshModelsButton.disabled = false;
-    refreshModelsButton.textContent = originalLabel;
-  }
-}
-
-function logLlmModelRefresh(trigger, settings) {
-  const providers = Array.isArray(settings?.llm_providers) ? settings.llm_providers : [];
-  console.info("[rag-avatar] LLM provider models loaded", {
-    trigger,
-    provider: settings?.llm_provider || "",
-    model: settings?.llm_model || "",
-    cache_ttl_seconds: settings?.llm_policy?.models_cache_ttl_seconds ?? null,
-    providers: providers.map((provider) => ({
-      id: provider.id,
-      label: provider.label || provider.id,
-      models: Array.isArray(provider.model_presets) ? provider.model_presets.length : 0,
-      public_models: Array.isArray(provider.public_models) ? provider.public_models.length : 0,
-      discover_models: provider.discover_models === true,
-    })),
-  });
-}
-
-function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
-  appState.appSettings = {
-    ...appState.appSettings,
-    llm_provider: data.llm_provider ?? appState.appSettings.llm_provider,
-    llm_base_url: data.llm_base_url ?? appState.appSettings.llm_base_url,
-    llm_model: data.llm_model ?? appState.appSettings.llm_model,
-    llm_providers: Array.isArray(data.llm_providers) ? data.llm_providers : appState.appSettings.llm_providers,
-    model_presets: Array.isArray(data.model_presets) ? data.model_presets : appState.appSettings.model_presets,
-    all_model_presets: Array.isArray(data.all_model_presets) ? data.all_model_presets : appState.appSettings.all_model_presets,
-    llm_policy: data.llm_policy && typeof data.llm_policy === "object" ? data.llm_policy : appState.appSettings.llm_policy,
-  };
-  setModelDisplayNames(appState.appSettings.llm_providers);
-  const providers = getLlmProviders(appState.appSettings);
-  const selectedProvider = providers.some((provider) => provider.id === normalizeProviderId(preferredProvider))
-    ? normalizeProviderId(preferredProvider)
-    : normalizeProviderId(appState.appSettings.llm_provider || providers[0]?.id || "");
-  populateProviderOptions(providers, selectedProvider);
-  // The active WP may hide the preferred provider; load what the select shows.
-  loadProviderValues(llmProvider.value, { preferStored: true });
-}
-
-// Reasoning support is server-declared data, per provider — the instance config
-// plus whatever the provider's own catalogue publishes — not something the
-// client knows how to guess. A model that declares nothing gets no control at
-// all and no reasoning parameter is sent, which is the old behaviour.
-export const REASONING_DEFAULT_VALUE = "";
-
-function selectedModelReasoning(modelName = selectedModelValue(), provider = selectedProviderConfig()) {
-  const byModel = provider?.model_reasoning && typeof provider.model_reasoning === "object"
-    ? provider.model_reasoning
-    : {};
-  const modelKey = String(modelName || "").trim();
-  const support = byModel[modelKey] || provider?.reasoning_default || null;
-  return support && Array.isArray(support.efforts) && support.efforts.length ? support : null;
-}
-
-const REASONING_EFFORT_LABELS = {
-  none: "vypnuto",
-  minimal: "minimální",
-  low: "nízké",
-  medium: "střední",
-  high: "vysoké",
-  xhigh: "velmi vysoké",
-  max: "maximální",
-};
-
-export function refreshReasoningEffortOptions() {
-  if (!reasoningEffortField || !reasoningEffort) {
-    return;
-  }
-  const support = selectedModelReasoning();
-  if (!support) {
-    reasoningEffortField.hidden = true;
-    reasoningEffort.innerHTML = "";
-    return;
-  }
-  const previous = reasoningEffort.value;
-  const defaultLabel = support.default
-    ? `Výchozí (${REASONING_EFFORT_LABELS[support.default] || support.default})`
-    : "Výchozí";
-  const options = [`<option value="${REASONING_DEFAULT_VALUE}">${escapeHtml(defaultLabel)}</option>`].concat(
-    support.efforts.map(
-      (effort) => `<option value="${escapeHtml(effort)}">${escapeHtml(REASONING_EFFORT_LABELS[effort] || effort)}</option>`,
-    ),
-  );
-  reasoningEffort.innerHTML = options.join("");
-  reasoningEffort.value = support.efforts.includes(previous) ? previous : REASONING_DEFAULT_VALUE;
-  reasoningEffortField.hidden = false;
-}
-
-// The active WP's provider restriction (allowed_providers) hides every other
-// provider, including the custom one, from the select.
-function activeWpAllowedProviders() {
-  const allowed = getWpConfig(appState.activeWpId)?.allowed_providers;
-  return Array.isArray(allowed) ? allowed : null;
-}
-
-function populateProviderOptions(providers, currentProvider) {
-  const allowed = activeWpAllowedProviders();
-  const uniqueProviders = Array.isArray(providers)
-    ? providers
-      .filter(Boolean)
-      .filter((provider, index, items) => items.findIndex((item) => item.id === provider.id) === index)
-      .filter((provider) => !allowed || allowed.includes(provider.id))
-    : [];
-  llmProvider.innerHTML = uniqueProviders
-    .map((provider) => `<option value="${escapeHtml(provider.id)}">${escapeHtml(provider.label || provider.id)}</option>`)
-    .join("");
-  const resolvedCurrentProvider = normalizeProviderId(currentProvider);
-  llmProvider.value = uniqueProviders.some((provider) => provider.id === resolvedCurrentProvider)
-    ? resolvedCurrentProvider
-    : uniqueProviders[0]?.id || "";
-}
-
-// Rebuild the provider options after a WP change. The preferred provider (by
-// default the user's saved choice) comes back when it is allowed again;
-// otherwise the first allowed provider is used.
-export function syncProviderOptionsToWp(preferredProvider = llmSettingsState.selected_provider || llmProvider.value) {
-  const before = llmProvider.value;
-  populateProviderOptions(getLlmProviders(appState.appSettings), preferredProvider);
-  if (llmProvider.value !== before) {
-    loadProviderValues(llmProvider.value, { preferStored: true });
-    refreshModelOptions(appState.appSettings, {
-      currentModel: rememberedModelForProvider(selectedProviderConfig(appState.appSettings)),
-    });
-    updateContextWindowForSelectedModel();
-  }
-}
-
-export function selectedProviderConfig(settings = appState.appSettings) {
-  const providers = getLlmProviders(settings);
-  const providerId = normalizeProviderId(llmProvider?.value || settings.llm_provider || "");
-  return providers.find((provider) => provider.id === providerId) || providers[0] || null;
-}
-
-function providerPublicModels(provider = selectedProviderConfig(), settings = appState.appSettings) {
-  if (!provider) {
-    return [];
-  }
-  const providerModels = new Set(Array.isArray(provider?.model_presets) ? provider.model_presets.filter(Boolean) : []);
-  const publicModels = Array.isArray(provider?.public_models) ? provider.public_models.filter(Boolean) : [];
-  return publicModels.filter((model) => providerModels.has(model));
-}
-
-export function loadProviderValues(providerId, { preferStored = false } = {}) {
-  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === providerId) || null;
-  const providerSettings = (llmSettingsState.provider_settings || {})[providerId] || {};
-  const baseUrl = preferStored && providerSettings.base_url ? providerSettings.base_url : provider?.base_url || "";
-  const customModelValue = providerSettings.custom_model || "";
-  llmProvider.value = providerId || provider?.id || "";
-  llmBaseUrl.value = baseUrl;
-  llmApiKey.value = "";
-  customModel.value = customModelValue;
-}
-
-export function providerLabelForId(providerId) {
-  const normalized = normalizeProviderId(providerId);
-  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === normalized);
-  return provider?.label || normalized || "—";
-}
-
-function populateModels(presets, currentModel, allowCustom = false) {
-  const uniqueModels = Array.from(new Set(presets.filter(Boolean)));
-  // Compact labels as in conversation mode; the raw id stays as the value and tooltip.
-  const labels = modelDisplayLabels(uniqueModels);
-  const options = uniqueModels.map((modelName, index) => (
-    `<option value="${escapeHtml(modelName)}" title="${escapeHtml(modelName)}">${escapeHtml(labels[index] || modelName)}</option>`
-  ));
-  if (allowCustom) {
-    options.push(`<option value="${escapeHtml(CUSTOM_MODEL_VALUE)}">Jiný</option>`);
-  }
-  model.innerHTML = options.join("");
-
-  let selectedModel = currentModel;
-  if (allowCustom && ((currentModel && !uniqueModels.includes(currentModel)) || (!currentModel && customModel.value.trim()))) {
-    selectedModel = CUSTOM_MODEL_VALUE;
-    customModel.value = currentModel || customModel.value.trim();
-  } else if (!allowCustom && !uniqueModels.includes(currentModel)) {
-    selectedModel = uniqueModels[0] || currentModel;
-  }
-  model.value = selectedModel || "";
-  updateCustomModelVisibility(allowCustom);
-}
-
-export function selectedModelValue() {
-  return model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value;
-}
-
-export function refreshModelOptions(settings = appState.appSettings, { currentModel: forcedModel = null } = {}) {
-  // Every change of admin access ends up here.
-  renderCacheButton();
-  const provider = selectedProviderConfig(settings);
-  const browserApiKeyProvided = Boolean(selectedProviderApiKey(provider?.id));
-  const unlocked = customModelAllowed(provider);
-  // An empty selector (the first fill after a page load) restores the model
-  // remembered for this provider.
-  const currentModel = forcedModel !== null
-    ? forcedModel
-    : model.value === CUSTOM_MODEL_VALUE ? customModel.value.trim() : model.value || rememberedModelForProvider(provider);
-  const view = modelSelectorView(provider, { unlocked, showAll: showAllCuratedModels.checked, currentModel });
-  curatedModelFilter.hidden = !view.filterAvailable;
-  curatedModelFilterNote.hidden = !view.filterAvailable || showAllCuratedModels.checked;
-  curatedModelFilterNote.textContent = "V seznamu zobrazeno: Nejnovější GPT, Gemini, Claude Sonnet/Haiku a DeepSeek"
-    + (view.selectedOutsideFilter ? " Aktuálně vybraný model je ponechán mimo filtr." : "");
-  populateModels(view.models, currentModel, unlocked);
-  const providerBaseUrl = provider?.base_url || "";
-  llmBaseUrl.value = selectedProviderBaseUrl(provider?.id) || providerBaseUrl;
-  updateLlmPolicyNote(settings.llm_policy, unlocked, browserApiKeyProvided);
-  updateContextWindowForSelectedModel();
-}
-
-// The model this browser last chose for `provider` while the selector still
-// offers it, else the provider's default.
-function rememberedModelForProvider(provider) {
-  const stored = selectedProviderSettings(provider?.id);
-  const storedModel = String(stored.model || "");
-  const storedCustomModel = String(stored.custom_model || "");
-  const unlocked = customModelAllowed(provider);
-  const view = modelSelectorView(provider, {
-    unlocked,
-    showAll: showAllCuratedModels.checked,
-    currentModel: storedModel === CUSTOM_MODEL_VALUE ? storedCustomModel : storedModel,
-  });
-  return restoredModel(provider, view.models, {
-    storedModel,
-    storedCustomModel,
-    allowCustom: unlocked,
-    customChoice: CUSTOM_MODEL_VALUE,
-  });
-}
-
-// The typed shared admin password for a request without a body. It goes in a
-// header, never the URL, which ends up in access logs.
-export function adminPasswordHeaders() {
-  const password = llmUnlockPassword.value.trim();
-  return password ? { "X-Admin-Password": password } : {};
 }
 
 // Collection options are scoped to the active WP. Each WP currently has a
@@ -2766,42 +1942,9 @@ function applyTheme(theme) {
   }
 }
 
-function updateLlmPolicyNote(policy, unlocked = false, browserApiKeyProvided = false) {
-  if (!llmPolicyNote) {
-    return;
-  }
-  const provider = selectedProviderConfig();
-  const providerLabel = provider.label || provider.id || "vybraného poskytovatele";
-  if (browserApiKeyProvided) {
-    llmPolicyNote.textContent = `Vlastní API klíč přepisuje uložený klíč pro ${providerLabel}. Při odeslání se ověří, že klíč patří k vybranému poskytovateli.`;
-    return;
-  }
-  if (unlocked) {
-    llmPolicyNote.textContent = `Admin přístup je aktivní: pro ${providerLabel} jsou dostupné všechny načtené modely a vlastní model.`;
-    return;
-  }
-  const publicModels = providerPublicModels(provider, appState.appSettings);
-  if (publicModels.length > 0) {
-    llmPolicyNote.textContent = `Bez admin přístupu jsou pro ${providerLabel} dostupné aktuálně načtené veřejné modely: ${publicModels.join(", ")}.`;
-    return;
-  }
-  llmPolicyNote.textContent = `Pro ${providerLabel} zadej API klíč v Nastavení, nebo nastav veřejné modely v .env.`;
-}
-
 initStorageDialog();
 
 initHistoryMode();
-
-export function updateCustomModelVisibility(unlocked) {
-  // The options show compact names, so the exact id goes in the tooltip.
-  model.title = model.value === CUSTOM_MODEL_VALUE ? "" : model.value;
-  if (!customModelField) {
-    return;
-  }
-  const showCustomField = unlocked && model.value === CUSTOM_MODEL_VALUE;
-  customModelField.hidden = !showCustomField;
-  customModelField.classList.toggle("is-hidden", !showCustomField);
-}
 
 export function promptOverride(value, defaultValue) {
   const current = String(value || "").trim();
@@ -2828,31 +1971,6 @@ export function maybeSubmitOnCommandEnter(event, targetForm) {
     return;
   }
   targetForm.requestSubmit();
-}
-
-// The requested id carries a host prefix ("LLM3.") the upstream server never
-// echoes back, so the same model would otherwise be listed twice.
-function sameModelId(requestedModel, upstreamModel) {
-  return shortenModelName(requestedModel) === shortenModelName(upstreamModel);
-}
-
-export function formatModelUsageLabel(requestedModel, upstreamModel) {
-  const requested = modelDisplayName(requestedModel);
-  const upstream = modelDisplayName(upstreamModel);
-  if (requested && upstream && requested !== upstream && !sameModelId(requestedModel, upstreamModel)) {
-    return `${requested} · ${upstream}`;
-  }
-  return requested || upstream || "";
-}
-
-// The untouched ids behind formatModelUsageLabel, for a tooltip.
-export function rawModelUsageLabel(requestedModel, upstreamModel) {
-  const requested = String(requestedModel || "").trim();
-  const upstream = String(upstreamModel || "").trim();
-  if (requested && upstream && requested !== upstream && !sameModelId(requested, upstream)) {
-    return `${requested} · ${upstream}`;
-  }
-  return requested || upstream || "";
 }
 
 initHistoryDetail();

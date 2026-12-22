@@ -38,9 +38,8 @@ import {
   maybeSubmitOnCommandEnter,
   promptOverride,
   retrieverDescriptors,
-  selectedProviderApiKey,
-  selectedProviderBaseUrl,
 } from "./main.js";
+import { selectedProviderApiKey, selectedProviderBaseUrl } from "./providers.js";
 import { chunksToSources } from "./source-cards.js";
 import { appState } from "./state.js";
 

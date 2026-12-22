@@ -4,7 +4,6 @@ import { escapeHtml, safeJson } from "../util.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { syncSettingsDialogEditToOwners } from "./conversation-settings-sync.js";
 import { llmUnlockPassword, newInlinePlaceholderButton, statusEl } from "./dom.js";
-import { adminPasswordHeaders } from "./main.js";
 import {
   SYSTEM_PLACEHOLDER_INFO,
   activePromptInlinePlaceholderDefs,
@@ -22,6 +21,7 @@ import {
   getPromptPresetById,
   isLocalPromptPreset,
 } from "./prompt-presets.js";
+import { adminPasswordHeaders } from "./provider-settings.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { appState } from "./state.js";
 

@@ -2,7 +2,7 @@
 import { formatErrorDetail, requestError, safeJson } from "../util.js";
 import { renderAnswer } from "./answer-view.js";
 import { llmProvider, statusEl } from "./dom.js";
-import { getLlmProviders, normalizeProviderId } from "./main.js";
+import { getLlmProviders, normalizeProviderId } from "./providers.js";
 import { chunksToSources, renderSources } from "./source-cards.js";
 import { appState } from "./state.js";
 

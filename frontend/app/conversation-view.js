@@ -45,7 +45,7 @@ import {
   conversationView,
 } from "./dom.js";
 import { getConversationEntries } from "./history-data.js";
-import { formatModelUsageLabel, rawModelUsageLabel } from "./main.js";
+import { formatModelUsageLabel, rawModelUsageLabel } from "./providers.js";
 import { chunksToSources, renderSourceCards, withOmittedChunks } from "./source-cards.js";
 import { appState } from "./state.js";
 

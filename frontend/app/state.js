@@ -96,4 +96,11 @@ export const appState = {
   // (re)load of a profile turns it off again.
   promptEditMode: false,
   localPromptPresets: [],
+  // The LLM settings stored in this browser: the chosen provider, what was set per provider and
+  // the typed admin password.
+  llmSettingsState: {
+    selected_provider: "",
+    provider_settings: {},
+    admin_password: "",
+  },
 };

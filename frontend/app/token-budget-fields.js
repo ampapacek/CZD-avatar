@@ -8,7 +8,7 @@ import {
   refreshReasoningEffortOptions,
   selectedModelValue,
   selectedProviderConfig,
-} from "./main.js";
+} from "./providers.js";
 import { appState } from "./state.js";
 
 const mainContextWindowTokens = document.querySelector("#mainContextWindowTokens");

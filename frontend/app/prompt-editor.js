@@ -17,7 +17,7 @@ import {
   systemPrompt,
   userPromptTemplate,
 } from "./dom.js";
-import { adminPasswordHeaders, syncCollectionWithPrompt } from "./main.js";
+import { syncCollectionWithPrompt } from "./main.js";
 import { renderInlinePlaceholderDefs } from "./placeholder-editor.js";
 import {
   activePromptInlinePlaceholderDefs,
@@ -43,6 +43,7 @@ import {
   updateDeletePromptButtonState,
   updatePromptActionButtonStates,
 } from "./prompt-presets.js";
+import { adminPasswordHeaders } from "./provider-settings.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { appState } from "./state.js";
 

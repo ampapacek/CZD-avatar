@@ -37,25 +37,15 @@ import {
   promptPresetIdFromSettings,
 } from "./history-detail.js";
 import {
-  CUSTOM_MODEL_VALUE,
-  REASONING_DEFAULT_VALUE,
   applyRetrievalSettings,
   currentRetrievalPayload,
   currentUsesSources,
-  customModelAllowed,
   getWpConfig,
   loadPredefinedQuestions,
-  loadProviderValues,
-  normalizeProviderId,
   populateCollections,
-  refreshModelOptions,
-  refreshReasoningEffortOptions,
   resolveWpId,
-  selectedModelValue,
   snapshotRetrieval,
-  syncProviderOptionsToWp,
   syncRetrievalOptionsToCollection,
-  updateCustomModelVisibility,
   updateSourceModeUi,
   wpDefaultCollectionKey,
 } from "./main.js";
@@ -73,6 +63,18 @@ import {
   defaultPromptPresetId,
   promptPresetExists,
 } from "./prompt-presets.js";
+import {
+  CUSTOM_MODEL_VALUE,
+  REASONING_DEFAULT_VALUE,
+  customModelAllowed,
+  loadProviderValues,
+  normalizeProviderId,
+  refreshModelOptions,
+  refreshReasoningEffortOptions,
+  selectedModelValue,
+  syncProviderOptionsToWp,
+  updateCustomModelVisibility,
+} from "./providers.js";
 import { appState } from "./state.js";
 import {
   defaultContextWindowTokens,

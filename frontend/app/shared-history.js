@@ -24,7 +24,8 @@ import {
   setHistoryTab,
   showHistoryPane,
 } from "./history.js";
-import { adminPasswordHeaders, getWpConfig, resolveWpId, selectWp } from "./main.js";
+import { getWpConfig, resolveWpId, selectWp } from "./main.js";
+import { adminPasswordHeaders } from "./provider-settings.js";
 import {
   bindNoteField,
   bindShareActions,

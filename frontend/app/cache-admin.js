@@ -27,7 +27,7 @@ import { requestError, safeJson } from "../util.js";
 import { accountIsAdmin, handleAccountResponse, setAccountStatus } from "./account.js";
 import { llmUnlockPassword } from "./dom.js";
 import { collectionLabel, wpLabel } from "./labels.js";
-import { providerLabelForId } from "./main.js";
+import { providerLabelForId } from "./providers.js";
 import { appState } from "./state.js";
 
 const cacheDialog = document.querySelector("#cacheDialog");

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { modelDisplayLabels } from "./model-display.js";
 import { modelSelectorView, restoredModel } from "./model-filter.js";
 
-const source = readFileSync("frontend/app/main.js", "utf8").replace(/^export /gm, "");
+const read = (path) => readFileSync(path, "utf8").replace(/^export /gm, "");
+const providers = read("frontend/app/providers.js");
+const listeners = read("frontend/app/provider-settings.js");
 
 // Run the actual selector functions and change listeners with the real
 // filter modules and page markup. Stub only unrelated settings, token-budget and API work.
@@ -29,9 +31,9 @@ function selector({ stored = {} } = {}) {
   w.selectedProviderSettings = () => stored;
   w.escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
   w.updateCustomModelVisibility = w.updateLlmPolicyNote = w.updateContextWindowForSelectedModel = w.persistLlmSettings = w.renderCacheButton = () => {};
-  w.eval(source.slice(source.indexOf("function populateModels("), source.indexOf("// The typed shared admin password for a request without a body.")));
-  w.eval(source.match(/^showAllCuratedModels.addEventListener.*$/m)[0]);
-  w.eval(source.slice(source.indexOf('model.addEventListener("change"'), source.indexOf('llmUnlockPassword.addEventListener("input"')));
+  w.eval(providers.slice(providers.indexOf("function populateModels("), providers.indexOf("function updateLlmPolicyNote(")));
+  w.eval(listeners.match(/^\s*showAllCuratedModels.addEventListener.*$/m)[0]);
+  w.eval(listeners.slice(listeners.indexOf('model.addEventListener("change"'), listeners.indexOf('llmUnlockPassword.addEventListener("input"')));
   w.refreshModelOptions();
   return w;
 }

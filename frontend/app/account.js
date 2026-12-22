@@ -15,7 +15,7 @@ import { requestError, safeJson } from "../util.js";
 import { renderCacheButton } from "./cache-admin.js";
 import { accountDialog } from "./dom.js";
 import { renderAccountHistoryMode } from "./history-mode.js";
-import { setUnlockStatus, verifyUnlockPassword } from "./main.js";
+import { setUnlockStatus, verifyUnlockPassword } from "./provider-settings.js";
 import { appState } from "./state.js";
 
 // What /settings says about user accounts and the logged-in user.

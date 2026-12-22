@@ -37,27 +37,16 @@ import {
 } from "./history.js";
 import { collectionLabel } from "./labels.js";
 import {
-  CUSTOM_MODEL_VALUE,
   applyQueryTransformRowResult,
   applyRetrievalSettings,
   collapseOtherRows,
-  customModelAllowed,
   dismissWelcome,
-  formatModelUsageLabel,
   getWpConfig,
-  loadProviderValues,
-  normalizeProviderId,
-  persistLlmSettings,
-  providerLabelForId,
   queryTransformRowState,
-  rawModelUsageLabel,
-  refreshModelOptions,
   renderQueryTransformSection,
   resolveWpId,
   retrieverDescriptors,
   syncCollectionWithPrompt,
-  syncProviderOptionsToWp,
-  updateCustomModelVisibility,
   updateQueryTransformRowSelectionUi,
 } from "./main.js";
 import {
@@ -75,6 +64,19 @@ import {
   promptPresetNote,
   renderPromptPresets,
 } from "./prompt-presets.js";
+import {
+  CUSTOM_MODEL_VALUE,
+  customModelAllowed,
+  formatModelUsageLabel,
+  loadProviderValues,
+  normalizeProviderId,
+  persistLlmSettings,
+  providerLabelForId,
+  rawModelUsageLabel,
+  refreshModelOptions,
+  syncProviderOptionsToWp,
+  updateCustomModelVisibility,
+} from "./providers.js";
 import {
   bindHistorySharePanel,
   bindNoteField,
