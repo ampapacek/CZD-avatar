@@ -16,11 +16,45 @@ The Python package and some internal identifiers use the name `rag-avatar`.
 - `app/retrieval/`: retrieval behind one interface: `base.py` (the `Retriever` interface, `Snippet`, the option descriptions, the shared score filter), `config.py`, `registry.py` (retriever types and the retrievers built from the instance config), `msearch.py`, `reranker.py` (the optional `[reranker]`), `links.py` (source-link rewrites), `pipeline.py` (retrieval and reranking for one request), `resolve.py` (a request's `retrieval` object to a retriever, collection and complete options), and `local/` (Qdrant + BM25, embeddings, chunking, ingestion). See [Retrieval](retrieval.md#how-retrieval-is-wired).
 - `app/stores/`: saved items: `shared_history.py`, `prompt_presets.py`, `placeholders.py` (also the placeholder engine and the `DEFAULT_PLACEHOLDERS` defaults), `files.py` (locking and atomic replacement of their JSON files).
 - `app/static/`: `index.html`, `login.html`, `styles.css` and the built bundles (`avatar.bundle.js` for the app, `login.bundle.js` for the login page) with their source maps. `/` serves `index.html` with `Cache-Control: no-cache` and replaces each `static/<file>?v=...` token with that file's content hash, so the `?v=` tokens never need editing by hand.
-- `frontend/`: ES modules bundled into `app/static/` by `npm run build`. `frontend/app/` holds the page code that works with the DOM; its entry points are `main.js` (the app) and `login.js` (the login page). `state.js` holds the values several features change (`appState`) and `dom.js` the elements several features use; everything else stays private to its module. The modules directly in `frontend/` hold the logic they import, with `*.test.js` files beside them.
+- `frontend/`: ES modules bundled into `app/static/` by `npm run build`. `frontend/app/` holds the page code that works with the DOM, one module per feature (see [Frontend modules](#frontend-modules)). The modules directly in `frontend/` hold the pure logic they import, with `*.test.js` files beside them.
 - `scripts/`: command-line tools (see [Command-line scripts](#command-line-scripts)).
 - `deploy/`: pull-based deployment (see [Deployment](deployment.md)).
 - `instance.example.toml`: the documented template for an instance config.
 - Gitignored runtime data: `data/instances/*.toml` (the real instance configs), `data/prompt_presets.json`, `data/placeholders.json`, `data/shared_history.json` (shared items; may be absent), `data/users.sqlite3`, `data/answer_cache.sqlite3`, `logs/`. A local retriever usually keeps its documents in `data/raw/`, its chunk catalog in `data/processed/chunks.jsonl` and its index in `data/qdrant/` (its `[[retrievers]]` entry sets the paths).
+
+### Frontend modules
+
+The entry points of `frontend/app/` are `main.js` (the app) and `login.js` (the login page). `main.js` only wires the features together: it calls their `init…()` functions, loads `/settings`, handles the help dialog, the theme toggle and the `?` panels, and runs the startup sequence.
+
+Rules:
+
+- A module does no work at import time. Its event listeners and first render go in its exported `init…()`, which `main.js` calls.
+- No module imports from `main.js`.
+- A value that several features assign lives in `state.js` (`appState`); a value one feature assigns stays private to or exported by its module.
+- An element that several features use lives in `dom.js`; any other is looked up in its feature's module.
+- Pure logic goes into `frontend/` with a test beside it.
+
+| Modules | What they hold |
+| --- | --- |
+| `state.js`, `dom.js` | shared values and elements |
+| `analytics.js`, `browser-id.js`, `llm-client.js` | analytics ids on every request, the browser's owner id, chat and retrieve requests with their event streams |
+| `account.js` | the `Účet` dialog and user management |
+| `wp-select.js`, `labels.js` | WP lookup, the WP selectors and switching the WP; WP and collection names |
+| `retrieval-controls.js` | collections, retriever options and the no-sources mode |
+| `questions.js` | prepared and random questions, the welcome state |
+| `query-run.js` | a question on the main page: request payloads, the streamed run, cancel and regenerate |
+| `answer-view.js`, `request-status.js` | the displayed answer and its details; rerank countdown and timing label |
+| `source-cards.js`, `citations-view.js` | the source panels and cards; citation highlights and jumps |
+| `query-transform.js`, `query-transform-editor.js` | the query-transform rows on the main page; their settings in a prompt profile |
+| `settings-dialog.js`, `provider-settings.js` | the Settings dialog; its access and model tabs |
+| `providers.js`, `token-budget-fields.js` | provider and model selectors and stored LLM settings; token budget and context window fields |
+| `prompt-presets.js`, `prompt-editor.js` | loading and applying prompt profiles; editing them |
+| `placeholders.js`, `placeholder-editor.js` | placeholder controls and values; editing definitions |
+| `conversation.js`, `conversation-view.js`, `conversation-turn.js`, `conversation-settings-sync.js` | conversation actions; the thread view; sending a turn; per-conversation settings |
+| `history.js`, `history-detail.js`, `history-data.js`, `history-mode.js` | the history list; one entry; reading and writing the lists; where history is kept |
+| `sharing.js`, `shared-history.js` | sharing entries; the Shared tab and `?shared=` links |
+| `browser-storage.js`, `storage-dialog.js` | writing to `localStorage`; the `Úložiště` dialog |
+| `cache-admin.js` | the admin Cache dialog |
 
 ## How a turn runs
 
@@ -162,7 +196,7 @@ Warming generates and pins the answers to prepared questions in advance, as a vi
 - In the Cache dialog (`Předgenerovat odpovědi`): `POST /answer-cache/warm` (with `dry_run` it only counts the requests) starts the run inside the app, with 1 to 20 requests at a time; `GET /answer-cache/warm` reports progress and `POST /answer-cache/warm/cancel` drops the requests not started yet. One run at a time; a restart ends it, and with several uvicorn workers each has its own. `CACHE_WARM_LLM_TIMEOUT_SECONDS` replaces the usual LLM timeout for these requests.
 - From the shell: `scripts/warm_cache.py` sends the same requests to the running app over HTTP (prepared questions or a file, for chosen WPs, profiles and models, the WP's default collection or `--collection`; `__no_sources__` for answers without sources) and pins the entries in the cache file. Run it on the server from the app's checkout, so it opens the same cache file. It does not work with accounts on. Default options can be kept in `data/warm_cache.json` (gitignored; see `scripts/warm_cache.example.json`). `--force` generates the answers again. Its requests appear in analytics with `source=api`.
 - A profile whose query transformation runs automatically gets it run first, and the transformed query goes into the request, as the browser does it. Without sources a transformation that only changes the search query is skipped, by the browser and by warming alike.
-- Both build their requests in `app/chat/cache_warming.py` and spread them round-robin over the models, so parallel requests go to different models. `tests/test_warm_cache.py` checks that warming produces the same keys as the browser (`buildRequestPayload` in `frontend/app/main.js`).
+- Both build their requests in `app/chat/cache_warming.py` and spread them round-robin over the models, so parallel requests go to different models. `tests/test_warm_cache.py` checks that warming produces the same keys as the browser (`buildRequestPayload` in `frontend/app/query-run.js`).
 
 ### How the key is built
 

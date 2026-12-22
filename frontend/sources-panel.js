@@ -8,7 +8,7 @@
  * (first appearance in the answer) only decides the order of the cards.
  *
  * Everything here is pure: it takes sources plus a view state and returns what
- * to draw. The DOM assembly, highlighting and event wiring stay in `main.js`, and
+ * to draw. The DOM assembly, highlighting and event wiring stay in `app/`, and
  * the view state is passed in rather than read from a module global so the main
  * panel, conversation mode and history cannot desync.
  */

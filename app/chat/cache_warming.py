@@ -100,7 +100,7 @@ def provider_config(app_settings: dict[str, Any], provider_id: str | None) -> di
 
 
 def wp_default_collection(wp: dict[str, Any]) -> dict[str, Any] | None:
-    """As wpDefaultCollection in main.js: the WP's default collection payload."""
+    """As wpDefaultCollectionKey in frontend/app/wp-select.js: the WP's default collection payload."""
 
     collections = wp.get("collections") or []
     preferred = next((c for c in collections if c.get("id") == wp.get("default_collection_id")), None)
@@ -119,7 +119,8 @@ def wp_collection(wp: dict[str, Any], collection: str) -> dict[str, Any] | None:
 
 
 def model_context_window(app_settings: dict[str, Any], provider: dict[str, Any], model: str) -> int:
-    """As selectedModelContextWindow in main.js, falling back to the server default."""
+    """As selectedModelContextWindow in frontend/app/token-budget-fields.js, falling back to the
+    server default."""
 
     windows = provider.get("model_context_windows") or {}
     for value in (windows.get(model), provider.get("default_context_window_tokens")):
@@ -176,7 +177,7 @@ def request_body(
 
 
 def auto_transform_action(profile: dict[str, Any]) -> dict[str, Any] | None:
-    """As pendingAutomaticQueryTransform in main.js on a fresh question: the
+    """As pendingAutomaticQueryTransform in frontend/app/query-transform.js on a fresh question: the
     action the browser runs before the answer, or None."""
 
     config = profile.get("query_transform")
@@ -208,7 +209,7 @@ def transform_needed(body: dict[str, Any], action: dict[str, Any]) -> bool:
 
 def transform_body(body: dict[str, Any], action: dict[str, Any]) -> dict[str, Any]:
     """The /query-transform body the browser sends for this chat request
-    (executeQueryTransformRow in main.js)."""
+    (executeQueryTransformRow in frontend/app/query-transform.js)."""
 
     return {
         "question": body["question"],
@@ -225,7 +226,7 @@ def transform_body(body: dict[str, Any], action: dict[str, Any]) -> dict[str, An
 
 def with_transformed_query(job: Job, transformed: str) -> dict[str, Any]:
     """The chat body with the transformed query, as activeQueryTransformPayload
-    in main.js adds it (the analytics-only fields are left out)."""
+    in frontend/app/query-transform.js adds it (the analytics-only fields are left out)."""
 
     if not job.transform:
         return job.body

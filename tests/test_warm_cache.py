@@ -14,7 +14,7 @@ QUESTION = "Kdo byl Jan Hus?"
 
 
 def browser_body(app_settings, wp, profile, provider, question):
-    """What buildRequestPayload in main.js sends for a first turn with the
+    """What buildRequestPayload in query-run.js sends for a first turn with the
     default settings: everything explicit, defaults included."""
 
     def override(value, default):
