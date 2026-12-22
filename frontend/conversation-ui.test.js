@@ -9,7 +9,7 @@ describe("conversation request UI", () => {
     const appSource = readFileSync("frontend/app/main.js", "utf8");
     const loadSettingsBody = appSource.slice(
       appSource.indexOf("async function loadSettings()"),
-      appSource.indexOf("// Shared by the"),
+      appSource.indexOf("initQueryRun();"),
     );
 
     expect(loadSettingsBody).toContain("const initialQuestionsPromise = loadPredefinedQuestions(appState.activeWpId");

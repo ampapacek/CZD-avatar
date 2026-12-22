@@ -33,8 +33,8 @@ import { conversationMessages, conversationQuestion, conversationSubmitButton } 
 import { getConversationEntries, sanitizeHistorySettings } from "./history-data.js";
 import { promptPresetNoteFromSettings, savedRetrieverId } from "./history-detail.js";
 import { chatRequest } from "./llm-client.js";
-import { buildRequestPayload, maybeSubmitOnCommandEnter, promptOverride } from "./main.js";
 import { selectedProviderApiKey, selectedProviderBaseUrl } from "./providers.js";
+import { buildRequestPayload, maybeSubmitOnCommandEnter, promptOverride } from "./query-run.js";
 import { retrieverDescriptors } from "./retrieval-controls.js";
 import { chunksToSources } from "./source-cards.js";
 import { appState } from "./state.js";

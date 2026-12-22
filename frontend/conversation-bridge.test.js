@@ -97,7 +97,7 @@ describe("conversationFromSingleTurn", () => {
 });
 
 describe("continue-in-conversation wiring", () => {
-  const appSource = readFileSync("frontend/app/main.js", "utf8");
+  const appSource = readFileSync("frontend/app/query-run.js", "utf8");
   const answerViewSource = readFileSync("frontend/app/answer-view.js", "utf8");
   const detailSource = readFileSync("frontend/app/history-detail.js", "utf8");
 
