@@ -37,17 +37,12 @@ import {
 } from "./history.js";
 import { collectionLabel } from "./labels.js";
 import {
-  applyQueryTransformRowResult,
   applyRetrievalSettings,
-  collapseOtherRows,
   dismissWelcome,
   getWpConfig,
-  queryTransformRowState,
-  renderQueryTransformSection,
   resolveWpId,
   retrieverDescriptors,
   syncCollectionWithPrompt,
-  updateQueryTransformRowSelectionUi,
 } from "./main.js";
 import {
   applyPlaceholderSelections,
@@ -77,6 +72,13 @@ import {
   syncProviderOptionsToWp,
   updateCustomModelVisibility,
 } from "./providers.js";
+import {
+  applyQueryTransformRowResult,
+  collapseOtherRows,
+  queryTransformRowState,
+  renderQueryTransformSection,
+  updateQueryTransformRowSelectionUi,
+} from "./query-transform.js";
 import {
   bindHistorySharePanel,
   bindNoteField,

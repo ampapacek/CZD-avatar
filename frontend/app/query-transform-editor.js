@@ -2,7 +2,7 @@
 // dialog, with saving and deleting.
 import { escapeHtml, safeJson } from "../util.js";
 import { llmUnlockPassword } from "./dom.js";
-import { clearAppliedQueryTransform, getWpConfigs, renderQueryTransformSection } from "./main.js";
+import { getWpConfigs } from "./main.js";
 import { savePromptMidEdit, setPromptPresetStatus } from "./prompt-editor.js";
 import {
   activePromptPresetId,
@@ -13,6 +13,7 @@ import {
   isUnshadowedBuiltInPromptPreset,
 } from "./prompt-presets.js";
 import { adminPasswordHeaders } from "./provider-settings.js";
+import { clearAppliedQueryTransform, renderQueryTransformSection } from "./query-transform.js";
 import { appState } from "./state.js";
 
 const queryTransformEnabledToggle = document.querySelector("#queryTransformEnabledToggle");

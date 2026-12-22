@@ -17,17 +17,11 @@ import {
   systemPrompt,
   userPromptTemplate,
 } from "./dom.js";
-import {
-  clearAppliedQueryTransform,
-  getWpConfig,
-  getWpConfigs,
-  renderQueryTransformSection,
-  resolveWpId,
-  syncCollectionWithPrompt,
-} from "./main.js";
+import { getWpConfig, getWpConfigs, resolveWpId, syncCollectionWithPrompt } from "./main.js";
 import { renderInlinePlaceholderDefs } from "./placeholder-editor.js";
 import { renderPlaceholderControls, updatePromptTemplateWarning } from "./placeholders.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
+import { clearAppliedQueryTransform, renderQueryTransformSection } from "./query-transform.js";
 import { appState } from "./state.js";
 
 const promptNameField = document.querySelector("#promptNameField");
