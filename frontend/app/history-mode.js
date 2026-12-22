@@ -35,8 +35,8 @@ import {
   renderConversationWorkspace,
   renderHistory,
   selectedShareIds,
-  setHistoryShareStatus,
 } from "./main.js";
+import { setHistoryShareStatus } from "./sharing.js";
 import { appState } from "./state.js";
 import {
   openStorageDialog,

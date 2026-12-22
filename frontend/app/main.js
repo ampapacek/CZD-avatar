@@ -1,4 +1,3 @@
-import { defaultAuthorName } from "../account.js";
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
 import { answerForCopy } from "../answer-export.js";
 import { createCitationReturn } from "../citation-return.js";
@@ -87,7 +86,6 @@ import {
 } from "../util.js";
 import {
   accountIsAdmin,
-  accountRequest,
   applyAccount,
   currentAccount,
   handleAccountResponse,
@@ -135,6 +133,7 @@ import {
   retrievalOptionsBox,
   retrieveButton,
   settingsDialog,
+  shareAnswerButton,
   shareSelectedLinkButton,
   shareSelectedListedButton,
   sourcesEl,
@@ -146,10 +145,8 @@ import {
   wpSelect,
 } from "./dom.js";
 import {
-  findHistoryEntry,
   getConversationEntries,
   getHistoryEntries,
-  mutateLocalHistoryEntry,
   sanitizeHistorySettings,
   saveHistoryEntry,
   setConversationEntries,
@@ -163,6 +160,29 @@ import {
   renderHistoryBrowserNotice,
 } from "./history-mode.js";
 import { collectionLabel } from "./labels.js";
+import {
+  fetchSharedItemFromUrl,
+  initSharedHistory,
+  loadSharedHistory,
+  openSharedItemFromUrl,
+  renderSharedHistory,
+} from "./shared-history.js";
+import {
+  bindHistorySharePanel,
+  bindNoteField,
+  getLocalAuthorName,
+  initSharing,
+  refreshLocalSharedEntry,
+  renderAnswerShare,
+  renderAuthorName,
+  renderHistorySharePanel,
+  renderHistoryShareToggle,
+  renderNoteField,
+  saveAccountAuthorName,
+  saveHistoryEntryNote,
+  setHistoryShareStatus,
+  syncedSharedIds,
+} from "./sharing.js";
 import { APP_MODE_CONVERSATION, APP_MODE_SINGLE, appState } from "./state.js";
 import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 
@@ -308,8 +328,6 @@ const sourcesReopenCount = document.querySelector("#sourcesReopenCount");
 const answerActions = document.querySelector("#answerActions");
 const copyAnswerStatus = document.querySelector("#copyAnswerStatus");
 const continueInConversationButton = document.querySelector("#continueInConversationButton");
-const shareAnswerButton = document.querySelector("#shareAnswerButton");
-const answerSharePanel = document.querySelector("#answerSharePanel");
 const retrievalQueryInfo = document.querySelector("#retrievalQueryInfo");
 const retrievalQueryText = document.querySelector("#retrievalQueryText");
 const baselineColumnEl = document.querySelector("#baselineColumn");
@@ -323,9 +341,6 @@ const clearHistoryButton = document.querySelector("#clearHistoryButton");
 const closeHistoryButton = document.querySelector("#closeHistoryButton");
 const historyTabMine = document.querySelector("#historyTabMine");
 const historyTabShared = document.querySelector("#historyTabShared");
-const historyAuthorName = document.querySelector("#historyAuthorName");
-const historyAuthorNameLabel = document.querySelector("#historyAuthorNameLabel");
-const historyShareStatus = document.querySelector("#historyShareStatus");
 const historyBatchBar = document.querySelector("#historyBatchBar");
 const historyBatchCount = document.querySelector("#historyBatchCount");
 const historySelectShownButton = document.querySelector("#historySelectShownButton");
@@ -393,8 +408,6 @@ const helpDialog = document.querySelector("#helpDialog");
 const closeHelpButton = document.querySelector("#closeHelpButton");
 const themeToggle = document.querySelector("#themeToggle");
 const themeToggleLabel = document.querySelector("#themeToggleLabel");
-// Display name attached to items this browser shares to /shared-history.
-const AUTHOR_NAME_STORAGE_KEY = "czdemos4ai-author-name";
 
 installAnalyticsFetch({ onResponse: handleAccountResponse });
 
@@ -424,8 +437,6 @@ const CUSTOM_MODEL_VALUE = "__custom__";
 // History dialog tab ("mine" = local localStorage, "shared" = server) plus the
 // state backing the Shared tab and the local multi-select-to-share flow.
 export let activeHistoryTab = "mine";
-let selectedSharedId = null;
-let sharedHistoryItems = [];
 // Batch mode shows the row checkboxes and the batch bar; off by default, since
 // most sharing is one item at a time from its detail.
 let historyBatchMode = false;
@@ -482,11 +493,11 @@ function getWpConfigs() {
   return Array.isArray(appState.appSettings.wps) ? appState.appSettings.wps : [];
 }
 
-function getWpConfig(wpId) {
+export function getWpConfig(wpId) {
   return getWpConfigs().find((wp) => wp.id === wpId) || null;
 }
 
-function resolveWpId(wpId) {
+export function resolveWpId(wpId) {
   const configs = getWpConfigs();
   if (configs.some((wp) => wp.id === wpId)) {
     return wpId;
@@ -1110,7 +1121,7 @@ function restorePromptSettings(settings) {
 // Switch the active work package: pick its default collection and prompt, which
 // in turn loads the WP's length definitions and re-renders the WP-filtered
 // prompt options. Pass explicit ids when restoring a saved conversation.
-function selectWp(wpId, { promptId, collectionId } = {}) {
+export function selectWp(wpId, { promptId, collectionId } = {}) {
   const previousWpId = appState.activeWpId;
   const questionSnapshot = question.value;
   const questionRevisionSnapshot = appState.questionEditRevision;
@@ -1905,7 +1916,7 @@ historyButton.addEventListener("click", () => {
 });
 // On a narrow screen the list and the detail are two screens and the filters
 // fold away behind one button; on a wide one the CSS ignores both states.
-function showHistoryPane(pane) {
+export function showHistoryPane(pane) {
   historyDialog.dataset.pane = pane === "detail" ? "detail" : "list";
   if (pane === "detail") {
     historyDetail.scrollTop = 0;
@@ -1927,9 +1938,8 @@ historyBackButton?.addEventListener("click", () => {
 closeHistoryButton.addEventListener("click", () => {
   historyDialog.close();
 });
-historyDialog.addEventListener("close", clearSharedItemLinkFromUrl);
-// Notes and share state may have changed in the dialog.
-historyDialog.addEventListener("close", () => renderAnswerShare());
+initSharedHistory();
+initSharing();
 historyDialog.addEventListener("click", (event) => {
   if (event.target === historyDialog) {
     historyDialog.close();
@@ -1954,18 +1964,9 @@ historyFilterText?.addEventListener("input", () => {
 });
 historyTabMine.addEventListener("click", () => setHistoryTab("mine"));
 historyTabShared.addEventListener("click", () => setHistoryTab("shared"));
-historyAuthorName.addEventListener("click", () => {
-  const input = window.prompt("Jméno pro sdílení:", getAuthorName());
-  if (input !== null) {
-    setAuthorName(input);
-    renderAuthorName();
-  }
-});
 historyBatchToggle?.addEventListener("click", () => {
   setHistoryBatchMode(!historyBatchMode);
 });
-shareSelectedListedButton?.addEventListener("click", () => shareSelectedEntries("listed"));
-shareSelectedLinkButton?.addEventListener("click", () => shareSelectedEntries("link"));
 historySelectShownButton?.addEventListener("click", () => {
   const shownIds = applyHistoryFilters(getHistoryEntries()).filtered.map((entry) => entry.id);
   const allSelected = shownIds.length > 0 && shownIds.every((id) => selectedShareIds.has(id));
@@ -5236,7 +5237,7 @@ function createLocalPromptPresetId() {
 
 // The typed shared admin password for a request without a body. It goes in a
 // header, never the URL, which ends up in access logs.
-function adminPasswordHeaders() {
+export function adminPasswordHeaders() {
   const password = llmUnlockPassword.value.trim();
   return password ? { "X-Admin-Password": password } : {};
 }
@@ -5780,14 +5781,6 @@ continueInConversationButton?.addEventListener("click", () => {
   continueInConversation();
 });
 
-shareAnswerButton?.addEventListener("click", () => {
-  appState.answerSharePanelOpen = !appState.answerSharePanelOpen;
-  renderAnswerShare();
-  if (appState.answerSharePanelOpen) {
-    answerSharePanel?.querySelector("[data-note-input]")?.focus();
-  }
-});
-
 answerActions?.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-copy-scope='main']");
   if (!button) {
@@ -5809,7 +5802,7 @@ toggleBaselineBtn.addEventListener("click", () => {
 // followed by a key of the cited sources.
 let copyStatusTimer = null;
 
-function showCopyStatus(statusEl, message, isError = false) {
+export function showCopyStatus(statusEl, message, isError = false) {
   if (!statusEl) {
     return;
   }
@@ -5853,88 +5846,6 @@ function updateAnswerActions() {
   if (shareAnswerButton) {
     shareAnswerButton.hidden = appState.currentAnswerHistoryId === null;
   }
-}
-
-// The "Sdílet" toggle beside the copy buttons and the panel it opens, used by
-// the main answer (with the note inside the panel) and the History detail
-// (which keeps its note in its own block). An already shared item opens the
-// same panel, showing how it is shared, its link and the way back.
-const SHARE_ICON_SVG = `<svg class="share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
-
-function shareToggleLabel(entry) {
-  if (!entry?.shared_id) {
-    return "Sdílet";
-  }
-  return entry.shared_visibility === "link" ? "Sdíleno odkazem" : "Sdíleno";
-}
-
-function shareToggleContent(entry) {
-  return `${SHARE_ICON_SVG}<span>${shareToggleLabel(entry)}</span>`;
-}
-
-function renderSharePanelContent(entry, { withNote }) {
-  return `
-    ${
-      withNote
-        ? `<div class="answer-share-note">
-            <h4>Poznámka</h4>
-            ${renderNoteField(entry.note, entry.note_edited_at, "Volitelná poznámka, sdílí se s odpovědí…")}
-          </div>`
-        : ""
-    }
-    ${
-      entry.shared_id
-        ? renderShareState(entry.shared_id, entry.shared_visibility)
-        : `<div class="answer-share-actions">${renderShareButtons()}</div>
-           <p class="field-note">${SHARE_VISIBILITY_HINT}</p>`
-    }
-    <p class="share-status" data-share-status role="status" aria-live="polite"></p>
-  `;
-}
-
-// `rerender` redraws the panel after a share action and returns it, so the
-// outcome message lands in the redrawn panel's status line.
-function bindSharePanel(panel, entry, { withNote, rerender }) {
-  const status = (container) => container?.querySelector("[data-share-status]");
-  if (withNote) {
-    bindNoteField(panel, (note) => saveHistoryEntryNote(entry.id, note));
-  }
-  bindSharedLinkRow(panel);
-  bindShareActions(panel, {
-    entryId: entry.id,
-    setStatus: (message) => setInlineStatus(status(panel), message),
-    onChange: (message, isError) => {
-      setInlineStatus(status(rerender()), message, isError);
-    },
-  });
-}
-
-// Share panel under the main answer: the note and the same share controls as the
-// history detail, so a fresh answer can be shared without opening the dialog.
-function renderAnswerShare() {
-  const entry = appState.currentAnswerHistoryId === null ? null : findHistoryEntry(appState.currentAnswerHistoryId);
-  if (shareAnswerButton) {
-    shareAnswerButton.hidden = !entry;
-    shareAnswerButton.innerHTML = shareToggleContent(entry);
-    shareAnswerButton.classList.toggle("is-shared", Boolean(entry?.shared_id));
-    shareAnswerButton.setAttribute("aria-expanded", entry && appState.answerSharePanelOpen ? "true" : "false");
-  }
-  if (!answerSharePanel) {
-    return;
-  }
-  answerSharePanel.hidden = !entry || !appState.answerSharePanelOpen;
-  if (answerSharePanel.hidden) {
-    answerSharePanel.innerHTML = "";
-    return;
-  }
-  answerSharePanel.innerHTML = renderSharePanelContent(entry, { withNote: true });
-  bindSharePanel(answerSharePanel, entry, {
-    withNote: true,
-    rerender: () => {
-      renderAnswerShare();
-      return answerSharePanel;
-    },
-  });
 }
 
 function renderAnswer(text) {
@@ -6605,7 +6516,7 @@ function continuationFromStoredEntry(entry) {
   });
 }
 
-function continueStoredEntryInConversation(entry) {
+export function continueStoredEntryInConversation(entry) {
   const continued = continueInConversation(continuationFromStoredEntry(entry), (message) =>
     setHistoryShareStatus(message, "error"),
   );
@@ -6614,7 +6525,7 @@ function continueStoredEntryInConversation(entry) {
   }
 }
 
-function continueStoredEntryButton(entry) {
+export function continueStoredEntryButton(entry) {
   return continuationFromStoredEntry(entry)
     ? `<button id="continueHistoryButton" type="button" title="Založí konverzaci z této otázky a odpovědi, s nastavením, se kterým vznikla.">Pokračovat v konverzaci</button>`
     : "";
@@ -8197,7 +8108,7 @@ function formatTimingLabel(doneData, modelLabel) {
 // --- History filter bar --------------------------------------------------------
 // One filter state serves both tabs. The WP filter is reset to the active WP each
 // time the dialog opens; "" in any field means "any".
-const historyFilters = { wp: "", text: "", author: "", prompt: "", model: "", period: "all", groupBy: "none" };
+export const historyFilters = { wp: "", text: "", author: "", prompt: "", model: "", period: "all", groupBy: "none" };
 const collapsedHistoryGroups = new Set();
 const HISTORY_GROUP_LABELS = { none: "Neseskupovat", day: "Podle dne", question: "Podle otázky", author: "Podle autora", prompt: "Podle profilu", model: "Podle modelu" };
 const HISTORY_PERIOD_LABELS = { all: "Kdykoli", today: "Dnes", "7d": "Posledních 7 dní", "30d": "Posledních 30 dní" };
@@ -8237,7 +8148,7 @@ function fillHistoryFilterSelect(select, values, allLabel, field) {
 
 // Rebuilds the bar's options from the current tab's items (author/prompt/model
 // offer only values present in the selected WP), then filters and groups.
-function applyHistoryFilters(items) {
+export function applyHistoryFilters(items) {
   const shared = activeHistoryTab === "shared";
   if (historyFilterWp) {
     historyFilterWp.innerHTML = getWpConfigs()
@@ -8291,7 +8202,7 @@ function applyHistoryFilters(items) {
   return { filtered, groups };
 }
 
-function renderHistoryGroups(groups, rowHtml) {
+export function renderHistoryGroups(groups, rowHtml) {
   if (groups.length === 1 && !groups[0].label) {
     return groups[0].items.map(rowHtml).join("");
   }
@@ -8309,7 +8220,7 @@ function renderHistoryGroups(groups, rowHtml) {
 }
 
 // Collapsed groups stay collapsed across the re-render a row click causes.
-function bindHistoryGroupToggles() {
+export function bindHistoryGroupToggles() {
   for (const details of historyList.querySelectorAll(".history-group")) {
     details.addEventListener("toggle", () => {
       if (details.open) {
@@ -8397,7 +8308,7 @@ export function renderHistory() {
   renderHistoryDetail(selectedEntry);
 }
 
-function renderHistoryRowNote(note) {
+export function renderHistoryRowNote(note) {
   const text = String(note || "").trim();
   return text ? `<span class="history-row-note">${escapeHtml(shortenText(text, 90))}</span>` : "";
 }
@@ -8432,140 +8343,9 @@ function updateHistoryBatchBar(filtered = null) {
   historySelectShownButton.disabled = filtered.length === 0;
 }
 
-// --- Feature 3: shared history -------------------------------------------------
-
-function getLocalAuthorName() {
-  try {
-    return (localStorage.getItem(AUTHOR_NAME_STORAGE_KEY) || "").trim();
-  } catch {
-    return "";
-  }
-}
-
-// With an account the name is kept with the account; until it is set, the
-// name typed in this browser before, or the part of the email before the @.
-function getAuthorName() {
-  if (historyModeChoiceAvailable()) {
-    return currentAccount.user.author_name || getLocalAuthorName() || defaultAuthorName(currentAccount.user.email);
-  }
-  return getLocalAuthorName();
-}
-
-function saveAccountAuthorName(name) {
-  currentAccount.user.author_name = name || null;
-  accountRequest("me/prefs", { method: "PUT", body: { author_name: name } }).catch((error) => {
-    setHistoryShareStatus(`Jméno pro sdílení se nepodařilo uložit k účtu: ${error.message}`, "error");
-  });
-}
-
-function setAuthorName(name) {
-  const clean = String(name || "").trim();
-  if (historyModeChoiceAvailable()) {
-    saveAccountAuthorName(clean);
-  }
-  try {
-    if (clean) {
-      localStorage.setItem(AUTHOR_NAME_STORAGE_KEY, clean);
-    } else {
-      localStorage.removeItem(AUTHOR_NAME_STORAGE_KEY);
-    }
-  } catch {
-    // localStorage may be unavailable; the name simply won't persist.
-  }
-  return clean;
-}
-
-// Returns the stored author name, prompting once (and persisting) when empty.
-function ensureAuthorName() {
-  let name = getAuthorName();
-  if (!name) {
-    const input = window.prompt("Pod jakým jménem chceš sdílet? (zobrazí se ostatním)", "");
-    name = setAuthorName(input || "");
-  }
-  return name;
-}
-
-function renderAuthorName() {
-  if (!historyAuthorNameLabel) {
-    return;
-  }
-  const name = getAuthorName();
-  historyAuthorNameLabel.textContent = name || "nastavit jméno";
-}
-
-export function setHistoryShareStatus(message, variant = "") {
-  if (!historyShareStatus) {
-    return;
-  }
-  historyShareStatus.textContent = message || "";
-  historyShareStatus.classList.toggle("success", variant === "success");
-  historyShareStatus.classList.toggle("error", variant === "error");
-}
-
-function updateLocalHistoryEntryNote(id, note) {
-  mutateLocalHistoryEntry(id, (entry) => {
-    entry.note = String(note || "");
-  });
-}
-
-// The local entry records what the server holds, so its detail and the main
-// page can show the share state without a round trip.
-function markLocalEntryShared(id, item) {
-  mutateLocalHistoryEntry(id, (entry) => {
-    entry.shared_id = item.id;
-    entry.shared_visibility = item.visibility;
-    entry.note_edited_at = item.note_edited_at || null;
-  });
-}
-
-// A shared entry has one note: the local entry mirrors the item it was shared
-// as. Returns whether any local entry changed.
-function syncLocalEntriesFromSharedItem(item) {
-  const history = getHistoryEntries();
-  let changed = false;
-  for (const entry of history) {
-    if (entry.shared_id !== item.id) {
-      continue;
-    }
-    const next = {
-      note: item.note || "",
-      note_edited_at: item.note_edited_at || null,
-      shared_visibility: item.visibility,
-    };
-    for (const [key, value] of Object.entries(next)) {
-      if ((entry[key] ?? null) !== value) {
-        entry[key] = value;
-        changed = true;
-      }
-    }
-  }
-  if (changed) {
-    saveHistoryEntriesSafely(history);
-  }
-  return changed;
-}
-
-// When a shared item is unshared, drop the share marker from any local entry
-// that referenced it. The note stays: it is the entry's own note too.
-function clearLocalSharedMarker(sharedId) {
-  const history = getHistoryEntries();
-  let changed = false;
-  for (const entry of history) {
-    if (entry.shared_id === sharedId) {
-      delete entry.shared_id;
-      delete entry.shared_visibility;
-      delete entry.note_edited_at;
-      changed = true;
-    }
-  }
-  if (changed) {
-    saveHistoryEntriesSafely(history);
-  }
-}
-
 // `loadShared: false` switches to the Shared tab without fetching the list, for
 // a caller that renders what it already has and loads the list itself.
-function setHistoryTab(tab, { loadShared = true } = {}) {
+export function setHistoryTab(tab, { loadShared = true } = {}) {
   activeHistoryTab = tab === "shared" ? "shared" : "mine";
   const mine = activeHistoryTab === "mine";
   showHistoryPane("list");
@@ -8587,707 +8367,9 @@ function setHistoryTab(tab, { loadShared = true } = {}) {
   }
 }
 
-async function fetchSharedHistory() {
-  // The owner id brings back this browser's own link-only items too.
-  const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const response = await fetch(`shared-history?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error("Nepodařilo se načíst sdílenou historii.");
-  }
-  const data = await safeJson(response);
-  return Array.isArray(data) ? data : [];
-}
-
-// Fetches the server list into sharedHistoryItems. Only touches the dialog DOM
-// while the Shared tab is active, so it can be called as a background refresh
-// after a share/unshare done from the Moje historie tab.
-async function loadSharedHistory() {
-  // Items already on screen (a linked item, or an earlier load) stay usable
-  // while the fresh list arrives.
-  if (activeHistoryTab === "shared" && !sharedHistoryItems.length) {
-    historyList.innerHTML = `<p class="history-empty">Načítám sdílené položky…</p>`;
-  }
-  try {
-    sharedHistoryItems = withLinkedSharedItem(await fetchSharedHistory());
-  } catch (error) {
-    sharedHistoryItems = withLinkedSharedItem([]);
-    if (activeHistoryTab === "shared") {
-      if (sharedHistoryItems.length) {
-        renderSharedHistory();
-        setHistoryShareStatus(error.message, "error");
-      } else {
-        historyList.innerHTML = `<p class="history-empty">${escapeHtml(error.message)}</p>`;
-        historyDetail.innerHTML = `<p class="history-empty">Zkus to prosím načíst znovu.</p>`;
-      }
-    }
-    return;
-  }
-  if (activeHistoryTab === "shared") {
-    renderSharedHistory();
-  }
-}
-
-function renderSharedHistory() {
-  const { filtered, groups } = applyHistoryFilters(sharedHistoryItems);
-  if (!filtered.length) {
-    historyList.innerHTML = sharedHistoryItems.length
-      ? `<p class="history-empty">Filtru neodpovídá žádná položka.</p>`
-      : `<p class="history-empty">Zatím nikdo nic nesdílel.</p>`;
-    historyDetail.innerHTML = `<p class="history-empty">Zatím tu nejsou žádné sdílené položky.</p>`;
-    return;
-  }
-  if (!filtered.some((item) => item.id === selectedSharedId)) {
-    selectedSharedId = filtered[0].id;
-  }
-  historyList.innerHTML = renderHistoryGroups(
-    groups,
-    (item) => `
-        <div class="history-row">
-          <button class="history-item ${item.id === selectedSharedId ? "active" : ""}" type="button" data-shared-id="${escapeHtml(item.id)}">
-            <strong>${escapeHtml(item.question)}</strong>
-            <span>${escapeHtml(item.author_name || "Anonym")} · ${item.mode === "retrieve" ? "Pouze zdroje" : "Odpověď"} · ${item.source_count} zdrojů${item.visibility === "link" ? ` · <span class="history-shared-badge">Jen odkazem</span>` : ""}</span>
-            ${renderHistoryRowNote(item.note)}
-            <span>${formatHistoryTime(item.shared_at)}</span>
-          </button>
-        </div>
-      `,
-  );
-  bindHistoryGroupToggles();
-
-  for (const button of historyList.querySelectorAll(".history-item")) {
-    button.addEventListener("click", () => {
-      selectedSharedId = button.dataset.sharedId;
-      renderSharedHistory();
-      showHistoryPane("detail");
-    });
-  }
-
-  const selected = filtered.find((item) => item.id === selectedSharedId) || filtered[0];
-  renderSharedHistoryDetail(selected);
-}
-
-// The owner (this browser) or an admin may unshare an item.
-function sharedItemManageable(item) {
-  // llmModelsUnlocked: a verified shared password or a logged-in admin account.
-  return Boolean(item.mine) || appState.llmModelsUnlocked;
-}
-
-// The Shared detail's card: who shared it, how, their note and a copy-link
-// button. The owner (or admin) can expand it to edit the note, see the raw
-// link and change or cancel the sharing; the choice is kept across items.
-let sharedCardExpanded = false;
-
-function renderSharedItemCard(item, { canManage, expanded }) {
-  const note = String(item.note || "");
-  const linkOnly = item.visibility === "link";
-  const noteHtml = expanded
-    ? `<div class="history-shared-note-edit">${renderNoteField(note, item.note_edited_at, "Poznámka ke sdílené položce…")}</div>`
-    : note
-      ? `<p class="history-shared-note">${escapeHtml(note)}</p>${item.note_edited_at ? `<p class="note-meta">${renderNoteEdited(item.note_edited_at)}</p>` : ""}`
-      : "";
-  return `
-    <section class="history-block history-shared-meta">
-      <div class="shared-card-head">
-        <p class="history-shared-author"><span>Sdílel(a)</span> ${escapeHtml(item.author_name || "Anonym")}</p>
-        <span class="history-shared-badge">${linkOnly ? "Sdíleno jen odkazem" : "Sdíleno všem"}</span>
-        <div class="shared-card-actions">
-          <span class="copy-status" role="status" aria-live="polite"></span>
-          <button type="button" class="ghost-button" data-copy-shared-link>Kopírovat odkaz</button>
-          ${
-            canManage
-              ? `<button type="button" class="ghost-button" data-shared-card-toggle aria-expanded="${expanded}">${expanded ? "Sbalit ▴" : "Upravit ▾"}</button>`
-              : ""
-          }
-        </div>
-      </div>
-      ${noteHtml}
-      ${
-        expanded
-          ? `<div class="shared-card-manage">
-              <p class="share-state-line">${linkOnly ? "Neukazuje se v seznamu Sdílené, otevře ji jen ten, kdo má odkaz." : "Vidí ji všichni v záložce Sdílené."}</p>
-              <input type="text" class="history-link-input" readonly value="${escapeHtml(sharedItemUrl(item.id))}" aria-label="Odkaz na sdílenou položku" />
-              <div class="share-state-actions">
-                <button type="button" class="ghost-button" data-share-action="visibility" data-visibility="${linkOnly ? "listed" : "link"}">${
-                  linkOnly ? "Zobrazit všem ve Sdílených" : "Skrýt ze Sdílených (jen odkazem)"
-                }</button>
-                <button type="button" class="ghost-button history-unshare" data-share-action="unshare">Zrušit sdílení</button>
-              </div>
-            </div>`
-          : ""
-      }
-    </section>
-  `;
-}
-
-function bindCopySharedLinkButton(container, sharedId) {
-  const button = container?.querySelector("[data-copy-shared-link]");
-  if (!button) {
-    return;
-  }
-  const status = container.querySelector(".copy-status");
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(sharedItemUrl(sharedId));
-      showCopyStatus(status, "Odkaz zkopírován.");
-    } catch {
-      showCopyStatus(status, `Zkopíruj odkaz ručně: ${sharedItemUrl(sharedId)}`, true);
-    }
-  });
-}
-
-function renderSharedHistoryDetail(item) {
-  const canManage = sharedItemManageable(item);
-  const expanded = canManage && sharedCardExpanded;
-  // The copy buttons read the entry on display from here.
-  appState.historyDetailEntry = item;
-  historyDetail.innerHTML = `
-    <div class="history-detail-header">
-      <div>
-        <h3>${escapeHtml(item.question)}</h3>
-        <p>${item.mode === "retrieve" ? "Pouze vyhledání zdrojů" : "Vygenerovaná odpověď"} · ${item.created_at ? `vygenerováno ${formatHistoryTime(item.created_at)} · ` : ""}sdíleno ${formatHistoryTime(item.shared_at)}</p>
-      </div>
-      <div class="history-detail-actions">
-        <button id="reuseSharedButton" type="button">Načíst do formuláře</button>
-        ${continueStoredEntryButton(item)}
-      </div>
-    </div>
-    ${renderHistoryQueryTransform(item)}
-    ${renderSharedItemCard(item, { canManage, expanded })}
-    ${renderHistorySettings(item)}
-    ${renderHistoryAnswer(item)}
-    ${renderHistoryDocuments(item)}
-  `;
-
-  historyDetail.querySelector("#reuseSharedButton")?.addEventListener("click", () => {
-    // Shared items share the local entry shape, so the same restore path works.
-    applyHistoryEntryToForm(item);
-    historyDialog.close();
-  });
-  historyDetail
-    .querySelector("#continueHistoryButton")
-    ?.addEventListener("click", () => continueStoredEntryInConversation(item));
-  historyDetail.querySelector("[data-shared-card-toggle]")?.addEventListener("click", () => {
-    sharedCardExpanded = !sharedCardExpanded;
-    renderSharedHistoryDetail(item);
-  });
-  bindCopySharedLinkButton(historyDetail.querySelector(".shared-card-head"), item.id);
-  bindSharedLinkRow(historyDetail);
-  bindShareActions(historyDetail, {
-    sharedId: item.id,
-    setStatus: (message) => setHistoryShareStatus(message),
-    onChange: (message, isError) => {
-      setHistoryShareStatus(message, isError ? "error" : "success");
-      renderSharedHistory();
-    },
-  });
-  bindNoteField(historyDetail, async (value) => {
-    try {
-      const updated = await updateSharedItem(item.id, { note: value });
-      // Keep the item on display in step, so collapsing the card shows the new text.
-      item.note = value;
-      item.note_edited_at = updated.note_edited_at;
-      return { message: "Uloženo.", noteEditedAt: updated.note_edited_at };
-    } catch (error) {
-      return { message: error.message, error: true, noteEditedAt: item.note_edited_at };
-    }
-  });
-
-  mountHistoryDetailSources(item);
-}
-
-// --- Shared item links ---------------------------------------------------------
-// `?shared=<id>` opens the history dialog on that item. Link-only items are not
-// in the fetched list, so the one opened by link is kept and merged back in.
-const SHARED_ITEM_URL_PARAM = "shared";
-let linkedSharedItem = null;
-
-function sharedItemUrl(sharedId) {
-  const url = new URL(window.location.href);
-  url.search = "";
-  url.hash = "";
-  url.searchParams.set(SHARED_ITEM_URL_PARAM, sharedId);
-  return url.toString();
-}
-
-function withLinkedSharedItem(items) {
-  if (!linkedSharedItem || items.some((item) => item.id === linkedSharedItem.id)) {
-    return items;
-  }
-  return [...items, linkedSharedItem].sort((a, b) =>
-    String(b.shared_at || "").localeCompare(String(a.shared_at || "")),
-  );
-}
-
-// A read-only field holds the URL so it can still be selected by hand where the
-// clipboard API is unavailable (plain-HTTP deployments).
-function renderSharedLinkRow(sharedId) {
-  return `
-    <div class="history-link-row">
-      <input type="text" class="history-link-input" readonly value="${escapeHtml(sharedItemUrl(sharedId))}" aria-label="Odkaz na sdílenou položku" />
-      <button type="button" class="ghost-button" data-copy-shared-link>Kopírovat odkaz</button>
-      <span class="copy-status" role="status" aria-live="polite"></span>
-    </div>
-  `;
-}
-
-function bindSharedLinkRow(container) {
-  const row = container.querySelector(".history-link-row");
-  if (!row) {
-    return;
-  }
-  const input = row.querySelector(".history-link-input");
-  const status = row.querySelector(".copy-status");
-  input.addEventListener("focus", () => input.select());
-  row.querySelector("[data-copy-shared-link]").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(input.value);
-      showCopyStatus(status, "Odkaz zkopírován.");
-    } catch {
-      input.focus();
-      input.select();
-      showCopyStatus(status, "Zkopíruj odkaz ručně (Ctrl+C).", true);
-    }
-  });
-}
-
-function clearSharedItemLinkFromUrl() {
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has(SHARED_ITEM_URL_PARAM)) {
-    return;
-  }
-  url.searchParams.delete(SHARED_ITEM_URL_PARAM);
-  window.history.replaceState(null, "", url.toString());
-}
-
-// Started at page load, alongside loadSettings: a `?shared=<id>` link shows its
-// item as soon as the item arrives, not after everything else the page loads.
-// Null when the URL carries no shared id.
-function fetchSharedItemFromUrl() {
-  const sharedId = new URLSearchParams(window.location.search).get(SHARED_ITEM_URL_PARAM);
-  if (!sharedId) {
-    return null;
-  }
-  return fetch(`shared-history/${encodeURIComponent(sharedId)}?${ownerQuery()}`).then((response) => {
-    if (!response.ok) {
-      throw new Error(
-        response.status === 404
-          ? "Sdílená položka z odkazu neexistuje (možná bylo sdílení zrušeno)."
-          : "Sdílenou položku z odkazu se nepodařilo načíst.",
-      );
-    }
-    return response.json();
-  });
-}
-
-// The dialog opens at once and shows the item alone. Before settings no WP is
-// known (every entry resolves to none), so the filter starts on all of them.
-// Everything that needs settings waits for them: the WP switch (applied after
-// loadSettings, so it cannot overwrite it), the admin's manage rights, and the
-// full shared list, which then loads in the background around the item.
-async function openSharedItemFromUrl(itemRequest, settingsReady) {
-  if (!itemRequest) {
-    return;
-  }
-  renderAuthorName();
-  historyDialog.showModal();
-  setHistoryTab("shared", { loadShared: false });
-  historyList.innerHTML = `<p class="history-empty">Načítám sdílenou položku…</p>`;
-  historyDetail.innerHTML = "";
-  let item = null;
-  let itemError = null;
-  try {
-    item = await itemRequest;
-  } catch (error) {
-    itemError = error;
-  }
-  if (item) {
-    linkedSharedItem = item;
-    selectedSharedId = item.id;
-    sharedHistoryItems = withLinkedSharedItem(sharedHistoryItems);
-    historyFilters.wp = "";
-    if (activeHistoryTab === "shared") {
-      renderSharedHistory();
-      // The link is for this one item, so a narrow screen opens on it.
-      showHistoryPane("detail");
-    }
-  } else if (activeHistoryTab === "shared") {
-    setHistoryShareStatus(itemError.message, "error");
-  }
-  try {
-    await settingsReady;
-  } catch {
-    // loadSettings reports its own failure on the page.
-    return;
-  }
-  let switchedWpId = null;
-  if (item) {
-    const itemWpId = item.settings?.wp_id;
-    if (itemWpId && resolveWpId(itemWpId) === itemWpId && itemWpId !== appState.activeWpId) {
-      selectWp(itemWpId);
-      switchedWpId = itemWpId;
-    }
-  }
-  historyFilters.wp = appState.activeWpId;
-  if (activeHistoryTab !== "shared") {
-    return;
-  }
-  if (item) {
-    // Re-render with settings in: WP labels in the filter bar, admin rights.
-    renderSharedHistory();
-  }
-  if (switchedWpId) {
-    setHistoryShareStatus(
-      `Položka je z oblasti ${getWpConfig(switchedWpId)?.label || switchedWpId}, oblast byla přepnuta.`,
-    );
-  }
-  loadSharedHistory();
-}
-
-async function shareHistoryEntry(entry, authorName, visibility) {
-  const payload = {
-    owner_id: getBrowserOwnerId(),
-    author_name: authorName,
-    note: entry.note || "",
-    question: entry.question || "",
-    answer: entry.answer || "",
-    reasoning: entry.reasoning || "",
-    mode: entry.mode || "",
-    settings: entry.settings || {},
-    sources: entry.sources || [],
-    retrieved_chunks: entry.retrieved_chunks || [],
-    source_count: entry.sourceCount || 0,
-    created_at: entry.createdAt || "",
-    model_used: entry.model_used || null,
-    upstream_model: entry.upstream_model || null,
-    response_time_seconds: entry.response_time_seconds ?? null,
-    token_budget: entry.token_budget || null,
-    visibility: visibility === "link" ? "link" : "listed",
-  };
-  const response = await fetch("shared-history", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await safeJson(response);
-  if (!response.ok) {
-    throw new Error(data.detail || "Sdílení položky selhalo.");
-  }
-  return data;
-}
-
-function requireAuthorName() {
-  const authorName = ensureAuthorName();
-  renderAuthorName();
-  if (!authorName) {
-    throw new Error("Pro sdílení je potřeba zadat jméno.");
-  }
-  return authorName;
-}
-
-// Shares one local entry and records the result on it. The Shared-tab cache is
-// refreshed in the background.
-async function shareLocalEntry(entryId, visibility) {
-  const entry = findHistoryEntry(entryId);
-  if (!entry) {
-    throw new Error("Položka už v historii není.");
-  }
-  if (entry.shared_id) {
-    return null;
-  }
-  const stored = await shareHistoryEntry(entry, requireAuthorName(), visibility);
-  markLocalEntryShared(entry.id, stored);
-  loadSharedHistory();
-  return stored;
-}
-
-// PATCH a shared item (visibility and/or note) and mirror the result into the
-// local entries, the Shared-tab cache and the item opened by link.
-async function updateSharedItem(sharedId, changes) {
-  const response = await fetch(`shared-history/${encodeURIComponent(sharedId)}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...changes,
-      owner_id: getBrowserOwnerId(),
-      admin_password: llmUnlockPassword.value.trim(),
-    }),
-  });
-  const data = await safeJson(response);
-  if (response.status === 404) {
-    clearLocalSharedMarker(sharedId);
-    throw new Error("Sdílená položka už neexistuje (sdílení bylo zrušeno).");
-  }
-  if (!response.ok) {
-    throw new Error(data.detail || "Uložení sdílené položky selhalo.");
-  }
-  syncLocalEntriesFromSharedItem(data);
-  if (linkedSharedItem?.id === data.id) {
-    linkedSharedItem = data;
-  }
-  sharedHistoryItems = sharedHistoryItems.map((item) => (item.id === data.id ? data : item));
-  return data;
-}
-
-async function deleteSharedItem(sharedId) {
-  const params = new URLSearchParams({ owner_id: getBrowserOwnerId() });
-  const response = await fetch(`shared-history/${encodeURIComponent(sharedId)}?${params.toString()}`, {
-    method: "DELETE",
-    headers: adminPasswordHeaders(),
-  });
-  if (!response.ok && response.status !== 404) {
-    const data = await safeJson(response);
-    throw new Error(data.detail || "Zrušení sdílení selhalo.");
-  }
-  clearLocalSharedMarker(sharedId);
-  if (linkedSharedItem?.id === sharedId) {
-    linkedSharedItem = null;
-  }
-  sharedHistoryItems = sharedHistoryItems.filter((item) => item.id !== sharedId);
-  loadSharedHistory();
-}
-
-async function shareSelectedEntries(visibility) {
-  const history = getHistoryEntries();
-  const selected = history.filter((entry) => selectedShareIds.has(entry.id));
-  // Sharing an entry again would create a duplicate item.
-  const toShare = selected.filter((entry) => !entry.shared_id);
-  const alreadyShared = selected.length - toShare.length;
-  if (!toShare.length) {
-    setHistoryShareStatus(alreadyShared ? "Vybrané položky už jsou sdílené." : "");
-    return;
-  }
-  let authorName;
-  try {
-    authorName = requireAuthorName();
-  } catch (error) {
-    setHistoryShareStatus(error.message, "error");
-    return;
-  }
-  shareSelectedListedButton.disabled = true;
-  shareSelectedLinkButton.disabled = true;
-  setHistoryShareStatus(`Sdílím ${toShare.length}…`);
-  let shared = 0;
-  const failures = [];
-  for (const entry of toShare) {
-    try {
-      const stored = await shareHistoryEntry(entry, authorName, visibility);
-      markLocalEntryShared(entry.id, stored);
-      shared += 1;
-    } catch (error) {
-      failures.push(error.message);
-    }
-  }
-  selectedShareIds.clear();
-  const how = visibility === "link" ? " jen odkazem" : " všem";
-  const skipped = alreadyShared ? ` ${alreadyShared} už bylo sdíleno dřív.` : "";
-  if (failures.length) {
-    setHistoryShareStatus(`Sdíleno${how} ${shared}, selhalo ${failures.length}. ${failures[0]}${skipped}`, shared ? "" : "error");
-  } else {
-    setHistoryShareStatus(`Sdíleno${how}: ${shared}.${skipped}`, "success");
-  }
-  if (activeHistoryTab === "mine") {
-    renderHistory();
-  }
-  // Refresh the server cache so the Shared tab is up to date next time it opens.
-  await loadSharedHistory();
-}
-
-// --- Share controls --------------------------------------------------------------
-// One set of controls for the local detail, the Shared-tab detail and the
-// main-page share panel, so all three offer the same actions and wording.
-
-const SHARE_VISIBILITY_HINT =
-  "Všem: objeví se v záložce Sdílené. Jen odkazem: otevře ji jen ten, komu pošleš odkaz.";
-
-function renderShareButtons() {
-  return `
-    <button type="button" data-share-action="share" data-visibility="listed" title="Objeví se v záložce Sdílené pro všechny">Sdílet všem</button>
-    <button type="button" data-share-action="share" data-visibility="link" title="Neobjeví se v seznamu; otevře ji jen ten, komu pošleš odkaz">Sdílet jen odkazem</button>
-  `;
-}
-
-function renderShareState(sharedId, visibility, { manage = true } = {}) {
-  const linkOnly = visibility === "link";
-  return `
-    <div class="share-state">
-      <p class="share-state-line">
-        <span class="history-shared-badge">${linkOnly ? "Sdíleno jen odkazem" : "Sdíleno všem"}</span>
-        <span>${linkOnly ? "Neukazuje se v seznamu Sdílené, otevře ji jen ten, kdo má odkaz." : "Vidí ji všichni v záložce Sdílené."}</span>
-      </p>
-      ${renderSharedLinkRow(sharedId)}
-      ${
-        manage
-          ? `<div class="share-state-actions">
-              <button type="button" class="ghost-button" data-share-action="visibility" data-visibility="${linkOnly ? "listed" : "link"}">${
-                linkOnly ? "Zobrazit všem ve Sdílených" : "Skrýt ze Sdílených (jen odkazem)"
-              }</button>
-              <button type="button" class="ghost-button history-unshare" data-share-action="unshare">Zrušit sdílení</button>
-            </div>`
-          : ""
-      }
-    </div>
-  `;
-}
-
-const SHARE_ACTION_MESSAGES = {
-  listed: "Sdíleno všem.",
-  link: "Sdíleno jen odkazem. Zkopíruj odkaz a pošli ho.",
-  toListed: "Položka je teď vidět ve Sdílených.",
-  toLink: "Položka je teď dostupná jen přes odkaz.",
-  unshare: "Sdílení bylo zrušeno.",
-};
-
-// Binds every [data-share-action] button in `container`. `entryId` names the
-// local entry (needed to share); `sharedId` is used when there is none.
-function bindShareActions(container, { entryId = null, sharedId = null, setStatus, onChange }) {
-  const buttons = [...container.querySelectorAll("button[data-share-action]")];
-  for (const button of buttons) {
-    button.addEventListener("click", async () => {
-      const action = button.dataset.shareAction;
-      const visibility = button.dataset.visibility;
-      const targetSharedId = (entryId !== null ? findHistoryEntry(entryId)?.shared_id : null) || sharedId;
-      if (action === "unshare" && !window.confirm("Zrušit sdílení? Odkaz přestane fungovat a položka zmizí ze Sdílených.")) {
-        return;
-      }
-      buttons.forEach((item) => {
-        item.disabled = true;
-      });
-      setStatus(action === "unshare" ? "Ruším sdílení…" : "Ukládám…");
-      try {
-        let message;
-        if (action === "share") {
-          await shareLocalEntry(entryId, visibility);
-          message = SHARE_ACTION_MESSAGES[visibility === "link" ? "link" : "listed"];
-        } else if (action === "visibility") {
-          await updateSharedItem(targetSharedId, { visibility });
-          message = SHARE_ACTION_MESSAGES[visibility === "link" ? "toLink" : "toListed"];
-        } else {
-          await deleteSharedItem(targetSharedId);
-          message = SHARE_ACTION_MESSAGES.unshare;
-        }
-        onChange(message, false);
-      } catch (error) {
-        onChange(error.message, true);
-      }
-    });
-  }
-}
-
-function renderNoteEdited(noteEditedAt) {
-  return noteEditedAt
-    ? `<span class="note-edited" title="Poznámka byla upravena po sdílení">upraveno ${escapeHtml(formatHistoryTime(noteEditedAt))}</span>`
-    : "";
-}
-
-function renderNoteField(note, noteEditedAt, placeholder) {
-  return `
-    <textarea class="history-note-input" data-note-input rows="1" placeholder="${escapeHtml(placeholder)}">${escapeHtml(note || "")}</textarea>
-    <p class="note-meta">
-      <span data-note-edited>${renderNoteEdited(noteEditedAt)}</span>
-      <span class="share-status" data-note-status role="status" aria-live="polite"></span>
-    </p>
-  `;
-}
-
-// Saves on change (blur), not per keystroke, and never re-renders: a re-render on
-// blur would swallow the click that caused it. `save` resolves to
-// { message, error, noteEditedAt }.
-function bindNoteField(container, save) {
-  const input = container.querySelector("[data-note-input]");
-  if (!input) {
-    return;
-  }
-  autosizeNoteInput(input);
-  input.addEventListener("change", async () => {
-    const status = container.querySelector("[data-note-status]");
-    setInlineStatus(status, "Ukládám…");
-    const result = await save(input.value);
-    setInlineStatus(status, result.message, result.error);
-    const edited = container.querySelector("[data-note-edited]");
-    if (edited) {
-      edited.innerHTML = renderNoteEdited(result.noteEditedAt);
-    }
-  });
-}
-
-// The note box is one line until it holds more. CSS `field-sizing: content`
-// does this where supported; elsewhere it is resized here as the text changes.
-const NOTE_FIELD_SIZING = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
-
-function autosizeNoteInput(input) {
-  if (NOTE_FIELD_SIZING) {
-    return;
-  }
-  const fit = () => {
-    if (!input.offsetParent) {
-      return;
-    }
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-  };
-  input.addEventListener("input", fit);
-  input.addEventListener("focus", fit);
-  requestAnimationFrame(fit);
-}
-
-function setInlineStatus(element, message, isError = false) {
-  if (!element) {
-    return;
-  }
-  element.textContent = message || "";
-  element.classList.toggle("error", Boolean(isError));
-}
-
-// A local entry's note; for a shared entry the shared item gets the same text,
-// since it is one note.
-async function saveHistoryEntryNote(entryId, note) {
-  updateLocalHistoryEntryNote(entryId, note);
-  const entry = findHistoryEntry(entryId);
-  if (!entry?.shared_id) {
-    return { message: "Uloženo.", noteEditedAt: null };
-  }
-  try {
-    const item = await updateSharedItem(entry.shared_id, { note });
-    return { message: "Uloženo i ve sdílené položce.", noteEditedAt: item.note_edited_at };
-  } catch (error) {
-    return {
-      message: `Uloženo jen u tebe: ${error.message}`,
-      error: true,
-      noteEditedAt: findHistoryEntry(entryId)?.note_edited_at || null,
-    };
-  }
-}
-
-// Shared items opened in this dialog session whose local copy was refreshed
-// from the server (an admin may have edited the note or unshared the item).
-const syncedSharedIds = new Set();
-
-async function refreshLocalSharedEntry(entry) {
-  if (!entry.shared_id || syncedSharedIds.has(entry.shared_id)) {
-    return;
-  }
-  syncedSharedIds.add(entry.shared_id);
-  let changed = false;
-  try {
-    const response = await fetch(`shared-history/${encodeURIComponent(entry.shared_id)}?${ownerQuery()}`);
-    if (response.status === 404) {
-      clearLocalSharedMarker(entry.shared_id);
-      changed = true;
-    } else if (response.ok) {
-      changed = syncLocalEntriesFromSharedItem(await response.json());
-    }
-  } catch {
-    return;
-  }
-  const typing = document.activeElement?.matches?.("[data-note-input]");
-  if (changed && !typing && activeHistoryTab === "mine" && appState.selectedHistoryId === entry.id && historyDialog.open) {
-    renderHistory();
-  }
-}
-
-function renderHistoryDetail(entry) {
+export function renderHistoryDetail(entry) {
   if (appState.historyDetailEntry?.id !== entry.id) {
-    historySharePanelEntryId = null;
+    appState.historySharePanelEntryId = null;
   }
   appState.historyDetailEntry = entry;
   historyDetail.innerHTML = `
@@ -9346,41 +8428,7 @@ function renderHistoryDetail(entry) {
   refreshLocalSharedEntry(entry);
 }
 
-// Which local entry's share panel is open. Kept across re-renders of the
-// detail (a share action redraws it) and dropped when another entry is shown.
-let historySharePanelEntryId = null;
-
-function renderHistoryShareToggle(entry) {
-  const open = historySharePanelEntryId === entry.id;
-  return `<button type="button" class="ghost-button share-toggle${entry.shared_id ? " is-shared" : ""}" data-history-share-toggle aria-expanded="${open}" aria-controls="historySharePanel">${shareToggleContent(entry)}</button>`;
-}
-
-function renderHistorySharePanel(entry) {
-  if (historySharePanelEntryId !== entry.id) {
-    return `<section id="historySharePanel" class="answer-share-panel" hidden></section>`;
-  }
-  return `<section id="historySharePanel" class="answer-share-panel">${renderSharePanelContent(entry, { withNote: false })}</section>`;
-}
-
-function bindHistorySharePanel(entry) {
-  historyDetail.querySelector("[data-history-share-toggle]")?.addEventListener("click", () => {
-    historySharePanelEntryId = historySharePanelEntryId === entry.id ? null : entry.id;
-    renderHistoryDetail(findHistoryEntry(entry.id) || entry);
-  });
-  const panel = historyDetail.querySelector("#historySharePanel");
-  if (!panel || panel.hidden) {
-    return;
-  }
-  bindSharePanel(panel, entry, {
-    withNote: false,
-    rerender: () => {
-      renderHistory();
-      return historyDetail.querySelector("#historySharePanel");
-    },
-  });
-}
-
-function renderHistoryQueryTransform(entry) {
+export function renderHistoryQueryTransform(entry) {
   const originalQuestion = String(entry.original_question || entry.question || "").trim();
   const retrievalQuery = String(entry.retrieval_query || entry.settings?.retrieval_query || "").trim();
   if (!retrievalQuery || retrievalQuery === originalQuestion) {
@@ -9428,7 +8476,7 @@ function historyEntrySources(entry) {
   return (entry.sources && entry.sources.length ? entry.sources : chunksToSources(chunks)) || [];
 }
 
-function renderHistoryAnswer(entry, { share = false } = {}) {
+export function renderHistoryAnswer(entry, { share = false } = {}) {
   if (!entry.answer) {
     return "";
   }
@@ -9506,7 +8554,7 @@ function renderRetrievalOptionSettings(settings) {
     .join("");
 }
 
-function renderHistorySettings(entry) {
+export function renderHistorySettings(entry) {
   const modelId = entry.model_used || entry.settings?.model;
   // Local entries say createdAt, shared ones created_at; both mark when the
   // answer was generated, as opposed to shared_at.
@@ -9554,7 +8602,7 @@ function renderHistorySettings(entry) {
   `;
 }
 
-function renderHistoryDocuments(entry, { share = false } = {}) {
+export function renderHistoryDocuments(entry, { share = false } = {}) {
   return `
     <section class="history-block">
       <h4>Nalezené dokumenty</h4>
@@ -9614,7 +8662,7 @@ function renderVerbatimPromptDetails(settings) {
 
 // Fills the #historySources placeholder produced by renderHistoryDocuments.
 // Budget fields are absent on shared items, so the notes simply render nothing.
-function mountHistoryDetailSources(entry) {
+export function mountHistoryDetailSources(entry) {
   const chunks = entry.retrieved_chunks || [];
   const omittedChunks = entry.omitted_chunks || [];
   const sources = (entry.sources && entry.sources.length ? entry.sources : chunksToSources(chunks)) || [];
@@ -9718,7 +8766,7 @@ function promptPresetIdFromSettings(settings) {
   return defaultPromptPresetId(resolveWpId(settings?.wp_id));
 }
 
-function applyHistoryEntryToForm(entry) {
+export function applyHistoryEntryToForm(entry) {
   question.value = entry.question || "";
   // A history restore is another deliberate user choice; pending prepared-
   // question loads must not replace it even if the text happens to match an
@@ -9849,7 +8897,7 @@ function restoreAnswerFromHistoryEntry(entry) {
   completeMainSources(appState.currentAnswerSources, appState.currentRetrievedChunks, appState.streamedAnswerText);
 }
 
-function formatHistoryTime(timestamp) {
+export function formatHistoryTime(timestamp) {
   try {
     return new Date(timestamp).toLocaleString("cs-CZ", {
       day: "2-digit",

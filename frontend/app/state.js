@@ -77,4 +77,7 @@ export const appState = {
   mainSettingsSnapshot: null,
   settingsDialogPreviousSnapshot: null,
   settingsDialogOwnerPromptSnapshot: null,
+  // Which local entry's share panel is open. Kept across re-renders of the
+  // detail (a share action redraws it) and dropped when another entry is shown.
+  historySharePanelEntryId: null,
 };
