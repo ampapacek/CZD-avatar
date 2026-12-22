@@ -15,11 +15,6 @@ import {
 } from "./dom.js";
 import { promptPresetIdFromSettings } from "./history-detail.js";
 import {
-  loadPredefinedQuestions,
-  predefinedQuestionsByWp,
-  questionMatchesPreparedList,
-} from "./main.js";
-import {
   applyPlaceholderSelections,
   renderPlaceholderControls,
   updatePromptTemplateWarning,
@@ -36,6 +31,11 @@ import {
   settingsWpScope,
 } from "./prompt-presets.js";
 import { syncProviderOptionsToWp } from "./providers.js";
+import {
+  loadPredefinedQuestions,
+  predefinedQuestionsByWp,
+  questionMatchesPreparedList,
+} from "./questions.js";
 import { currentUsesSources, populateCollections } from "./retrieval-controls.js";
 import { appState } from "./state.js";
 

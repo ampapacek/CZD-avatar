@@ -36,7 +36,6 @@ import {
   currentPromptPresetLabelFromSettings,
   promptPresetIdFromSettings,
 } from "./history-detail.js";
-import { loadPredefinedQuestions } from "./main.js";
 import {
   applyPlaceholderSelections,
   effectivePlaceholderDefsForRequest,
@@ -63,6 +62,7 @@ import {
   syncProviderOptionsToWp,
   updateCustomModelVisibility,
 } from "./providers.js";
+import { loadPredefinedQuestions } from "./questions.js";
 import {
   applyRetrievalSettings,
   currentRetrievalPayload,

@@ -36,7 +36,6 @@ import {
   showHistoryPane,
 } from "./history.js";
 import { collectionLabel } from "./labels.js";
-import { dismissWelcome } from "./main.js";
 import {
   applyPlaceholderSelections,
   globalPlaceholderDefs,
@@ -72,6 +71,7 @@ import {
   renderQueryTransformSection,
   updateQueryTransformRowSelectionUi,
 } from "./query-transform.js";
+import { dismissWelcome } from "./questions.js";
 import {
   applyRetrievalSettings,
   retrieverDescriptors,

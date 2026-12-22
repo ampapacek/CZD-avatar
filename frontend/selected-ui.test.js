@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const dom = new JSDOM(readFileSync("app/static/index.html", "utf8"));
 const document = dom.window.document;
 const css = readFileSync("app/static/styles.css", "utf8");
-const appSource = readFileSync("frontend/app/main.js", "utf8");
+const questionsSource = readFileSync("frontend/app/questions.js", "utf8");
 
 describe("selected main-screen structure", () => {
   it("keeps Oblast visible and groups response choices in a matching disclosure", () => {
@@ -54,7 +54,7 @@ describe("selected main-screen structure", () => {
   });
 
   it("submits a welcome example through the normal answer form", () => {
-    expect(appSource).toMatch(
+    expect(questionsSource).toMatch(
       /answerWelcomeList\?\.addEventListener\("click",[\s\S]*?form\.requestSubmit\(submitButton\);/,
     );
   });
@@ -62,7 +62,7 @@ describe("selected main-screen structure", () => {
   it("shows random-question feedback outside the hidden answer panel", () => {
     const questionStatus = document.querySelector("#questionStatus");
     expect(questionStatus.closest("#answerPanel")).toBeNull();
-    expect(appSource).toMatch(
+    expect(questionsSource).toMatch(
       /randomQuestionButton\.addEventListener\("click",[\s\S]*?questionStatus\.hidden = false;[\s\S]*?questionStatus\.className = "status error";/,
     );
   });

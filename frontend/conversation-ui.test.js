@@ -226,7 +226,8 @@ describe("conversation mode is a view, not a dialog", () => {
 
   it("debounces Settings input propagation and preserves the owner prompt across WP excursions", () => {
     const appSource = readFileSync("frontend/app/main.js", "utf8")
-      + readFileSync("frontend/app/conversation-settings-sync.js", "utf8");
+      + readFileSync("frontend/app/conversation-settings-sync.js", "utf8")
+      + readFileSync("frontend/app/settings-dialog.js", "utf8");
 
     expect(appSource).toContain('settingsDialog.addEventListener("input", scheduleSettingsDialogSync)');
     expect(appSource).toContain("settingsDialogOwnerPromptSnapshot");

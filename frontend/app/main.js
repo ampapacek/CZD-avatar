@@ -1,8 +1,7 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
 import { setModelDisplayNames } from "../model-display.js";
 import { abandonedSourcesView, createSourcesView } from "../sources-panel.js";
-import { nextTabIndex, wpTopicLabel } from "../ui-state.js";
-import { escapeHtml, nullableString, shortenText } from "../util.js";
+import { nullableString, shortenText } from "../util.js";
 import {
   accountIsAdmin,
   applyAccount,
@@ -21,33 +20,31 @@ import {
 import { ownerQuery } from "./browser-id.js";
 import { initBrowserStorage } from "./browser-storage.js";
 import { initCacheAdmin } from "./cache-admin.js";
-import { initCitationsView, setActiveCitation } from "./citations-view.js";
+import { initCitationsView } from "./citations-view.js";
 import {
-  cancelScheduledSettingsDialogSync,
   captureSettingsSnapshot,
-  flushActiveConversationSettingsPersist,
   initConversationSettingsSync,
-  syncSettingsDialogEditToOwners,
 } from "./conversation-settings-sync.js";
 import { initConversationTurn } from "./conversation-turn.js";
 import { initConversationView, renderConversationWorkspace } from "./conversation-view.js";
 import { initConversations } from "./conversation.js";
 import {
   baselineSourcesEl,
+  form,
   llmProvider,
   llmUnlockPassword,
   model,
   question,
+  questionStatus,
   reasoningEffort,
   retrieveButton,
-  settingsDialog,
   sourcesEl,
   statusEl,
+  submitButton,
   systemPrompt,
   topK,
   topKValue,
   userPromptTemplate,
-  wpSelect,
 } from "./dom.js";
 import { sanitizeHistorySettings, saveHistoryEntry } from "./history-data.js";
 import { initHistoryDetail } from "./history-detail.js";
@@ -60,33 +57,15 @@ import {
 } from "./history-mode.js";
 import { activeHistoryTab, initHistory, renderHistory } from "./history.js";
 import { chatRequest, streamRetrieveWithHandlers } from "./llm-client.js";
-import {
-  initPlaceholderEditor,
-  renderGlobalPlaceholderDefs,
-  renderInlinePlaceholderDefs,
-} from "./placeholder-editor.js";
+import { initPlaceholderEditor, renderGlobalPlaceholderDefs } from "./placeholder-editor.js";
 import {
   effectivePlaceholderDefsForRequest,
   loadLocalPlaceholderDefs,
   placeholderSelections,
   updatePromptTemplateWarning,
 } from "./placeholders.js";
-import {
-  initPromptEditor,
-  promptEditorDirty,
-  resolvePendingPromptEdits,
-  setPromptEditMode,
-} from "./prompt-editor.js";
-import {
-  activePromptPresetId,
-  activePromptPresetMetadata,
-  applyPromptPresetById,
-  defaultPromptPresetId,
-  getPromptPresetById,
-  loadPromptPresets,
-  presetWpId,
-  renderPromptPresets,
-} from "./prompt-presets.js";
+import { initPromptEditor } from "./prompt-editor.js";
+import { activePromptPresetMetadata, loadPromptPresets } from "./prompt-presets.js";
 import {
   initProviderSettings,
   logLlmModelRefresh,
@@ -108,19 +87,16 @@ import {
   selectedProviderBaseUrl,
   syncProviderOptionsToWp,
 } from "./providers.js";
-import {
-  initQueryTransformEditor,
-  renderQueryTransformSettings,
-} from "./query-transform-editor.js";
+import { initQueryTransformEditor } from "./query-transform-editor.js";
 import {
   activeQueryTransformActionId,
   activeQueryTransformPayload,
   activeQueryTransformTurnId,
-  clearAppliedQueryTransform,
   initQueryTransform,
   prepareAutomaticQueryTransform,
   setQueryTransformSectionBusy,
 } from "./query-transform.js";
+import { dismissWelcome, initQuestions, loadPredefinedQuestions } from "./questions.js";
 import {
   formatTimingLabel,
   onRerankProgressUpdate,
@@ -134,6 +110,7 @@ import {
   initRetrievalControls,
   populateCollections,
 } from "./retrieval-controls.js";
+import { initSettingsDialog } from "./settings-dialog.js";
 import {
   fetchSharedItemFromUrl,
   initSharedHistory,
@@ -165,31 +142,11 @@ import {
   initWpSelect,
   populateWpSelect,
   resolveWpId,
-  restorePromptSettings,
-  syncSettingsWp,
   wpDefaultCollectionKey,
 } from "./wp-select.js";
 
-const form = document.querySelector("#chatForm");
-const questionStatus = document.querySelector("#questionStatus");
-const predefinedQuestionWrap = document.querySelector("#predefinedQuestionWrap");
-const predefinedQuestionButton = document.querySelector("#predefinedQuestionButton");
-const predefinedQuestionList = document.querySelector("#predefinedQuestionList");
-const submitButton = document.querySelector("#submitButton");
 const cancelButton = document.querySelector("#cancelButton");
-const randomQuestionButton = document.querySelector("#randomQuestionButton");
 const loadingIndicator = document.querySelector("#loadingIndicator");
-const answerPanel = document.querySelector("#answerPanel");
-const answerWelcome = document.querySelector("#answerWelcome");
-const answerWelcomeWp = document.querySelector("#answerWelcomeWp");
-const answerWelcomeExamples = document.querySelector("#answerWelcomeExamples");
-const answerWelcomeList = document.querySelector("#answerWelcomeList");
-const answerWelcomeGuide = document.querySelector("#answerWelcomeGuide");
-const settingsButton = document.querySelector("#settingsButton");
-const closeSettingsButton = document.querySelector("#closeSettingsButton");
-const settingsCategoryTabs = document.querySelector("#settingsCategoryTabs");
-const settingsCategoryButtons = Array.from(document.querySelectorAll("[role='tab'][data-settings-category]"));
-const settingsCategoryPanels = Array.from(document.querySelectorAll("[role='tabpanel'][data-settings-panel]"));
 const helpButton = document.querySelector("#helpButton");
 const helpDialog = document.querySelector("#helpDialog");
 const closeHelpButton = document.querySelector("#closeHelpButton");
@@ -197,14 +154,6 @@ const themeToggle = document.querySelector("#themeToggle");
 const themeToggleLabel = document.querySelector("#themeToggleLabel");
 
 installAnalyticsFetch({ onResponse: handleAccountResponse });
-
-let welcomeDismissed = false;
-// Prepared questions are static for a page load. Cache successful loads so a WP
-// switch can identify whether the current text is managed without another
-// request. These revisions guard asynchronous loads against stale UI updates.
-export const predefinedQuestionsByWp = new Map();
-const predefinedQuestionLoadsByWp = new Map();
-let predefinedQuestionsRenderRevision = 0;
 
 async function loadSettings() {
   const response = await fetch(`settings?${ownerQuery()}`, { analyticsAppOpen: true });
@@ -570,251 +519,13 @@ function regenerateAnswerButton() {
 
 retrieveButton.addEventListener("click", () => runQuery(true));
 
-question.addEventListener("input", () => {
-  appState.questionEditRevision += 1;
-  appState.managedQuestion = null;
-  clearAppliedQueryTransform();
-  questionStatus.hidden = true;
-});
+initQuestions();
 
 cancelButton.addEventListener("click", () => {
   cancelButton.disabled = true;
   statusEl.className = "status";
   statusEl.textContent = "Ruším...";
   appState.activeQueryController?.abort();
-});
-
-randomQuestionButton.addEventListener("click", async () => {
-  randomQuestionButton.disabled = true;
-  questionStatus.hidden = false;
-  questionStatus.className = "status";
-  questionStatus.textContent = "Vybírám náhodnou otázku...";
-  const requestedWpId = appState.activeWpId;
-  const questionRevisionSnapshot = appState.questionEditRevision;
-  try {
-    const params = new URLSearchParams({ wp_id: requestedWpId });
-    const response = await fetch(`questions/random?${params.toString()}`);
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.detail || "Nepodařilo se vybrat náhodnou otázku.");
-    }
-    if (appState.activeWpId !== requestedWpId || appState.questionEditRevision !== questionRevisionSnapshot) {
-      questionStatus.hidden = true;
-      questionStatus.textContent = "";
-      return;
-    }
-    question.value = data.question || "";
-    appState.questionEditRevision += 1;
-    appState.managedQuestion = { wpId: requestedWpId, value: question.value };
-    clearAppliedQueryTransform();
-    question.focus();
-    questionStatus.textContent = "Náhodná otázka je vložená. Spusť odpověď tlačítkem Odpovědět.";
-  } catch (error) {
-    questionStatus.className = "status error";
-    questionStatus.textContent = error.message;
-  } finally {
-    randomQuestionButton.disabled = false;
-  }
-});
-
-function closePredefinedQuestions() {
-  if (!predefinedQuestionList) {
-    return;
-  }
-  predefinedQuestionList.hidden = true;
-  predefinedQuestionButton?.setAttribute("aria-expanded", "false");
-}
-
-function openPredefinedQuestions() {
-  if (!predefinedQuestionList || !predefinedQuestionList.children.length) {
-    return;
-  }
-  predefinedQuestionList.hidden = false;
-  predefinedQuestionButton?.setAttribute("aria-expanded", "true");
-}
-
-async function questionsForWp(wpId) {
-  if (predefinedQuestionsByWp.has(wpId)) {
-    return { questions: predefinedQuestionsByWp.get(wpId), error: false };
-  }
-  if (predefinedQuestionLoadsByWp.has(wpId)) {
-    return predefinedQuestionLoadsByWp.get(wpId);
-  }
-
-  const load = (async () => {
-    try {
-      const params = new URLSearchParams({ wp_id: wpId || "" });
-      const response = await fetch(`questions?${params.toString()}`);
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Nepodařilo se načíst otázky.");
-      }
-      const questions = (data.questions || [])
-        .map((item) => String(item).trim())
-        .filter(Boolean);
-      predefinedQuestionsByWp.set(wpId, questions);
-      return { questions, error: false };
-    } catch {
-      return { questions: [], error: true };
-    } finally {
-      predefinedQuestionLoadsByWp.delete(wpId);
-    }
-  })();
-  predefinedQuestionLoadsByWp.set(wpId, load);
-  return load;
-}
-
-export function questionMatchesPreparedList(value, questions) {
-  const normalized = String(value || "").trim();
-  return Boolean(normalized) && questions.some((item) => item === normalized);
-}
-
-// Fills the "Připravené otázky" dropdown with the same question list used for
-// random questions. It also inserts the first question initially and replaces
-// a previous WP's prepared question on WP changes, while preserving custom text.
-export async function loadPredefinedQuestions(
-  wpId = wpSelect.value || "",
-  {
-    previousWpId = "",
-    initializeQuestion = false,
-    questionSnapshot = question.value,
-    questionRevisionSnapshot = appState.questionEditRevision,
-    managedQuestionSnapshot = appState.managedQuestion?.value === question.value,
-  } = {},
-) {
-  if (!predefinedQuestionList) {
-    return;
-  }
-  const renderRevision = ++predefinedQuestionsRenderRevision;
-  closePredefinedQuestions();
-  const destinationPromise = questionsForWp(wpId);
-  const previousPromise = previousWpId && previousWpId !== wpId
-    ? questionsForWp(previousWpId)
-    : Promise.resolve({ questions: [], error: false });
-  const [destination, previous] = await Promise.all([destinationPromise, previousPromise]);
-
-  if (renderRevision !== predefinedQuestionsRenderRevision || appState.activeWpId !== wpId) {
-    return;
-  }
-
-  if (destination.error || !destination.questions.length) {
-    predefinedQuestionList.innerHTML =
-      `<li class="predefined-question-empty">Žádné připravené otázky.</li>`;
-  } else {
-    predefinedQuestionList.innerHTML = destination.questions
-      .map((q) => `<li role="option" title="${escapeHtml(q)}">${escapeHtml(q)}</li>`)
-      .join("");
-  }
-
-  const questionUnchanged = appState.questionEditRevision === questionRevisionSnapshot
-    && question.value === questionSnapshot;
-  const initialEmptyQuestion = initializeQuestion && !String(questionSnapshot).trim();
-  const initialQuestionStillPending = previousWpId
-    && previousWpId !== wpId
-    && questionRevisionSnapshot === 0
-    && !String(questionSnapshot).trim();
-  const previousPreparedQuestion = previousWpId
-    && previousWpId !== wpId
-    && questionMatchesPreparedList(questionSnapshot, previous.questions);
-  if (
-    questionUnchanged
-    && (managedQuestionSnapshot || initialEmptyQuestion || initialQuestionStillPending || previousPreparedQuestion)
-  ) {
-    question.value = destination.questions[0] || "";
-    appState.managedQuestion = { wpId, value: question.value };
-    clearAppliedQueryTransform();
-  }
-  renderWelcomeState(wpId, destination.error ? [] : destination.questions);
-}
-
-const WELCOME_EXAMPLE_COUNT = 3;
-
-export function dismissWelcome() {
-  welcomeDismissed = true;
-  if (answerWelcome) {
-    answerWelcome.hidden = true;
-  }
-  if (answerWelcomeExamples) {
-    answerWelcomeExamples.hidden = true;
-  }
-  if (answerWelcomeGuide) {
-    answerWelcomeGuide.hidden = true;
-  }
-  if (answerPanel) {
-    answerPanel.hidden = false;
-  }
-}
-
-function renderWelcomeState(wpId, preparedQuestions = []) {
-  if (!answerWelcome || welcomeDismissed) {
-    return;
-  }
-  answerWelcome.hidden = false;
-  if (answerWelcomeGuide) {
-    answerWelcomeGuide.hidden = false;
-  }
-  if (answerWelcomeWp) {
-    answerWelcomeWp.textContent = wpTopicLabel(getWpConfig(wpId)?.label);
-  }
-  const currentQuestion = question.value.trim();
-  const examples = preparedQuestions
-    .filter((item) => item.trim() && item.trim() !== currentQuestion)
-    .slice(0, WELCOME_EXAMPLE_COUNT);
-  if (answerWelcomeExamples) {
-    answerWelcomeExamples.hidden = examples.length === 0;
-  }
-  if (answerWelcomeList) {
-    answerWelcomeList.innerHTML = examples
-      .map((item) => `<li><button type="button" class="answer-welcome-example">${escapeHtml(item)}</button></li>`)
-      .join("");
-  }
-}
-
-answerWelcomeList?.addEventListener("click", (event) => {
-  const button = event.target.closest(".answer-welcome-example");
-  if (!button) {
-    return;
-  }
-  question.value = button.textContent || "";
-  appState.questionEditRevision += 1;
-  appState.managedQuestion = { wpId: appState.activeWpId, value: question.value };
-  clearAppliedQueryTransform();
-  form.requestSubmit(submitButton);
-});
-
-predefinedQuestionButton?.addEventListener("click", () => {
-  if (predefinedQuestionList?.hidden) {
-    openPredefinedQuestions();
-  } else {
-    closePredefinedQuestions();
-  }
-});
-
-predefinedQuestionList?.addEventListener("click", (event) => {
-  const item = event.target.closest("li");
-  if (!item || item.classList.contains("predefined-question-empty")) {
-    return;
-  }
-  question.value = item.textContent;
-  appState.questionEditRevision += 1;
-  appState.managedQuestion = { wpId: appState.activeWpId, value: question.value };
-  clearAppliedQueryTransform();
-  questionStatus.hidden = true;
-  closePredefinedQuestions();
-  question.focus();
-});
-
-document.addEventListener("click", (event) => {
-  if (predefinedQuestionWrap && !predefinedQuestionWrap.contains(event.target)) {
-    closePredefinedQuestions();
-  }
-});
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    closePredefinedQuestions();
-    setActiveCitation(null);
-  }
 });
 
 helpButton.addEventListener("click", () => {
@@ -829,106 +540,8 @@ helpDialog.addEventListener("click", (event) => {
   }
 });
 
-function selectSettingsCategory(category, { focus = false } = {}) {
-  const selectedButton = settingsCategoryButtons.find(
-    (button) => button.dataset.settingsCategory === category,
-  ) || settingsCategoryButtons[0];
-  if (!selectedButton) {
-    return;
-  }
-  for (const button of settingsCategoryButtons) {
-    const selected = button === selectedButton;
-    button.setAttribute("aria-selected", selected ? "true" : "false");
-    button.tabIndex = selected ? 0 : -1;
-  }
-  for (const panel of settingsCategoryPanels) {
-    panel.hidden = panel.dataset.settingsPanel !== selectedButton.dataset.settingsCategory;
-  }
-  if (focus) {
-    selectedButton.focus();
-  }
-}
+initSettingsDialog();
 
-settingsCategoryTabs?.addEventListener("click", (event) => {
-  const button = event.target.closest("[role='tab'][data-settings-category]");
-  if (button) {
-    selectSettingsCategory(button.dataset.settingsCategory);
-  }
-});
-
-settingsCategoryTabs?.addEventListener("keydown", (event) => {
-  const current = event.target.closest("[role='tab'][data-settings-category]");
-  const currentIndex = settingsCategoryButtons.indexOf(current);
-  if (currentIndex < 0) {
-    return;
-  }
-  const nextIndex = nextTabIndex(currentIndex, event.key, settingsCategoryButtons.length);
-  if (nextIndex === currentIndex && !["Home", "End"].includes(event.key)) {
-    return;
-  }
-  event.preventDefault();
-  selectSettingsCategory(settingsCategoryButtons[nextIndex].dataset.settingsCategory, { focus: true });
-});
-
-settingsButton.addEventListener("click", () => {
-  if (appState.conversationSettingsActive) {
-    flushActiveConversationSettingsPersist();
-  }
-  renderProviderApiKeyFields();
-  populateCustomProviderFields();
-  // Scope the Settings editors to the active WP on open; the user can switch.
-  syncSettingsWp(appState.activeWpId);
-  appState.settingsDialogPreviousSnapshot = appState.conversationSettingsActive ? captureSettingsSnapshot() : null;
-  appState.settingsDialogOwnerPromptSnapshot = appState.settingsDialogPreviousSnapshot;
-  renderGlobalPlaceholderDefs();
-  renderInlinePlaceholderDefs();
-  renderQueryTransformSettings();
-  selectSettingsCategory("profiles");
-  settingsDialog.showModal();
-});
-// Every user-initiated close goes through here so unsaved profile edits are
-// either saved or dropped before the dialog goes away.
-async function requestCloseSettings() {
-  if (await resolvePendingPromptEdits()) {
-    settingsDialog.close();
-  }
-}
-closeSettingsButton.addEventListener("click", requestCloseSettings);
-settingsDialog.addEventListener("click", (event) => {
-  if (event.target === settingsDialog) {
-    requestCloseSettings();
-  }
-});
-settingsDialog.addEventListener("cancel", (event) => {
-  event.preventDefault();
-  requestCloseSettings();
-});
-settingsDialog.addEventListener("close", () => {
-  cancelScheduledSettingsDialogSync();
-  // Edits the user chose not to save must not keep steering the main page's
-  // queries, so the stored text comes back and the editor is locked again.
-  if (promptEditorDirty()) {
-    applyPromptPresetById(activePromptPresetId);
-  } else if (appState.promptEditMode) {
-    setPromptEditMode(false);
-  }
-  // If the user edited a different WP in Settings, restore the shared editor to the
-  // main page's active WP so the main page (which shares the prompt editor state)
-  // is left consistent with its own #wpSelect.
-  if (appState.settingsWpId && appState.settingsWpId !== appState.activeWpId) {
-    appState.settingsWpId = appState.activeWpId;
-    if (appState.conversationSettingsActive && appState.settingsDialogPreviousSnapshot) {
-      restorePromptSettings(appState.settingsDialogOwnerPromptSnapshot || appState.settingsDialogPreviousSnapshot);
-    } else if (presetWpId(getPromptPresetById(activePromptPresetId)) !== appState.activeWpId) {
-      applyPromptPresetById(defaultPromptPresetId(appState.activeWpId));
-    } else {
-      renderPromptPresets(activePromptPresetId);
-    }
-  }
-  syncSettingsDialogEditToOwners();
-  appState.settingsDialogPreviousSnapshot = null;
-  appState.settingsDialogOwnerPromptSnapshot = null;
-});
 initConversationSettingsSync();
 
 initHistory();

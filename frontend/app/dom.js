@@ -62,3 +62,6 @@ export const customProviderName = document.querySelector("#customProviderName");
 export const customProviderBaseUrl = document.querySelector("#customProviderBaseUrl");
 export const customProviderDefaultModel = document.querySelector("#customProviderDefaultModel");
 export const customProviderModels = document.querySelector("#customProviderModels");
+export const form = document.querySelector("#chatForm");
+export const questionStatus = document.querySelector("#questionStatus");
+export const submitButton = document.querySelector("#submitButton");
