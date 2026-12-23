@@ -10,6 +10,8 @@ or failed turns, actual upstream LLM calls, configuration choices, timings, and
 text lengths. They do not record question text, answer text, prompt text, source
 text, IP addresses, User-Agent strings, or API keys. Questions are represented
 by an unsalted SHA-256 hash plus prepared/default-question classification.
+The browser's random id is recorded only as a SHA-256 hash (`client_id`), because
+the id itself proves ownership of shared items.
 
 Configure the writer in `.env`:
 
@@ -30,7 +32,7 @@ uv run python scripts/usage_report.py --csv > usage.csv
 
 The report skips malformed or unknown-schema lines and prints how many it
 skipped. It supports filters for event, WP, operation, provider, model, endpoint,
-collection, prompt, key source, status, error code, date range and browser id (`--client-id`); see `--help`.
+collection, prompt, key source, status, error code, date range and hashed browser id (`--client-id`); see `--help`.
 
 A turn records the retrieval the request asked for: `retriever`, `collection`
 (only with sources), `retrieval_options` and `top_k` as sent, and the

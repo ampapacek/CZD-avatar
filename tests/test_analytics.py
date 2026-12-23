@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import app.analytics as analytics_module
 from app import main
-from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata
+from app.analytics import AnalyticsContext, AnalyticsWriter, question_metadata, sha256_text
 from app.api import deps
 from app.llm.client import OpenAICompatibleLLM
 from scripts.usage_report import build_parser, build_report, filter_events, load_events, percentile
@@ -104,8 +104,10 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertEqual(len(turns), 1)
         self.assertEqual(turns[0]["turn_id"], "turn-1")
         self.assertEqual(turns[0]["source"], "ui")
+        self.assertEqual(turns[0]["client_id"], sha256_text("browser-1"))
         self.assertEqual(turns[0]["operation"], "retrieve_only")
         serialized = json.dumps(turns[0])
+        self.assertNotIn("browser-1", serialized)
         self.assertNotIn("secret question", serialized)
 
     def test_a_turn_records_the_retriever_collection_and_options_it_asked_for(self):

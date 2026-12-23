@@ -112,7 +112,9 @@ def emit(event: str, **fields: Any) -> dict[str, Any] | None:
 
 
 def request_context(request: Request, instance_id: str) -> AnalyticsContext:
-    client_id = _clean_header(request.headers.get("x-client-id"))
+    # The browser's id proves ownership of what it saved, so only its hash is recorded.
+    browser_id = _clean_header(request.headers.get("x-client-id"))
+    client_id = sha256_text(browser_id) if browser_id else None
     session_id = _clean_header(request.headers.get("x-session-id"))
     return AnalyticsContext(
         request_id=str(uuid.uuid4()),
