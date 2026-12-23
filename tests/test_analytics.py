@@ -114,14 +114,14 @@ class AnalyticsEndpointTests(unittest.TestCase):
             json={
                 "question": "q",
                 "wp_id": "WP1-historie",
-                "retrieval": {"retriever": "msearch", "collection": "c-1", "top_k": 3, "options": {"rescore": True}},
+                "retrieval": {"retriever": "msearch", "collection": "00000000-0000-4000-8000-000000000001", "top_k": 3, "options": {"rescore": True}},
             },
         )
         self.assertEqual(response.status_code, 200, response.text)
         (turn,) = [event for event in self.events() if event["event"] == "turn"]
         self.assertEqual(
             {name: turn[name] for name in ("retriever", "collection", "retrieval_options", "top_k")},
-            {"retriever": "msearch", "collection": "c-1", "retrieval_options": {"rescore": True}, "top_k": 3},
+            {"retriever": "msearch", "collection": "00000000-0000-4000-8000-000000000001", "retrieval_options": {"rescore": True}, "top_k": 3},
         )
         self.assertNotIn("msearch_collection", turn)
 

@@ -64,7 +64,7 @@ def chat_cache_key(request: ChatRequest) -> str | None:
         return None
     try:
         provider, model, _, base_url = deps.resolve_llm_request(request)
-        retrieval = resolve_retrieval(request, deps.pipeline.reranker_config) if _retrieval_enabled(request) else None
+        retrieval = resolve_retrieval(request, deps.pipeline) if _retrieval_enabled(request) else None
     except HTTPException:
         return None
     placeholder_defs, selections = resolve_chat_placeholders(request, deps.settings.placeholders_path)

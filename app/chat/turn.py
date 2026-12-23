@@ -430,7 +430,7 @@ def run_turn(
     retrieval_error: HTTPException | None = None
     if use_sources:
         try:
-            retrieval = resolve_retrieval(request, deps.pipeline.reranker_config)
+            retrieval = resolve_retrieval(request, deps.pipeline)
         except HTTPException as exc:
             retrieval_error = exc
     # Resolved before the stream starts, because the cache key needs the

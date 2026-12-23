@@ -32,7 +32,7 @@ def retrieve(request: RetrieveRequest, http_request: Request) -> RetrieveRespons
         # gated (e.g. WP2) content from reaching a provider outside AI Ufal, so
         # the selected provider is irrelevant for retrieval and must not cause a
         # spurious accept/reject based on the server's default provider.
-        retrieval = resolve_retrieval(request, deps.pipeline.reranker_config)
+        retrieval = resolve_retrieval(request, deps.pipeline)
         retrieval_query = (
             request.retrieval_query.strip()
             if request.retrieval_query is not None
@@ -79,7 +79,7 @@ def retrieve_stream(request: RetrieveRequest, http_request: Request) -> Streamin
         try:
             # No mSearch provider gate here for the same reason as /retrieve:
             # retrieve-only never sends chunks to an LLM provider.
-            retrieval = resolve_retrieval(request, deps.pipeline.reranker_config)
+            retrieval = resolve_retrieval(request, deps.pipeline)
             retrieval_query = (
                 request.retrieval_query.strip()
                 if request.retrieval_query is not None

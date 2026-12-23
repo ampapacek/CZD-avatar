@@ -199,7 +199,7 @@ class RequestToRetrieverTests(unittest.TestCase):
             {
                 "retrieval": {
                     "retriever": "msearch",
-                    "collection": "chosen",
+                    "collection": "00000000-0000-4000-8000-000000000002",
                     "top_k": 4,
                     "options": {
                         "mode": "semantic",
@@ -216,7 +216,7 @@ class RequestToRetrieverTests(unittest.TestCase):
             call,
             {
                 "query": "q",
-                "collection": "chosen",
+                "collection": "00000000-0000-4000-8000-000000000002",
                 "limit": 4,
                 "options": {
                     "mode": "semantic",

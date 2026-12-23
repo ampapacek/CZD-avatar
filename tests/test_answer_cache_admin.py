@@ -142,6 +142,9 @@ class AdminEndpointTests(AdminTestCase):
         self.assertEqual([entry["key"] for entry in self.listing()["entries"]], [jan])
 
     def test_profile_and_collection_filters(self) -> None:
+        deps.pipeline.retrievers.get("msearch").collections = [
+            {"collection_id": name, "collection_name": f"wp1-{name}", "last_modified": ""} for name in ("col-a", "col-b")
+        ]
         self.ask(prompt_preset_id="wp1-ucitel", retrieval={"retriever": "msearch", "collection": "col-a"})
         self.ask(prompt_preset_id="wp1-ucitel", retrieval={"retriever": "msearch", "collection": "col-b"})
         self.ask(prompt_preset_id="wp1-laik", use_sources=False)

@@ -1,6 +1,7 @@
 """From a request's ``retrieval`` object to the retriever, collection and options it runs with."""
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -62,12 +63,19 @@ CONFIG = {
 }
 
 
+def _live(retriever: str, collection_id: str, name: str) -> dict[str, str]:
+    return {"retriever": retriever, "collection_id": collection_id, "collection_name": name, "last_modified": ""}
+
+
+LIVE = [_live("main", "c-live", "c-docs-v2"), _live("main", "private", "other-docs"), _live("archive", "c-old", "c-docs-v1")]
+
+
 class ResolveTests(unittest.TestCase):
     def setUp(self) -> None:
         app_instance.set_instance_config(app_instance.parse_instance_config(CONFIG))
 
     def resolve(self, wp_id: str | None, reranker: RerankerConfig | None = None, **retrieval: object):
-        return resolve(wp_id, RetrievalRequest(**retrieval), reranker)
+        return resolve(wp_id, RetrievalRequest(**retrieval), reranker, lambda: LIVE)
 
     def test_nothing_named_is_the_wps_default_collection(self) -> None:
         resolved = self.resolve("A")
@@ -80,12 +88,20 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(self.resolve("A", retriever="archive").collection, "old-a")
 
     def test_a_named_collection_is_passed_on(self) -> None:
-        resolved = self.resolve("A", retriever="archive", collection="live-1")
-        self.assertEqual((resolved.retriever, resolved.collection), ("archive", "live-1"))
+        for collection in ("old-a", "docs-b", "c-old"):
+            with self.subTest(collection):
+                resolved = self.resolve("A", retriever="archive", collection=collection)
+                self.assertEqual((resolved.retriever, resolved.collection), ("archive", collection))
+
+    def test_a_collection_no_wp_offers_is_refused(self) -> None:
+        # Not listed, listed without a WP's prefix, and offered on another retriever.
+        for collection in ("nope", "private", "docs-b", "c-old"):
+            with self.subTest(collection), self.assertRaisesRegex(RetrievalRefused, f"Unknown collection '{collection}'"):
+                self.resolve("C", retriever="main", collection=collection)
 
     def test_a_collection_without_a_retriever_goes_to_the_default_retriever(self) -> None:
-        resolved = self.resolve("A", collection="live-2")
-        self.assertEqual((resolved.retriever, resolved.collection), ("main", "live-2"))
+        resolved = self.resolve("A", collection="c-live")
+        self.assertEqual((resolved.retriever, resolved.collection), ("main", "c-live"))
 
     def test_a_one_corpus_retriever_has_no_collection(self) -> None:
         resolved = self.resolve("A", retriever="index", collection="ignored")
@@ -178,6 +194,23 @@ class EndpointResolutionTests(unittest.TestCase):
     def test_a_retriever_the_wp_does_not_offer_is_a_400(self) -> None:
         detail = self.post(400, wp_id="B", retrieval={"retriever": "index"})["detail"]
         self.assertIn("Local retrieval is available only for A", detail)
+
+    def test_a_collection_no_wp_offers_is_a_400_and_never_searched(self) -> None:
+        self.main.collections = [
+            {"collection_id": "c-live", "collection_name": "c-docs-v2", "last_modified": ""},
+            {"collection_id": "private", "collection_name": "other-docs", "last_modified": ""},
+        ]
+        self.post(wp_id="C", retrieval={"retriever": "main", "collection": "c-live"})
+        body = {"question": "q", "wp_id": "C", "retrieval": {"retriever": "main", "collection": "private"}}
+        self.assertIn("Unknown collection 'private'", self.post(400, **body)["detail"])
+        client = TestClient(main.app)
+        llm = patch.object(deps, "resolve_llm_request", return_value=("test", "m", "k", "https://llm.test.invalid/v1"))
+        llm.start()
+        self.addCleanup(llm.stop)
+        self.assertEqual(client.post("/chat", json=body).status_code, 400)
+        for path in ("/retrieve/stream", "/chat/stream"):
+            self.assertIn("Unknown collection 'private'", client.post(path, json=body).text)
+        self.assertEqual([call["collection"] for call in self.main.calls], ["c-live"])
 
     def test_a_bad_option_is_a_422(self) -> None:
         detail = self.post(422, wp_id="A", retrieval={"retriever": "index", "options": {"rescore": True}})["detail"]

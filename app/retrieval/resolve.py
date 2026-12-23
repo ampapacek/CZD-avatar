@@ -9,18 +9,31 @@ answer-cache key and analytics all see the same, complete values.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.instance import WPConfig, default_collection, get_wp_config, instance_config, load_wp_configs, resolve_wp_id
+from app.instance import (
+    WPConfig,
+    default_collection,
+    get_wp_config,
+    group_collections_by_prefix,
+    instance_config,
+    load_wp_configs,
+    resolve_wp_id,
+    wp_collection_prefixes,
+)
 from app.retrieval.base import OptionError, RetrievalParams
 from app.retrieval.registry import RETRIEVER_TYPES, RetrieverEntry, RetrieverType
 from app.retrieval.reranker import RerankChoice, RerankerConfig, rerank_choice
 
+# Lists the live collections of every retriever that can (``Retrievers.list_collections``).
+LiveCollections = Callable[[], list[dict[str, str]]]
+
 
 class RetrievalRefused(ValueError):
-    """The request names a retriever that does not exist or its WP does not offer."""
+    """The request names a retriever that does not exist or its WP does not
+    offer, or a collection that no WP of this server offers."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,22 +114,44 @@ def resolve_options(entry: RetrieverEntry, requested: Mapping[str, Any]) -> dict
     }
 
 
-def _collection_for(wp: WPConfig, entry: RetrieverEntry, requested: str | None) -> str | None:
+def _is_offered(entry: RetrieverEntry, collection: str, live_collections: LiveCollections) -> bool:
+    """Whether some WP offers the retriever's collection: a configured one, or a
+    live one under a WP's ``collection_prefix``. The retriever's account may
+    reach more collections than the server offers."""
+
+    if any(
+        item.retriever == entry.id and item.remote_id == collection for wp in load_wp_configs() for item in wp.collections
+    ):
+        return True
+    offered = group_collections_by_prefix(live_collections(), wp_collection_prefixes())
+    return any(
+        item["retriever"] == entry.id and item["collection_id"] == collection for items in offered.values() for item in items
+    )
+
+
+def _collection_for(
+    wp: WPConfig, entry: RetrieverEntry, requested: str | None, live_collections: LiveCollections
+) -> str | None:
     if not retriever_type(entry).needs_remote_id:
         return None
     if requested:
+        if not _is_offered(entry, requested, live_collections):
+            raise RetrievalRefused(f"Unknown collection '{requested}'.")
         return requested
     default = default_collection(wp.id)
     candidates = [default] + [item for item in wp.collections if item is not default]
     return next((item.remote_id for item in candidates if item.retriever == entry.id and item.remote_id), None)
 
 
-def resolve(wp_id: str | None, retrieval: Any, reranker: RerankerConfig | None) -> ResolvedRetrieval:
+def resolve(
+    wp_id: str | None, retrieval: Any, reranker: RerankerConfig | None, live_collections: LiveCollections
+) -> ResolvedRetrieval:
     """``retrieval`` (a ``RetrievalRequest``) with every default filled in.
 
     No retriever: the WP's default collection's. No collection: the WP's
-    first collection on that retriever (its default one first). Raise
-    RetrievalRefused or OptionError.
+    first collection on that retriever (its default one first).
+    ``live_collections`` is asked only about a collection that is not
+    configured. Raise RetrievalRefused or OptionError.
     """
 
     resolved_wp_id = resolve_wp_id(wp_id)
@@ -130,7 +165,7 @@ def resolve(wp_id: str | None, retrieval: Any, reranker: RerankerConfig | None) 
     return ResolvedRetrieval(
         retriever=entry.id,
         type=entry.type,
-        collection=_collection_for(wp, entry, (retrieval.collection or "").strip() or None),
+        collection=_collection_for(wp, entry, (retrieval.collection or "").strip() or None, live_collections),
         top_k=instance.retrieval.top_k if retrieval.top_k is None else retrieval.top_k,
         options=resolve_options(entry, retrieval.options),
         rerank=rerank_choice(reranker, rerank.enabled, rerank.weight, rerank.candidates),

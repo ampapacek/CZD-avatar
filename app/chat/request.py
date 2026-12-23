@@ -20,7 +20,7 @@ from app.llm.client import check_public_base_url, validate_api_key
 from app.llm.providers import provider_api_key, provider_preset, provider_public_models, resolve_llm_provider
 from app.models import ChatRequest, RetrieveRequest
 from app.retrieval.base import OptionError
-from app.retrieval.reranker import RerankerConfig
+from app.retrieval.pipeline import RAGPipeline
 from app.retrieval.resolve import ResolvedRetrieval, RetrievalRefused, resolve
 from app.stores.placeholders import (
     DEFAULT_PLACEHOLDERS,
@@ -30,12 +30,14 @@ from app.stores.placeholders import (
 )
 
 
-def resolve_retrieval(request: ChatRequest | RetrieveRequest, reranker: RerankerConfig | None) -> ResolvedRetrieval:
+def resolve_retrieval(request: ChatRequest | RetrieveRequest, pipeline: RAGPipeline) -> ResolvedRetrieval:
     """The request's ``retrieval`` with every default filled in; an unknown or
-    refused retriever is a 400, a bad option a 422."""
+    refused retriever or collection is a 400, a bad option a 422."""
 
     try:
-        return resolve(request.wp_id, request.retrieval, reranker)
+        return resolve(
+            request.wp_id, request.retrieval, pipeline.reranker_config, lambda: pipeline.retrievers.list_collections()
+        )
     except RetrievalRefused as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except OptionError as exc:
