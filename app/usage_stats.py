@@ -33,6 +33,7 @@ CACHE_SECONDS = 60.0
 STATS_FIELDS = (
     "event", "source", "operation", "status", "wp_id", "provider", "requested_model",
     "prompt_kind", "prompt_id", "cache_hit", "is_follow_up",
+    "is_prepared_question", "is_default_question",
     "estimated_total_input_tokens", "answer_tokens_estimated",
     "input_tokens", "input_tokens_estimated", "output_tokens", "output_tokens_estimated", "cost", "key_source",
 )
@@ -154,6 +155,18 @@ def _totals(events: list[Event]) -> dict[str, Any]:
     }
 
 
+def _question_kinds(events: list[Event]) -> dict[str, int]:
+    """Where the questions come from. Without follow-ups, which are almost
+    always the user's own text."""
+
+    kinds = Counter(
+        "first" if event.get("is_default_question") else "prepared" if event.get("is_prepared_question") else "own"
+        for event in events
+        if _is_question(event) and not event.get("is_follow_up")
+    )
+    return {kind: kinds[kind] for kind in ("first", "prepared", "own")}
+
+
 def _rows(events: list[Event], *fields: str) -> list[tuple[tuple[Any, ...], list[Event]]]:
     """Questions and calls grouped by the fields, most questions first."""
 
@@ -188,8 +201,10 @@ def build_stats(
 
     def totals(period: list[Event]) -> dict[str, Any]:
         selected = [event for event in period if shown(event)]
+        matching = [event for event in selected if matches_provider(event)]
         return {
-            **_totals([event for event in selected if matches_provider(event)]),
+            **_totals(matching),
+            "question_kinds": _question_kinds(matching),
             # Whatever the source filter, so that it can be shown next to the questions from the app.
             "cache_warming": sum(
                 _is_question(event) and event.get("source") == "cache_warming" and matches_provider(event)

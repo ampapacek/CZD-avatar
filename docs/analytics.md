@@ -104,6 +104,9 @@ nothing per user and no browser or session id. Parameters:
 
 - `questions`: chat turns. `cached`, `follow_ups` and `failed` are parts of it; a cancelled
   answer is not a failed one.
+- `question_kinds`: the questions that are not follow-ups, split into `first` (the first prepared
+  question of the WP), `prepared` (another prepared one) and `own` (anything else, also an edited
+  prepared question).
 - `cache_warming`: chat turns made to fill the answer cache, whatever `source` is; with
   `source=all` they are also part of `questions`. Answers a run from the Cache dialog finds
   already cached make no turn.

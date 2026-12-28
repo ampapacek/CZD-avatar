@@ -64,6 +64,25 @@ class BuildStatsTests(unittest.TestCase):
         )
         self.assertEqual(sum(row["questions"] for row in result["providers"]), 5)
 
+    def test_first_prepared_and_own_questions_without_follow_ups(self) -> None:
+        first = {"is_prepared_question": True, "is_default_question": True}
+        prepared = {"is_prepared_question": True, "is_default_question": False}
+        own = {"is_prepared_question": False, "is_default_question": False}
+        events = [
+            question(**first), question(**first, cache_hit=True), question(**first, provider="p2"),
+            question(**prepared), question(**prepared, is_follow_up=True),
+            question(**own, status="error"), question(**own, is_follow_up=True), question(**own, source="api"),
+            question(8, **own),
+            question(**own, operation="retrieve_only", provider=None),
+        ]
+        result = stats(events)
+        self.assertEqual(result["current"]["question_kinds"], {"first": 3, "prepared": 1, "own": 1})
+        self.assertEqual(result["previous"]["question_kinds"], {"first": 0, "prepared": 0, "own": 1})
+        self.assertEqual(stats(events, app_only=False)["current"]["question_kinds"]["own"], 2)
+        self.assertEqual(
+            stats(events, provider="p2")["current"]["question_kinds"], {"first": 1, "prepared": 0, "own": 0}
+        )
+
     def test_tokens_prefer_the_providers_counts_and_add_cached_answers(self) -> None:
         current = stats([
             question(),
