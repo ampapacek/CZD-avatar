@@ -1,9 +1,10 @@
 // Editing placeholder definitions: the lists in Settings, the shared definition editor dialog,
 // saving and deleting.
 import { escapeHtml, safeJson } from "../util.js";
+import { adminPasswordHeaders, isAdmin, typedAdminPassword } from "./admin-access.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { syncSettingsDialogEditToOwners } from "./conversation-settings-sync.js";
-import { llmUnlockPassword, newInlinePlaceholderButton, statusEl } from "./dom.js";
+import { newInlinePlaceholderButton, statusEl } from "./dom.js";
 import {
   SYSTEM_PLACEHOLDER_INFO,
   activePromptInlinePlaceholderDefs,
@@ -21,7 +22,6 @@ import {
   getPromptPresetById,
   isLocalPromptPreset,
 } from "./prompt-presets.js";
-import { adminPasswordHeaders } from "./provider-settings.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { appState } from "./state.js";
 
@@ -107,12 +107,12 @@ function canShareGlobalPlaceholder(name) {
   }
   const record = globalSharedPlaceholderRecord(slug);
   if (CODE_FLOOR_PLACEHOLDERS.has(slug)) {
-    return appState.llmModelsUnlocked;
+    return isAdmin();
   }
   if (!record) {
     return true;
   }
-  return record.mine || appState.llmModelsUnlocked;
+  return record.mine || isAdmin();
 }
 
 function canDeleteGlobalPlaceholder(name, source) {
@@ -123,7 +123,7 @@ function canDeleteGlobalPlaceholder(name, source) {
     return false;
   }
   const record = globalSharedPlaceholderRecord(name);
-  return Boolean(record) && (record.mine || appState.llmModelsUnlocked);
+  return Boolean(record) && (record.mine || isAdmin());
 }
 
 const PLACEHOLDER_SOURCE_LABELS = {
@@ -431,7 +431,7 @@ async function saveSharedGlobalPlaceholderDef(name, def) {
     default: def.default,
     options: def.options,
     owner_id: getBrowserOwnerId(),
-    admin_password: llmUnlockPassword.value.trim() || null,
+    admin_password: typedAdminPassword(),
   };
   const response = await fetch("placeholders", {
     method: "POST",

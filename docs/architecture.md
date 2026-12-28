@@ -54,6 +54,7 @@ Rules:
 | `history.js`, `history-detail.js`, `history-data.js`, `history-mode.js` | the history list; one entry; reading and writing the lists; where history is kept |
 | `sharing.js`, `shared-history.js` | sharing entries; the Shared tab and `?shared=` links |
 | `browser-storage.js`, `storage-dialog.js` | writing to `localStorage`; the `Úložiště` dialog |
+| `admin-access.js`, `view-as-user.js` | whether the UI treats the user as an admin and the shared password sent with requests; the admin's view as a regular user |
 | `cache-admin.js` | the admin Cache dialog |
 
 ## How a turn runs

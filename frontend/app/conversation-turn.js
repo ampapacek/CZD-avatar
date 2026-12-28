@@ -1,7 +1,6 @@
 // Sending a question in a conversation: the composer, the streamed answer, its request status and
 // cancelling.
 import { isCachedAnswer } from "../answer-cache.js";
-import { effectiveConversationSettings } from "../conversation-settings.js";
 import { declaredOptions, findRetriever } from "../retrieval-options.js";
 import { updateFollowingBottom } from "../scroll-follow.js";
 import {
@@ -16,10 +15,11 @@ import {
   rollbackRejectedTurn,
 } from "../token-budget.js";
 import { nullableString, shortenText } from "../util.js";
+import { viewingAsUser } from "./admin-access.js";
 import { newAnalyticsId } from "./analytics.js";
 import { refreshConversationStorageStatus } from "./browser-storage.js";
 import {
-  currentMainSettings,
+  conversationTurnSettings,
   flushActiveConversationSettingsPersist,
 } from "./conversation-settings-sync.js";
 import { renderConversationWorkspace, retrievalInfoFromEvent } from "./conversation-view.js";
@@ -89,7 +89,7 @@ async function submitConversationTurn() {
   }
   flushActiveConversationSettingsPersist();
   const storedConversation = ensureSelectedConversation();
-  const convSettings = effectiveConversationSettings(storedConversation?.settings, currentMainSettings());
+  const convSettings = conversationTurnSettings(storedConversation);
   if (!convSettings) {
     renderConversationWorkspace();
     return;
@@ -125,7 +125,8 @@ async function submitConversationTurn() {
     ...conversation,
     // A settings-less legacy thread borrows the current settings until the
     // user continues it; that first new turn makes the borrowed snapshot its own.
-    settings: convSettings,
+    // The view as a regular user leaves the stored settings alone.
+    settings: viewingAsUser() ? conversation.settings : convSettings,
     title: conversation.messages.length ? conversation.title : shortenText(prompt, 64),
     updatedAt: new Date().toISOString(),
     rewrite_query_for_retrieval: rewriteQueryForRetrieval,

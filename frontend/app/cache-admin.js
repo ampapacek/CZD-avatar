@@ -24,8 +24,8 @@ import { modelDisplayLabels, shortenModelName } from "../model-display.js";
 import { modelSelectorView } from "../model-filter.js";
 import { NO_SOURCES_COLLECTION, NO_SOURCES_LABEL } from "../source-mode.js";
 import { requestError, safeJson } from "../util.js";
-import { accountIsAdmin, handleAccountResponse, setAccountStatus } from "./account.js";
-import { llmUnlockPassword } from "./dom.js";
+import { handleAccountResponse, setAccountStatus } from "./account.js";
+import { adminPasswordHeaders, isAdmin, isAdminAccount } from "./admin-access.js";
 import { collectionLabel, wpLabel } from "./labels.js";
 import { providerLabelForId } from "./providers.js";
 import { appState } from "./state.js";
@@ -60,7 +60,7 @@ let cacheCollections = [];
 let cacheQueryTimer = null;
 
 export function renderCacheButton() {
-  document.querySelector("#cacheButton").hidden = !(appState.appSettings.answer_cache_enabled && appState.llmModelsUnlocked);
+  document.querySelector("#cacheButton").hidden = !(appState.appSettings.answer_cache_enabled && isAdmin());
 }
 
 function cacheFilter() {
@@ -77,11 +77,7 @@ function cacheFilter() {
 }
 
 async function cacheRequest(url, { method = "GET", body } = {}) {
-  const headers = {};
-  const password = llmUnlockPassword.value.trim();
-  if (password && !accountIsAdmin()) {
-    headers["X-Admin-Password"] = password;
-  }
+  const headers = isAdminAccount() ? {} : adminPasswordHeaders();
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }

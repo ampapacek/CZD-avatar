@@ -1,6 +1,7 @@
 // The token budget and context window fields: filling them from stored settings and the selected
 // model, and saving what the user types.
 import { nullableInteger, nullableNumber } from "../util.js";
+import { viewingAsUser } from "./admin-access.js";
 import { formatTokenCount } from "./answer-view.js";
 import { TOKEN_BUDGET_STORAGE_KEY } from "./browser-storage.js";
 import { contextWindowTokens, convContextWindowTokens } from "./dom.js";
@@ -22,9 +23,8 @@ const conversationSummaryTriggerTokens = document.querySelector("#conversationSu
 
 let contextWindowManuallyEdited = false;
 
-export function populateTokenBudgetFields(settings = appState.appSettings) {
+export function populateTokenBudgetFields(settings = appState.appSettings, stored = loadTokenBudgetSettings()) {
   const defaults = settings.token_budget_defaults || {};
-  const stored = loadTokenBudgetSettings();
   contextWindowManuallyEdited = stored.context_window_tokens !== undefined && stored.context_window_tokens !== null;
   setContextWindowTokensValue(
     stored.context_window_tokens ?? selectedModelContextWindow() ?? defaultContextWindowTokens(settings),
@@ -43,12 +43,14 @@ export function populateTokenBudgetFields(settings = appState.appSettings) {
 // defaults (and the selected model's context window), the values the cache
 // warming builds its keys from.
 function resetTokenBudgetSettings() {
-  try {
-    localStorage.removeItem(TOKEN_BUDGET_STORAGE_KEY);
-  } catch {
-    // Storage unavailable: nothing stored to drop.
+  if (!viewingAsUser()) {
+    try {
+      localStorage.removeItem(TOKEN_BUDGET_STORAGE_KEY);
+    } catch {
+      // Storage unavailable: nothing stored to drop.
+    }
   }
-  populateTokenBudgetFields();
+  populateTokenBudgetFields(appState.appSettings, {});
   refreshReasoningEffortOptions();
 }
 
@@ -61,7 +63,11 @@ function loadTokenBudgetSettings() {
   }
 }
 
+// Not in the view as a regular user, whose context window belongs to another model.
 function persistTokenBudgetSettings() {
+  if (viewingAsUser()) {
+    return;
+  }
   localStorage.setItem(TOKEN_BUDGET_STORAGE_KEY, JSON.stringify(currentTokenBudgetSettings()));
 }
 

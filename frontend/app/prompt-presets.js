@@ -1,6 +1,7 @@
 // Prompt profiles: loading and listing built-in, shared and local ones, telling them apart and
 // applying the selected one.
 import { escapeHtml } from "../util.js";
+import { isAdmin } from "./admin-access.js";
 import { ownerQuery } from "./browser-id.js";
 import { LOCAL_PROMPT_PRESETS_STORAGE_KEY } from "./browser-storage.js";
 import {
@@ -145,7 +146,7 @@ export function isServerPromptPreset(presetId) {
 
 function canDeletePromptPreset(presetId) {
   return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
+    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || isAdmin()));
 }
 
 export function updateDeletePromptButtonState(presetId) {
@@ -156,7 +157,7 @@ export function updateDeletePromptButtonState(presetId) {
 
 export function canUpdatePromptPreset(presetId) {
   return isLocalPromptPreset(presetId)
-    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || appState.llmModelsUnlocked));
+    || (isServerPromptPreset(presetId) && (isOwnedServerPromptPreset(presetId) || isAdmin()));
 }
 
 function promptScopeInfo(presetId) {

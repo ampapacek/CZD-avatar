@@ -265,6 +265,252 @@ def test_account_and_cache_dialogs(page, accounts) -> None:
     close_dialog(page, "#cacheDialog", "#closeCacheButton")
 
 
+@pytest.fixture
+def shared_password() -> Iterator[None]:
+    """No accounts: the shared admin password and the answer cache."""
+
+    with patch.object(deps.settings, "admin_password", ADMIN_PASSWORD), patch.object(deps.settings, "answer_cache_enabled", True):
+        yield
+
+
+def log_in(page, email: str) -> None:
+    page.goto("/")
+    page.fill("input[type=email]", email)
+    page.fill("input[type=password]", ADMIN_PASSWORD)
+    page.locator("button[type=submit]").first.click()
+    expect(page.locator("#wpSelect option")).not_to_have_count(0)
+
+
+def unlock_with_password(page) -> None:
+    open_page(page)
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    expect(page.locator('[data-view-as-user="password"]')).to_be_hidden()
+    page.fill("#llmUnlockPassword", ADMIN_PASSWORD)
+    page.click("#unlockModelsButton")
+    expect(page.locator("#unlockModelsStatus")).to_have_text("Admin přístup je aktivní.")
+    expect(page.locator('[data-view-as-user="password"]')).to_be_visible()
+
+
+def start_view_as_user(page, source: str) -> None:
+    """Turn the view on from the dialog that is open."""
+
+    page.click(f'[data-view-as-user="{source}"] button')
+    expect(page.locator("#viewAsUserBanner")).to_contain_text("Zobrazeno jako běžný uživatel")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+
+
+def stored_llm_settings(page) -> str:
+    return page.evaluate("localStorage.getItem('czdemos4ai-llm-settings')")
+
+
+def model_option(page):
+    return page.locator('#model option[value="test-model-admin"]')
+
+
+def record_request_bodies(page) -> list[str]:
+    bodies: list[str] = []
+    page.on("request", lambda request: bodies.append(request.post_data or "") if request.method == "POST" else None)
+    return bodies
+
+
+def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> None:
+    log_in(page, ADMIN_EMAIL)
+    open_section(page, "#chatForm", "Model")
+    page.select_option("#model", "test-model-admin")
+    before = stored_llm_settings(page)
+    expect(page.locator("#cacheButton")).to_be_visible()
+
+    page.click("#accountButton")
+    expect(page.locator("#adminUsersBody tr")).not_to_have_count(0)
+    expect(page.locator('[data-view-as-user="password"]')).to_be_hidden()
+    start_view_as_user(page, "account")
+
+    expect(model_option(page)).to_have_count(0)
+    expect(page.locator("#model")).to_have_value("test-model")
+    expect(page.locator("#cacheButton")).to_be_hidden()
+    # Opening the dialog loads the account again, which must not bring the admin parts back.
+    with page.expect_response("**/auth/me"):
+        page.click("#accountButton")
+    expect(page.locator("#accountQuota")).to_contain_text("Denní limit běžného uživatele")
+    for hidden in ("#accountAdminSection", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
+        expect(page.locator(hidden)).to_be_hidden()
+    close_dialog(page, "#accountDialog", "#closeAccountButton")
+
+    question = unique_question()
+    ask(page, question)
+    assert llm.answer_calls[-1]["model"] == "test-model"
+    page.select_option("#model", "test-model-large")
+    assert stored_llm_settings(page) == before
+
+    page.click("#viewAsUserBackButton")
+    expect(page.locator("#viewAsUserBanner")).to_be_hidden()
+    expect(page.locator("#cacheButton")).to_be_visible()
+    expect(page.locator("#model")).to_have_value("test-model-admin")
+    page.click("#historyButton")
+    expect(page.locator("#historyList")).to_contain_text(question)
+
+
+def test_view_as_user_with_the_shared_password(page, shared_password, llm: FakeLLM) -> None:
+    unlock_with_password(page)
+    close_dialog(page, "#settingsDialog", "#closeSettingsButton")
+    open_section(page, "#chatForm", "Model")
+    page.select_option("#model", "test-model-admin")
+    before = stored_llm_settings(page)
+    assert ADMIN_PASSWORD in before
+
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    expect(page.locator("#status")).to_have_text("Admin přístup je aktivní.")
+    start_view_as_user(page, "password")
+    expect(page.locator("#status")).to_be_empty()
+    bodies = record_request_bodies(page)
+    expect(model_option(page)).to_have_count(0)
+    expect(page.locator("#cacheButton")).to_be_hidden()
+    ask(page, unique_question())
+    assert llm.answer_calls[-1]["model"] == "test-model"
+
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    expect(page.locator('[data-view-as-user="password"]')).to_be_hidden()
+    for control in ("#llmUnlockPassword", "#unlockModelsButton", "#logoutAdminButton"):
+        expect(page.locator(control)).to_be_disabled()
+    expect(page.locator("#apiKeyStorageNote")).to_contain_text("neukládají")
+    page.fill("#customProviderApiKey", "key-in-the-view")
+    page.click("#saveCustomProviderApiKeyButton")
+    expect(page.locator("#customProviderApiKeyStatus")).to_contain_text("jen do konce zobrazení")
+    # Settings that are saved as they are typed stay out of the storage too.
+    page.fill("#customProviderName", "Jen v náhledu")
+    page.click("#settingsModelsTab")
+    page.fill("#contextWindowTokens", "4096")
+    close_dialog(page, "#settingsDialog", "#closeSettingsButton")
+    assert stored_llm_settings(page) == before
+    assert page.evaluate("localStorage.getItem('czdemos4ai-token-budget')") is None
+    assert bodies and not any(ADMIN_PASSWORD in body for body in bodies)
+
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    page.click("#viewAsUserSettingsBackButton")
+    expect(page.locator("#viewAsUserBanner")).to_be_hidden()
+    expect(page.locator("#cacheButton")).to_be_visible()
+    expect(page.locator("#model")).to_have_value("test-model-admin")
+
+
+def stored_conversations(page) -> list[dict]:
+    return page.evaluate("JSON.parse(localStorage.getItem('czdemos4ai-conversations') || '[]')")
+
+
+def test_view_as_user_keeps_conversation_settings(page, shared_password, llm: FakeLLM) -> None:
+    unlock_with_password(page)
+    close_dialog(page, "#settingsDialog", "#closeSettingsButton")
+    open_section(page, "#chatForm", "Model")
+    page.select_option("#model", "test-model-admin")
+    page.click("#modeConversationButton")
+    page.click("#conversationSettingsToggle")
+    page.select_option("#convModel", "test-model-admin")
+    page.click("#conversationSettingsClose")
+    page.fill("#conversationQuestion", unique_question())
+    page.click("#conversationSubmitButton")
+    messages = page.locator("#conversationMessages .conversation-message")
+    expect(messages.last).to_contain_text("český král")
+    expect(page.locator("#conversationSubmitButton")).to_be_enabled()
+    assert llm.answer_calls[-1]["model"] == "test-model-admin"
+    before = stored_conversations(page)[0]["settings"]
+
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    start_view_as_user(page, "password")
+    expect(page.locator("#conversationChipModel")).to_have_attribute("title", "Model: test-model")
+    page.click("#conversationSettingsToggle")
+    page.select_option("#convModel", "test-model-large")
+    expect(page.locator("#conversationChipModel")).to_have_attribute("title", "Model: test-model-large")
+    page.click("#conversationSettingsClose")
+    page.fill("#conversationQuestion", "A kdy zemřel?")
+    page.click("#conversationSubmitButton")
+    expect(messages).to_have_count(4)
+    expect(page.locator("#conversationSubmitButton")).to_be_enabled()
+    assert llm.answer_calls[-1]["model"] == "test-model-large"
+    stored = stored_conversations(page)[0]
+    assert stored["settings"] == before
+    assert stored["messages"][-1]["settings"]["model"] == "test-model-large"
+
+    # A new conversation starts with what the view offers.
+    page.click("#newConversationButton")
+    expect(messages).to_have_count(0)
+    assert stored_conversations(page)[0]["settings"]["model"] == "test-model"
+
+
+def test_view_as_user_with_a_regular_account_and_the_shared_password(page, accounts, shared_password) -> None:
+    email = f"{uuid.uuid4().hex[:8]}@example.test"
+    auth.get_store().create_user(email, ADMIN_PASSWORD)
+    log_in(page, email)
+    page.click("#accountButton")
+    expect(page.locator('[data-view-as-user="account"]')).to_be_hidden()
+    close_dialog(page, "#accountDialog", "#closeAccountButton")
+    unlock_with_password(page)
+    start_view_as_user(page, "password")
+    expect(page.locator("#cacheButton")).to_be_hidden()
+    expect(model_option(page)).to_have_count(0)
+
+
+def test_view_as_user_waits_for_a_running_answer_and_warns_before_leaving(page, shared_password) -> None:
+    with fake_llm(StalledLLM()) as stalled:
+        try:
+            unlock_with_password(page)
+            close_dialog(page, "#settingsDialog", "#closeSettingsButton")
+            page.fill("#question", unique_question())
+            page.click("#submitButton")
+            expect(page.locator("#answer")).to_contain_text("Začátek odpovědi.")
+            page.click("#settingsButton")
+            page.click("#settingsAccessTab")
+            page.click('[data-view-as-user="password"] button')
+            expect(page.locator('[data-view-as-user="password"] [role="status"]')).to_contain_text("Počkej")
+            expect(page.locator("#viewAsUserBanner")).to_be_hidden()
+            close_dialog(page, "#settingsDialog", "#closeSettingsButton")
+            page.click("#cancelButton")
+            expect(page.locator("#cancelButton")).to_be_hidden()
+
+            page.click("#settingsButton")
+            page.click("#settingsAccessTab")
+            expect(page.locator('[data-view-as-user="password"] [role="status"]')).to_be_empty()
+            start_view_as_user(page, "password")
+            page.fill("#question", unique_question())
+            page.click("#submitButton")
+            expect(page.locator("#answer")).to_contain_text("Začátek odpovědi.")
+            messages: list[str] = []
+            page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
+            page.click("#viewAsUserBackButton")
+            expect(page.locator("#viewAsUserBackButton")).to_be_enabled()
+            expect(page.locator("#viewAsUserBanner")).to_be_visible()
+            assert "ještě generuje" in messages[0]
+            page.click("#cancelButton")
+            expect(page.locator("#cancelButton")).to_be_hidden()
+        finally:
+            stalled.release.set()
+
+
+def test_view_as_user_warns_about_unsaved_history(page, accounts) -> None:
+    email = f"{uuid.uuid4().hex[:8]}@example.test"
+    auth.get_store().create_user(email, ADMIN_PASSWORD, is_admin=True)
+    log_in(page, email)
+    page.click("#historyButton")
+    page.click("#historyStorageButton")
+    page.check('#historyModeOptions input[value="none"]')
+    expect(page.locator("#historyModeStatus")).not_to_be_empty()
+    close_dialog(page, "#storageDialog", "#closeStorageButton")
+    close_dialog(page, "#historyDialog", "#closeHistoryButton")
+    page.click("#accountButton")
+    start_view_as_user(page, "account")
+    ask(page, unique_question())
+
+    messages: list[str] = []
+    page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
+    page.click("#viewAsUserBackButton")
+    expect(page.locator("#viewAsUserBanner")).to_be_hidden()
+    expect(page.locator("#cacheButton")).to_be_visible()
+    assert "nejsou uložené" in messages[0]
+
+
 def unique_question() -> str:
     """The server's stores outlive a test; a question of its own tells its items apart."""
 
@@ -488,6 +734,29 @@ def test_custom_provider_is_offered(page) -> None:
     open_section(page, "#chatForm", "Model")
     page.select_option("#llmProvider", label="Moje API")
     expect(page.locator("#model")).to_have_value("my-model")
+
+
+def test_saving_an_api_key_says_so(page) -> None:
+    open_page(page)
+    page.click("#settingsButton")
+    page.click("#settingsAccessTab")
+    expect(page.locator("#viewAsUserSettingsBackButton")).to_be_hidden()
+    row = page.locator(".provider-key-row").first
+    status = row.locator("[data-provider-api-key-status]")
+    page.fill("#customProviderApiKey", "custom-key")
+    row.locator("input").fill("my-key")
+    row.locator("[data-save-provider-api-key]").click()
+    expect(status).to_contain_text("je uložený")
+    assert "my-key" in stored_llm_settings(page)
+    row.locator("[data-clear-provider-api-key]").click()
+    expect(status).to_contain_text("je smazaný")
+    assert "my-key" not in stored_llm_settings(page)
+
+    expect(page.locator("#customProviderApiKey")).to_have_value("custom-key")
+    page.click("#saveCustomProviderApiKeyButton")
+    expect(page.locator("#customProviderApiKeyStatus")).to_contain_text("je uložený")
+    page.click("#clearCustomProviderApiKeyButton")
+    expect(page.locator("#customProviderApiKeyStatus")).to_contain_text("je smazaný")
 
 
 def test_theme_and_help(page) -> None:

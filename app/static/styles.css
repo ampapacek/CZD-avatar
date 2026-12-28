@@ -238,6 +238,31 @@ body.mode-conversation .shell.has-sources.sources-collapsed {
   color: #fff;
 }
 
+/* Inside the topbar, on a row of its own, so it shows in both modes without
+   changing the shell's grid rows. */
+.view-as-user-banner {
+  display: flex;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ffe08a;
+  color: #3b2a00;
+  font-weight: 600;
+}
+
+.view-as-user-banner button {
+  min-height: 0;
+  padding: 4px 14px;
+  border: 1px solid #3b2a00;
+  background: transparent;
+  color: inherit;
+}
+
 /* Two-item mode switch: the modes are peers, so neither is a button that opens
    the other. */
 .mode-switch {
@@ -2142,6 +2167,13 @@ button:hover {
      popover over the thread has to be opaque or the text reads through it. */
   background: var(--surface-3);
   box-shadow: 0 12px 32px rgba(13, 17, 23, 0.22);
+}
+
+/* The banner makes the topbar taller, which leaves less room above the composer. */
+@media (min-width: 861px) {
+  .shell:has(.view-as-user-banner:not([hidden])) .conversation-settings-popover {
+    max-height: min(60vh - 110px, 460px);
+  }
 }
 
 .conversation-settings-popover-header {

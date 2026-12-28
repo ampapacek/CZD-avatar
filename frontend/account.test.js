@@ -49,6 +49,12 @@ describe("quotaText", () => {
     expect(quotaText(account)).toMatch("Dnes zbývá 90 z 100 dotazů");
     expect(quotaText({ ...account, requests_remaining: null })).toBe("Bez denního limitu dotazů.");
   });
+
+  it("shows an admin the general limit in the view as a regular user", () => {
+    const admin = { ...account, requests_remaining: null };
+    expect(quotaText(admin, { viewAsUser: true })).toMatch("Denní limit běžného uživatele: 100 dotazů");
+    expect(quotaText({ ...admin, daily_limit: 0 }, { viewAsUser: true })).not.toMatch("Bez denního limitu");
+  });
 });
 
 describe("accountWithRemaining", () => {

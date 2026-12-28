@@ -8,6 +8,7 @@ import {
 import { modelDisplayLabels, shortenModelName } from "../model-display.js";
 import { NO_SOURCES_COLLECTION } from "../source-mode.js";
 import { nullableInteger, shortenText } from "../util.js";
+import { viewingAsUser } from "./admin-access.js";
 import { formatTokenCount } from "./answer-view.js";
 import {
   activePromptPreset,
@@ -54,8 +55,10 @@ import {
   CUSTOM_MODEL_VALUE,
   REASONING_DEFAULT_VALUE,
   customModelAllowed,
+  getLlmProviders,
   loadProviderValues,
   normalizeProviderId,
+  providerPublicModels,
   refreshModelOptions,
   refreshReasoningEffortOptions,
   selectedModelValue,
@@ -473,6 +476,48 @@ export function applyConversationSettings(conversation) {
   loadSettingsSession(settings, convPlaceholderControls);
   syncConversationControlsFromMain({ refreshOptions: true });
   updateConvModelContextWindowNote();
+  if (viewingAsUser()) {
+    updateConversationChips(conversation);
+  }
+}
+
+// The settings a turn of this conversation runs with. In the view as a regular user the controls
+// decide: the stored settings stay as they are and may name a model only an admin may use.
+export function conversationTurnSettings(conversation) {
+  const stored = effectiveConversationSettings(conversation?.settings, currentMainSettings());
+  return stored && viewingAsUser() && appState.conversationSettingsActive ? captureSettingsSnapshot() : stored;
+}
+
+// Once admin models are hidden: the model selects of the open conversation follow, and so does the
+// main page's snapshot, which new conversations inherit.
+export function refreshConversationModelAccess() {
+  if (!appState.conversationSettingsActive) {
+    return;
+  }
+  appState.mainSettingsSnapshot = settingsWithOfferedModel(appState.mainSettingsSnapshot);
+  syncConversationControlsFromMain({ refreshOptions: true });
+  updateConvModelContextWindowNote();
+  const selected = getConversationEntries().find((entry) => entry.id === appState.selectedConversationId);
+  if (selected) {
+    updateConversationChips(selected);
+  }
+}
+
+function settingsWithOfferedModel(settings) {
+  const provider = getLlmProviders().find((item) => item.id === normalizeProviderId(settings?.llm_provider));
+  if (!provider || customModelAllowed(provider)) {
+    return settings;
+  }
+  const offered = providerPublicModels(provider);
+  if (offered.includes(settings.model)) {
+    return settings;
+  }
+  return {
+    ...settings,
+    model: offered[0] || "",
+    context_window_tokens: selectedModelContextWindow(offered[0], provider) ?? defaultContextWindowTokens(),
+    reasoning_effort: REASONING_DEFAULT_VALUE,
+  };
 }
 
 // Persist the current global state (plus the conversation context-window input)
@@ -490,6 +535,11 @@ export function persistActiveConversationSettings(snapshot = captureSettingsSnap
   const entries = getConversationEntries();
   const selected = entries.find((entry) => entry.id === appState.selectedConversationId);
   if (!selected) {
+    return;
+  }
+  if (viewingAsUser()) {
+    // The view as a regular user changes the controls only; the thread keeps its own settings.
+    updateConversationChips(selected);
     return;
   }
   const next = entries.map((entry) =>
@@ -545,7 +595,7 @@ export function restoreMainSettings() {
 // The composer answers "which settings apply?" where the question arises, so the
 // chips mirror the conversation's own settings rather than the main page's.
 export function updateConversationChips(conversation) {
-  const settings = effectiveConversationSettings(conversation?.settings, currentMainSettings());
+  const settings = conversationTurnSettings(conversation);
   const chips = [
     [conversationChipModel, settings?.model, "Model", true],
     [conversationChipWp, getWpConfig(settings?.wp_id)?.label || settings?.wp_id, "Oblast", false],

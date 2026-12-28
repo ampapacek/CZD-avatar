@@ -1,13 +1,13 @@
 // Editing prompt profiles: edit mode, saving, sharing, the new-profile dialog, deleting and the
 // status line.
 import { safeJson } from "../util.js";
+import { adminPasswordHeaders, isAdmin, typedAdminPassword } from "./admin-access.js";
 import { getBrowserOwnerId } from "./browser-id.js";
 import { syncSettingsDialogEditToOwners } from "./conversation-settings-sync.js";
 import {
   activePromptPreset,
   deletePromptButton,
   editPromptButton,
-  llmUnlockPassword,
   newPromptDialog,
   promptName,
   promptNote,
@@ -42,7 +42,6 @@ import {
   updateDeletePromptButtonState,
   updatePromptActionButtonStates,
 } from "./prompt-presets.js";
-import { adminPasswordHeaders } from "./provider-settings.js";
 import { renderQueryTransformSettings } from "./query-transform-editor.js";
 import { syncCollectionWithPrompt } from "./retrieval-controls.js";
 import { appState } from "./state.js";
@@ -95,11 +94,11 @@ async function saveCurrentPromptPreset({ mode, name = null, replacesLocalId = nu
   }
   // Only an admin may save under a built-in id (the server refuses others), so a
   // non-admin's update of a server copy of a built-in is saved as a new copy.
-  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !appState.llmModelsUnlocked;
+  const savesAsCopy = isUpdate && isBuiltInPromptPreset(currentPreset.id) && !isAdmin();
   const payload = {
     ...currentPromptDraft({ id: isUpdate && !savesAsCopy ? currentPreset.id : null, name: resolvedName }),
     owner_id: getBrowserOwnerId(),
-    admin_password: llmUnlockPassword.value.trim() || null,
+    admin_password: typedAdminPassword(),
   };
   const response = await fetch("prompt-presets", {
     method: "POST",

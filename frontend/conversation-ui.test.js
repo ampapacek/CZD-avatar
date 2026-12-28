@@ -29,7 +29,7 @@ describe("conversation request UI", () => {
     expect(document.querySelector("#settingsModelsPanel #resetTokenBudgetButton")).not.toBeNull();
     expect(appSource).toContain('querySelector("#resetTokenBudgetButton")?.addEventListener("click", resetTokenBudgetSettings)');
     expect(body).toContain("localStorage.removeItem(TOKEN_BUDGET_STORAGE_KEY)");
-    expect(body).toContain("populateTokenBudgetFields()");
+    expect(body).toContain("populateTokenBudgetFields(appState.appSettings, {})");
   });
 
   it("shows request progress inside the scrollable conversation stream", () => {
@@ -333,7 +333,7 @@ describe("chips for a conversation stored before the current settings version", 
       prompt: document.querySelector("#conversationChipPrompt"),
     };
     const updateConversationChips = new Function(
-      "effectiveConversationSettings",
+      "conversationTurnSettings",
       "getWpConfig",
       "currentPromptPresetLabelFromSettings",
       "shortenText",
@@ -341,10 +341,14 @@ describe("chips for a conversation stored before the current settings version", 
       "conversationChipModel",
       "conversationChipWp",
       "conversationChipPrompt",
-      "currentMainSettings",
       `${chipSource}\nreturn updateConversationChips;`,
     )(
-      effectiveConversationSettings,
+      (stored) => effectiveConversationSettings(stored?.settings, {
+        top_k: 10,
+        msearch_rescore: true,
+        msearch_min_confidence: 0.2,
+        min_relative_score: 0.1,
+      }),
       (wpId) => (wpId === "wp1" ? { id: "wp1", label: "Oblast jedna" } : null),
       (settings) => settings.prompt_preset_name || settings.prompt_preset_id,
       (text) => String(text || ""),
@@ -352,12 +356,6 @@ describe("chips for a conversation stored before the current settings version", 
       chips.model,
       chips.wp,
       chips.prompt,
-      () => ({
-        top_k: 10,
-        msearch_rescore: true,
-        msearch_min_confidence: 0.2,
-        min_relative_score: 0.1,
-      }),
     );
 
     updateConversationChips(conversation);

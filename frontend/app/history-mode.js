@@ -24,6 +24,7 @@ import {
   compactStoredHistoryEntry,
   refreshConversationStorageStatus,
   saveEntryListSafely,
+  storagePendingSaves,
 } from "./browser-storage.js";
 import { applyConversationSettings } from "./conversation-settings-sync.js";
 import { activeConversationController } from "./conversation-turn.js";
@@ -234,15 +235,28 @@ export function renderHistoryModeSection() {
     : "";
 }
 
-function historyBusy() {
+export function answerInProgress() {
   return Boolean(appState.activeQueryController || activeConversationController);
+}
+
+// Whether a reload would lose answers: with "Neukládat" all of them, otherwise those the browser or
+// the server did not take. Entries still on their way to the server get a moment to arrive.
+export async function answersLostOnReload() {
+  if (historyMode === "none") {
+    return browserHoldsHistory(pageHistory.get("history"), pageHistory.get("conversation"));
+  }
+  if (historyMode === "server") {
+    await Promise.race([pageHistory.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    return pageHistory.hasUnsavedChanges();
+  }
+  return storagePendingSaves.size > 0;
 }
 
 // Saves the user's choice and shows the chosen store. `importBrowser` first
 // copies this browser's history to the server (the notice's "Ukládat na server").
 // Returns the status message, or throws.
 async function saveHistoryModeChoice(mode, { importBrowser = false } = {}) {
-  if (historyBusy() && mode !== historyMode) {
+  if (answerInProgress() && mode !== historyMode) {
     throw new Error("Počkej, až se dokončí rozpracovaná odpověď, a pak volbu změň.");
   }
   await accountRequest("me/prefs", { method: "PUT", body: { history_mode: mode } });

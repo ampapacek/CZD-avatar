@@ -2,7 +2,7 @@
 // and refreshing the model lists.
 import { setModelDisplayNames } from "../model-display.js";
 import { cssEscape, escapeHtml, formatErrorDetail, safeJson } from "../util.js";
-import { accountIsAdmin } from "./account.js";
+import { isAdminAccount, setSharedPasswordVerified, viewingAsUser } from "./admin-access.js";
 import {
   persistActiveConversationSettings,
   syncConversationControlsFromMain,
@@ -60,6 +60,8 @@ const unlockModelsStatus = document.querySelector("#unlockModelsStatus");
 const refreshModelsButton = document.querySelector("#refreshModelsButton");
 const modelRefreshStatus = document.querySelector("#modelRefreshStatus");
 const providerApiKeyList = document.querySelector("#providerApiKeyList");
+const customProviderApiKeyStatus = document.querySelector("#customProviderApiKeyStatus");
+const apiKeyStorageNote = document.querySelector("#apiKeyStorageNote");
 const customProviderApiKey = document.querySelector("#customProviderApiKey");
 const saveCustomProviderApiKeyButton = document.querySelector("#saveCustomProviderApiKeyButton");
 const clearCustomProviderApiKeyButton = document.querySelector("#clearCustomProviderApiKeyButton");
@@ -69,7 +71,7 @@ export function renderProviderApiKeyFields() {
   providerApiKeyList.innerHTML = providers
     .map((provider) => {
       const savedKey = selectedProviderApiKey(provider.id);
-      const placeholder = savedKey ? "Klíč je uložený v tomto prohlížeči" : provider.api_key_label || "API key";
+      const placeholder = savedKey ? "Klíč je nastavený" : provider.api_key_label || "API key";
       const providerLabel = provider.label || provider.id || "vybraného poskytovatele";
       const publicModels = providerPublicModels(provider, appState.appSettings);
       const policyNote =
@@ -92,6 +94,7 @@ export function renderProviderApiKeyFields() {
             <button class="secondary" type="button" data-save-provider-api-key="${escapeHtml(provider.id)}">Uložit klíč</button>
             <button class="secondary danger-lite" type="button" data-clear-provider-api-key="${escapeHtml(provider.id)}">Smazat klíč</button>
           </div>
+          <span class="field-note unlock-status" data-provider-api-key-status="${escapeHtml(provider.id)}" role="status" aria-live="polite"></span>
           <span class="field-note">${escapeHtml(policyNote)}</span>
         </label>
       `;
@@ -107,7 +110,7 @@ export function populateCustomProviderFields() {
   customProviderModels.value = String(settings.models || "").trim();
   customProviderApiKey.value = selectedProviderApiKey(CUSTOM_PROVIDER_ID);
   customProviderApiKey.placeholder = selectedProviderApiKey(CUSTOM_PROVIDER_ID)
-    ? "Klíč je uložený v tomto prohlížeči"
+    ? "Klíč je nastavený"
     : "Uložit klíč pro vlastního providera";
 }
 
@@ -127,7 +130,7 @@ function toggleSecretField(button) {
 export async function verifyUnlockPassword({ silent = false } = {}) {
   const password = llmUnlockPassword.value.trim();
   if (!password) {
-    appState.llmModelsUnlocked = accountIsAdmin();
+    setSharedPasswordVerified(false);
     refreshModelOptions(appState.appSettings);
     updatePromptActionButtonStates(promptPreset.value);
     renderQueryTransformSettings();
@@ -153,7 +156,7 @@ export async function verifyUnlockPassword({ silent = false } = {}) {
       // 429: the shared password is blocked for a while after repeated wrong guesses.
       throw new Error(response.status === 429 && data.detail ? data.detail : "Admin heslo není správné.");
     }
-    appState.llmModelsUnlocked = true;
+    setSharedPasswordVerified(true);
     // Unlock already succeeded server-side; persisting is best-effort, so a full
     // localStorage must not turn a valid login into a failure.
     const persisted = persistLlmSettings();
@@ -183,7 +186,7 @@ export async function verifyUnlockPassword({ silent = false } = {}) {
     }
     return true;
   } catch (error) {
-    appState.llmModelsUnlocked = accountIsAdmin();
+    setSharedPasswordVerified(false);
     refreshModelOptions(appState.appSettings);
     if (appState.conversationSettingsActive) {
       syncConversationControlsFromMain({ refreshOptions: true });
@@ -201,19 +204,29 @@ export async function verifyUnlockPassword({ silent = false } = {}) {
     }
     return false;
   } finally {
-    unlockModelsButton.disabled = false;
+    unlockModelsButton.disabled = viewingAsUser();
   }
 }
 
+// The view as a regular user must not touch the stored password, so its controls are off.
+export function showUserViewInSettings() {
+  for (const control of [llmUnlockPassword, unlockModelsButton, logoutAdminButton, toggleUnlockPasswordButton]) {
+    control.disabled = true;
+  }
+  setUnlockStatus("Při zobrazení jako běžný uživatel nejde admin přístup měnit.");
+  apiKeyStorageNote.textContent =
+    "Při zobrazení jako běžný uživatel se změny API klíčů a vlastního poskytovatele neukládají, platí jen do jeho konce.";
+}
+
 function logoutAdminAccess() {
-  appState.llmModelsUnlocked = accountIsAdmin();
+  setSharedPasswordVerified(false);
   llmUnlockPassword.value = "";
   persistLlmSettings();
   refreshModelOptions(appState.appSettings);
   renderPromptPresets();
   renderPlaceholderControls();
   renderQueryTransformSettings();
-  const message = accountIsAdmin()
+  const message = isAdminAccount()
     ? "Sdílené heslo bylo zapomenuto. Admin účet má přístup dál."
     : "Admin přístup byl odhlášen.";
   setUnlockStatus(message, "success");
@@ -232,6 +245,38 @@ export function setUnlockStatus(message, variant = "") {
   unlockModelsStatus.textContent = message;
   unlockModelsStatus.classList.toggle("success", variant === "success");
   unlockModelsStatus.classList.toggle("error", variant === "error");
+}
+
+// Stores the typed key, or deletes the saved one when `apiKey` is empty, redraws
+// that part of the settings and says next to the key what happened.
+function changeProviderApiKey(providerId, apiKey) {
+  const hadKey = Boolean(selectedProviderApiKey(providerId));
+  const saving = Boolean(apiKey.trim());
+  const stored = saving ? saveProviderApiKey(providerId, apiKey) : clearProviderApiKey(providerId);
+  const provider = getLlmProviders(appState.appSettings).find((item) => item.id === providerId);
+  const label = provider?.label || (providerId === CUSTOM_PROVIDER_ID ? "vlastního poskytovatele" : providerId);
+  let message = `Klíč pro ${label} je ${saving ? "uložený" : "smazaný"}.`;
+  let variant = "success";
+  if (!saving && !hadKey) {
+    message = `Pro ${label} není uložený žádný klíč.`;
+    variant = "";
+  } else if (viewingAsUser()) {
+    message = `Klíč pro ${label} je ${saving ? "nastavený" : "odebraný"} jen do konce zobrazení jako běžný uživatel.`;
+  } else if (!stored) {
+    message = `Klíč pro ${label} je ${saving ? "nastavený" : "odebraný"} jen do obnovení stránky, úložiště prohlížeče je plné.`;
+    variant = "error";
+  }
+  let status = customProviderApiKeyStatus;
+  if (providerId === CUSTOM_PROVIDER_ID) {
+    populateCustomProviderFields();
+  } else {
+    renderProviderApiKeyFields();
+    status = providerApiKeyList.querySelector(`[data-provider-api-key-status="${cssEscape(providerId)}"]`);
+  }
+  refreshModelOptions(appState.appSettings);
+  status.textContent = message;
+  status.classList.toggle("success", variant === "success");
+  status.classList.toggle("error", variant === "error");
 }
 
 function setModelRefreshStatus(message, variant = "") {
@@ -336,13 +381,6 @@ function applyLlmSettingsUpdate(data, preferredProvider = llmProvider.value) {
   loadProviderValues(llmProvider.value, { preferStored: true });
 }
 
-// The typed shared admin password for a request without a body. It goes in a
-// header, never the URL, which ends up in access logs.
-export function adminPasswordHeaders() {
-  const password = llmUnlockPassword.value.trim();
-  return password ? { "X-Admin-Password": password } : {};
-}
-
 export function initProviderSettings() {
   llmProvider.addEventListener("change", () => {
     const providerId = normalizeProviderId(llmProvider.value);
@@ -373,9 +411,7 @@ export function initProviderSettings() {
     }
     const clearButton = event.target.closest("[data-clear-provider-api-key]");
     if (clearButton) {
-      clearProviderApiKey(clearButton.dataset.clearProviderApiKey);
-      renderProviderApiKeyFields();
-      refreshModelOptions(appState.appSettings);
+      changeProviderApiKey(clearButton.dataset.clearProviderApiKey, "");
       return;
     }
     const button = event.target.closest("[data-save-provider-api-key]");
@@ -387,16 +423,7 @@ export function initProviderSettings() {
     if (!input) {
       return;
     }
-    if (!input.value.trim()) {
-      clearProviderApiKey(providerId);
-      renderProviderApiKeyFields();
-      refreshModelOptions(appState.appSettings);
-      return;
-    }
-    saveProviderApiKey(providerId, input.value);
-    input.placeholder = "Klíč je uložený v tomto prohlížeči";
-    renderProviderApiKeyFields();
-    refreshModelOptions(appState.appSettings);
+    changeProviderApiKey(providerId, input.value);
   });
   refreshModelsButton.addEventListener("click", refreshProviderModels);
   showAllCuratedModels.addEventListener("change", () => refreshModelOptions(appState.appSettings));
@@ -414,7 +441,7 @@ export function initProviderSettings() {
     }
   });
   llmUnlockPassword.addEventListener("input", () => {
-    appState.llmModelsUnlocked = accountIsAdmin();
+    setSharedPasswordVerified(false);
     setUnlockStatus("");
     persistLlmSettings();
     refreshModelOptions(appState.appSettings);
@@ -430,20 +457,10 @@ export function initProviderSettings() {
     populateCollections(retrievalCollection.value);
   });
   saveCustomProviderApiKeyButton.addEventListener("click", () => {
-    if (!customProviderApiKey.value.trim()) {
-      clearProviderApiKey(CUSTOM_PROVIDER_ID);
-      populateCustomProviderFields();
-      refreshModelOptions(appState.appSettings);
-      return;
-    }
-    saveProviderApiKey(CUSTOM_PROVIDER_ID, customProviderApiKey.value);
-    customProviderApiKey.placeholder = "Klíč je uložený v tomto prohlížeči";
-    refreshModelOptions(appState.appSettings);
+    changeProviderApiKey(CUSTOM_PROVIDER_ID, customProviderApiKey.value);
   });
   clearCustomProviderApiKeyButton.addEventListener("click", () => {
-    clearProviderApiKey(CUSTOM_PROVIDER_ID);
-    populateCustomProviderFields();
-    refreshModelOptions(appState.appSettings);
+    changeProviderApiKey(CUSTOM_PROVIDER_ID, "");
   });
   customProviderDefaultModel.addEventListener("input", () => {
     persistLlmSettings();

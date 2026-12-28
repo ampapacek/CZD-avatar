@@ -14,7 +14,6 @@ export const appState = {
   // activeWpId when the dialog opens; the user can switch it inside Settings
   // without touching the main page (which keeps using activeWpId).
   settingsWpId: "",
-  llmModelsUnlocked: false,
   questionEditRevision: 0,
   managedQuestion: null,
   appliedQueryTransform: null,

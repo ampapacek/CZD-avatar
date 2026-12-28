@@ -1,7 +1,7 @@
 // Query-transform settings of a prompt preset: the section in Settings and the action editor
 // dialog, with saving and deleting.
 import { escapeHtml, safeJson } from "../util.js";
-import { llmUnlockPassword } from "./dom.js";
+import { adminPasswordHeaders, isAdmin, typedAdminPassword } from "./admin-access.js";
 import { savePromptMidEdit, setPromptPresetStatus } from "./prompt-editor.js";
 import {
   activePromptPresetId,
@@ -11,9 +11,7 @@ import {
   isServerPromptPreset,
   isUnshadowedBuiltInPromptPreset,
 } from "./prompt-presets.js";
-import { adminPasswordHeaders } from "./provider-settings.js";
 import { clearAppliedQueryTransform, renderQueryTransformSection } from "./query-transform.js";
-import { appState } from "./state.js";
 import { getWpConfigs } from "./wp-select.js";
 
 const queryTransformEnabledToggle = document.querySelector("#queryTransformEnabledToggle");
@@ -74,7 +72,7 @@ export function renderQueryTransformSettings() {
   if (resetBuiltinQueryTransformButton) {
     resetBuiltinQueryTransformButton.hidden = !(
       isUnshadowedBuiltInPromptPreset(activePromptPresetId)
-      && appState.llmModelsUnlocked
+      && isAdmin()
       && qt
     );
   }
@@ -160,7 +158,7 @@ async function updateActiveQueryTransform(mutator) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             query_transform: preset.query_transform,
-            admin_password: llmUnlockPassword.value.trim() || null,
+            admin_password: typedAdminPassword(),
           }),
         },
       );
@@ -240,7 +238,7 @@ function isValidLindatModel(modelValue) {
 
 function canEditPromptQueryTransform(presetId) {
   return canEditPromptSpecificPlaceholders(presetId)
-    || (isUnshadowedBuiltInPromptPreset(presetId) && appState.llmModelsUnlocked);
+    || (isUnshadowedBuiltInPromptPreset(presetId) && isAdmin());
 }
 
 function queryTransformEditMessage(presetId) {
@@ -413,7 +411,7 @@ export function initQueryTransformEditor() {
   });
 
   resetBuiltinQueryTransformButton?.addEventListener("click", async () => {
-    if (!isUnshadowedBuiltInPromptPreset(activePromptPresetId) || !appState.llmModelsUnlocked) {
+    if (!isUnshadowedBuiltInPromptPreset(activePromptPresetId) || !isAdmin()) {
       return;
     }
     if (!window.confirm("Odstranit uloženou transformaci a obnovit výchozí nastavení tohoto profilu?")) {

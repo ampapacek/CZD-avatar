@@ -38,12 +38,18 @@ export function passwordProblem(password, confirmation = password) {
 }
 
 // One line about today's requests, or "" when accounts are off or nobody is logged in.
-export function quotaText(account) {
+// `viewAsUser`: an admin has no limit, so the view as a regular user shows the general one.
+export function quotaText(account, { viewAsUser = false } = {}) {
   if (!account?.enabled || !account.user) {
     return "";
   }
   if (account.requests_remaining === null || account.requests_remaining === undefined) {
-    return "Bez denního limitu dotazů.";
+    if (!viewAsUser) {
+      return "Bez denního limitu dotazů.";
+    }
+    return account.daily_limit > 0
+      ? `Denní limit běžného uživatele: ${account.daily_limit} dotazů. Limit se obnoví o půlnoci.`
+      : "Počet dotazů za den určuje nastavení serveru.";
   }
   return `Dnes zbývá ${account.requests_remaining} z ${account.daily_limit} dotazů. Limit se obnoví o půlnoci.`;
 }

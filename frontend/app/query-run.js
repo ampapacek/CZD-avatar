@@ -3,6 +3,7 @@
 import { cachedAnswerStatus, isCachedAnswer } from "../answer-cache.js";
 import { abandonedSourcesView, createSourcesView } from "../sources-panel.js";
 import { nullableString, shortenText } from "../util.js";
+import { unlockedAdminPassword } from "./admin-access.js";
 import { newAnalyticsId } from "./analytics.js";
 import {
   collapseReasoning,
@@ -15,7 +16,6 @@ import {
   baselineSourcesEl,
   form,
   llmProvider,
-  llmUnlockPassword,
   model,
   question,
   questionStatus,
@@ -391,7 +391,7 @@ export function buildRequestPayload(overrides = {}) {
     llm_base_url: nullableString(selectedProviderBaseUrl()),
     llm_api_key: nullableString(selectedProviderApiKey()),
     reasoning_effort: nullableString(reasoningEffort?.value),
-    admin_password: appState.llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
+    admin_password: unlockedAdminPassword(),
     // The collection selector carries the mode ("Bez zdrojů"); a conversation
     // passes its own in `overrides`.
     use_sources: currentUsesSources(),

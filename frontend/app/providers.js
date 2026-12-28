@@ -3,6 +3,7 @@
 import { modelDisplayLabels, shortenModelName } from "../model-display.js";
 import { modelSelectorView, restoredModel } from "../model-filter.js";
 import { escapeHtml } from "../util.js";
+import { isAdmin, viewingAsUser } from "./admin-access.js";
 import { LLM_SETTINGS_STORAGE_KEY, trySetLocalStorageJson } from "./browser-storage.js";
 import { renderCacheButton } from "./cache-admin.js";
 import { modelDisplayName } from "./conversation-settings-sync.js";
@@ -120,6 +121,20 @@ export function configuredEnvProviders(settings = appState.appSettings) {
   );
 }
 
+// Writes the settings to localStorage; false when it is full. The view as a regular user keeps
+// changes in memory only: hiding the admin models moves the selection, and that must not replace
+// the admin's own choice.
+function storeLlmSettings() {
+  if (viewingAsUser()) {
+    return true;
+  }
+  return trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
+    selected_provider: appState.llmSettingsState.selected_provider,
+    provider_settings: appState.llmSettingsState.provider_settings,
+    admin_password: appState.llmSettingsState.admin_password,
+  });
+}
+
 export function persistLlmSettings() {
   const providerId = normalizeProviderId(llmProvider.value);
   const providerSettings = { ...(appState.llmSettingsState.provider_settings || {}) };
@@ -154,18 +169,15 @@ export function persistLlmSettings() {
   // Quota-safe: a full localStorage must NOT throw here. This runs inside the
   // admin-unlock try/catch, where a raw setItem throw would be misreported as a
   // failed login. Returns whether the settings were actually persisted.
-  return trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: appState.llmSettingsState.selected_provider,
-    provider_settings: appState.llmSettingsState.provider_settings,
-    admin_password: appState.llmSettingsState.admin_password,
-  });
+  return storeLlmSettings();
 }
 
+// Returns whether the change could be stored, as clearProviderApiKey does.
 export function saveProviderApiKey(providerId, apiKey) {
   const normalizedProviderId = normalizeProviderId(providerId);
   const nextApiKey = String(apiKey || "").trim();
   if (!normalizedProviderId || !nextApiKey) {
-    return;
+    return false;
   }
   const providerSettings = { ...(appState.llmSettingsState.provider_settings || {}) };
   providerSettings[normalizedProviderId] = {
@@ -177,19 +189,15 @@ export function saveProviderApiKey(providerId, apiKey) {
     ...appState.llmSettingsState,
     provider_settings: providerSettings,
   };
-  // Quota-safe like persistLlmSettings: with a full localStorage the key is
-  // kept for this page only.
-  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: appState.llmSettingsState.selected_provider,
-    provider_settings: appState.llmSettingsState.provider_settings,
-    admin_password: appState.llmSettingsState.admin_password,
-  });
+  // Quota-safe like persistLlmSettings: with a full localStorage the change
+  // holds for this page only.
+  return storeLlmSettings();
 }
 
 export function clearProviderApiKey(providerId) {
   const normalizedProviderId = normalizeProviderId(providerId);
   if (!normalizedProviderId) {
-    return;
+    return false;
   }
   const providerSettings = { ...(appState.llmSettingsState.provider_settings || {}) };
   providerSettings[normalizedProviderId] = {
@@ -201,13 +209,9 @@ export function clearProviderApiKey(providerId) {
     ...appState.llmSettingsState,
     provider_settings: providerSettings,
   };
-  // Quota-safe like persistLlmSettings: with a full localStorage the key is
-  // kept for this page only.
-  trySetLocalStorageJson(LLM_SETTINGS_STORAGE_KEY, {
-    selected_provider: appState.llmSettingsState.selected_provider,
-    provider_settings: appState.llmSettingsState.provider_settings,
-    admin_password: appState.llmSettingsState.admin_password,
-  });
+  // Quota-safe like persistLlmSettings: with a full localStorage the change
+  // holds for this page only.
+  return storeLlmSettings();
 }
 
 function selectedProviderSettings(providerId = llmProvider.value) {
@@ -236,7 +240,7 @@ function splitModelList(value) {
 }
 
 export function customModelAllowed(provider = selectedProviderConfig()) {
-  return Boolean(provider?.id === CUSTOM_PROVIDER_ID || appState.llmModelsUnlocked || selectedProviderApiKey(provider?.id).trim());
+  return Boolean(provider?.id === CUSTOM_PROVIDER_ID || isAdmin() || selectedProviderApiKey(provider?.id).trim());
 }
 
 // Reasoning support is server-declared data, per provider — the instance config

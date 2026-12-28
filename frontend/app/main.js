@@ -2,12 +2,12 @@
 // dialog, the theme toggle and the "?" panels, and runs the startup sequence.
 import { setModelDisplayNames } from "../model-display.js";
 import {
-  accountIsAdmin,
   applyAccount,
   currentAccount,
   handleAccountResponse,
   initAccount,
 } from "./account.js";
+import { isAdminAccount } from "./admin-access.js";
 import { installAnalyticsFetch } from "./analytics.js";
 import { initAnswerView } from "./answer-view.js";
 import { ownerQuery } from "./browser-id.js";
@@ -72,6 +72,7 @@ import { initSourceCards } from "./source-cards.js";
 import { appState } from "./state.js";
 import { initStorageDialog, refreshStoragePressure } from "./storage-dialog.js";
 import { initTokenBudgetFields, populateTokenBudgetFields } from "./token-budget-fields.js";
+import { initViewAsUser } from "./view-as-user.js";
 import {
   getWpConfig,
   initWpSelect,
@@ -118,7 +119,7 @@ async function loadSettings() {
   loadProviderValues(selectedProvider, { preferStored: true });
   llmUnlockPassword.value = appState.llmSettingsState.admin_password || "";
   populateTokenBudgetFields(settings);
-  if (llmUnlockPassword.value.trim() && !accountIsAdmin()) {
+  if (llmUnlockPassword.value.trim() && !isAdminAccount()) {
     await verifyUnlockPassword({ silent: true });
   }
   refreshModelOptions(settings);
@@ -185,6 +186,7 @@ initAnswerView();
 initHistoryDetail();
 initAccount();
 initCacheAdmin();
+initViewAsUser();
 
 helpButton.addEventListener("click", () => {
   helpDialog.showModal();

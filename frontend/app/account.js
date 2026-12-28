@@ -12,11 +12,17 @@ import {
   quotaText,
 } from "../account.js";
 import { requestError, safeJson } from "../util.js";
+import {
+  currentAdminSource,
+  isAdminAccount,
+  setAdminAccount,
+  setSharedPasswordVerified,
+  viewingAsUser,
+} from "./admin-access.js";
 import { renderCacheButton } from "./cache-admin.js";
 import { accountDialog } from "./dom.js";
 import { renderAccountHistoryMode } from "./history-mode.js";
 import { setUnlockStatus, verifyUnlockPassword } from "./provider-settings.js";
-import { appState } from "./state.js";
 
 // What /settings says about user accounts and the logged-in user.
 export let currentAccount = { enabled: false };
@@ -37,18 +43,17 @@ const registrationModeSelect = document.querySelector("#registrationModeSelect")
 const adminUsersStatus = document.querySelector("#adminUsersStatus");
 const adminUsersBody = document.querySelector("#adminUsersBody");
 
-export function accountIsAdmin() {
-  return Boolean(currentAccount.enabled && currentAccount.user?.is_admin);
-}
-
 export function applyAccount(account) {
-  const wasAdmin = accountIsAdmin();
+  const wasAdmin = currentAdminSource() === "account";
   currentAccount = account && typeof account === "object" ? account : { enabled: false };
-  if (wasAdmin && !accountIsAdmin()) {
+  setAdminAccount(currentAccount.enabled && currentAccount.user?.is_admin);
+  if (wasAdmin && currentAdminSource() !== "account") {
     // Demoted meanwhile: only a typed shared password can keep admin access.
-    appState.llmModelsUnlocked = false;
-    setUnlockStatus("");
-    verifyUnlockPassword({ silent: true });
+    setSharedPasswordVerified(false);
+    if (!viewingAsUser()) {
+      setUnlockStatus("");
+      verifyUnlockPassword({ silent: true });
+    }
   }
   if (currentAccount.enabled && !currentAccount.user) {
     // /auth/me after the session ended: nothing here is valid any more.
@@ -61,22 +66,29 @@ export function applyAccount(account) {
   }
   accountButton.title = `Účet ${currentAccount.user.email}: denní limit dotazů, změna hesla a odhlášení.`;
   accountEmail.textContent = currentAccount.user.email;
-  accountAdminBadge.hidden = !accountIsAdmin();
-  accountAdminSection.hidden = !accountIsAdmin();
-  for (const block of document.querySelectorAll("[data-account-help]")) {
-    block.hidden = (block.dataset.accountHelp === "admin") !== accountIsAdmin();
-  }
-  if (accountIsAdmin()) {
-    appState.llmModelsUnlocked = true;
+  renderAccountRights();
+  if (isAdminAccount()) {
     setUnlockStatus("Admin přístup je aktivní díky přihlášenému admin účtu.", "success");
   }
   renderCacheButton();
-  renderAccountQuota();
   renderAccountHistoryMode();
 }
 
+// The parts of the dialog that depend on admin rights.
+export function renderAccountRights() {
+  accountAdminBadge.hidden = !isAdminAccount();
+  accountAdminSection.hidden = !isAdminAccount();
+  for (const block of document.querySelectorAll("[data-account-help]")) {
+    block.hidden = (block.dataset.accountHelp === "admin") !== isAdminAccount();
+  }
+  if (!isAdminAccount()) {
+    adminUsersBody.replaceChildren();
+  }
+  renderAccountQuota();
+}
+
 function renderAccountQuota() {
-  accountQuota.textContent = quotaText(currentAccount);
+  accountQuota.textContent = quotaText(currentAccount, { viewAsUser: viewingAsUser() });
 }
 
 export function goToLogin() {
@@ -127,7 +139,7 @@ async function openAccountDialog() {
   setAccountStatus(passwordChangeStatus, "");
   accountDialog.showModal();
   await refreshAccount();
-  if (accountIsAdmin()) {
+  if (isAdminAccount()) {
     await loadAdminUsers();
   }
 }

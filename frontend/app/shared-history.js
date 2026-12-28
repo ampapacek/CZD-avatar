@@ -1,10 +1,11 @@
 // Shared history: the Shared tab's list and detail, changing or removing a shared item, and the
 // `?shared=<id>` links that open one.
 import { escapeHtml, safeJson } from "../util.js";
+import { adminPasswordHeaders, isAdmin, typedAdminPassword } from "./admin-access.js";
 import { showCopyStatus } from "./answer-view.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { continueStoredEntryButton, continueStoredEntryInConversation } from "./conversation.js";
-import { historyDetail, historyDialog, historyList, llmUnlockPassword } from "./dom.js";
+import { historyDetail, historyDialog, historyList } from "./dom.js";
 import {
   applyHistoryEntryToForm,
   mountHistoryDetailSources,
@@ -24,7 +25,6 @@ import {
   setHistoryTab,
   showHistoryPane,
 } from "./history.js";
-import { adminPasswordHeaders } from "./provider-settings.js";
 import {
   bindNoteField,
   bindShareActions,
@@ -122,8 +122,7 @@ export function renderSharedHistory() {
 
 // The owner (this browser) or an admin may unshare an item.
 function sharedItemManageable(item) {
-  // llmModelsUnlocked: a verified shared password or a logged-in admin account.
-  return Boolean(item.mine) || appState.llmModelsUnlocked;
+  return Boolean(item.mine) || isAdmin();
 }
 
 // The Shared detail's card: who shared it, how, their note and a copy-link
@@ -406,7 +405,7 @@ export async function updateSharedItem(sharedId, changes) {
     body: JSON.stringify({
       ...changes,
       owner_id: getBrowserOwnerId(),
-      admin_password: llmUnlockPassword.value.trim(),
+      admin_password: typedAdminPassword() || "",
     }),
   });
   const data = await safeJson(response);

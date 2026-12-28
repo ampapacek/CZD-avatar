@@ -115,6 +115,10 @@
             <span>Účet</span>
           </button>
         </div>
+        <div id="viewAsUserBanner" class="view-as-user-banner" role="status" hidden>
+          <span>Zobrazeno jako běžný uživatel</span>
+          <button id="viewAsUserBackButton" type="button">Zpět</button>
+        </div>
       </header>
       <div id="storagePressureNotice" class="conversation-storage-status storage-pressure-notice" role="status" aria-live="polite" hidden>
         <span id="storagePressureText"></span>
@@ -561,6 +565,12 @@
             <summary>Prompty, proměnné a sdílení</summary>
             <p>Prompt může používat proměnné jako <code>{length}</code> nebo <code>{custom_instructions}</code>. Lokální profily a proměnné zůstávají v tomto prohlížeči; sdílené položky jsou uložené na serveru a řídí se stávajícím vlastnictvím a admin přístupem.</p>
           </details>
+          <details class="help-details">
+            <summary>Zobrazení jako běžný uživatel (pro adminy)</summary>
+            <p>Kdo má admin přístup, může si stránku ukázat tak, jak ji vidí uživatel bez něj: tlačítkem <code>Zobrazit jako běžný uživatel</code> v okně <code>Účet</code>, nebo u sdíleného admin hesla v <code>Nastavení › API a přístup</code>. Zmizí neveřejné modely, <code>Cache</code>, správa uživatelů i úpravy cizích sdílených položek. Vlastní API klíče platí dál, takže odemykají modely stejně jako běžnému uživateli.</p>
+            <p>Otázky, historie a sdílení fungují jako obvykle a odpovědi se ukládají do tvé historie. Změny modelu, API klíčů, tokenového rozpočtu a nastavení existujících konverzací se během zobrazení neukládají; výjimkou je volba <code>Upravit dotazy pro vyhledání zdrojů</code> u konverzace, ta se uloží. Tlačítko <code>Zpět</code> v horní liště, <code>Zpět do admin zobrazení</code> v <code>Nastavení › API a přístup</code> nebo obnovení stránky vrátí admin přístup i původní nastavení.</p>
+            <p>S admin účtem tě server dál vidí jako admina, takže denní limit ani odmítnutí ze strany serveru si takto nevyzkoušíš.</p>
+          </details>
         </div>
       </div>
     </dialog>
@@ -605,6 +615,10 @@
             <p class="field-note account-history-line">Historie se ukládá: <strong id="accountHistoryMode"></strong> <button id="accountHistoryModeButton" class="history-author-edit" type="button">Změnit</button></p>
             <div class="form-actions">
               <button id="logoutButton" class="secondary" type="button">Odhlásit se</button>
+            </div>
+            <div data-view-as-user="account" hidden>
+              <button class="secondary" type="button" title="Ukáže stránku tak, jak ji vidí uživatel bez admin přístupu.">Zobrazit jako běžný uživatel</button>
+              <p class="field-note" role="status" aria-live="polite"></p>
             </div>
           </section>
           <details class="help-details">
@@ -1074,11 +1088,16 @@
               <button id="logoutAdminButton" class="secondary" type="button">Odhlásit admina</button>
             </div>
             <p id="unlockModelsStatus" class="field-note unlock-status" role="status" aria-live="polite"></p>
+            <button id="viewAsUserSettingsBackButton" class="secondary" type="button" title="Obnoví stránku a vrátí admin přístup i původní nastavení." hidden>Zpět do admin zobrazení</button>
+            <div data-view-as-user="password" hidden>
+              <button class="secondary" type="button" title="Ukáže stránku tak, jak ji vidí uživatel bez admin přístupu.">Zobrazit jako běžný uživatel</button>
+              <p class="field-note" role="status" aria-live="polite"></p>
+            </div>
           </section>
 
           <section class="settings-section api-section-body">
             <h3>API klíče providerů</h3>
-            <p class="field-note">API klíče se ukládají jen v tomto prohlížeči.</p>
+            <p id="apiKeyStorageNote" class="field-note">API klíče se ukládají jen v tomto prohlížeči.</p>
             <input id="llmBaseUrl" type="hidden" />
             <input id="llmApiKey" type="hidden" />
             <div id="providerApiKeyList" class="provider-key-list"></div>
@@ -1119,6 +1138,7 @@
                   <button id="saveCustomProviderApiKeyButton" class="secondary" type="button">Uložit klíč</button>
                   <button id="clearCustomProviderApiKeyButton" class="secondary danger-lite" type="button">Smazat klíč</button>
                 </div>
+                <span id="customProviderApiKeyStatus" class="field-note unlock-status" role="status" aria-live="polite"></span>
               </label>
               <label class="field">
                 <span>Default model</span>

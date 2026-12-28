@@ -2,8 +2,9 @@
 // running it automatically before a question is sent.
 import { queryTransformNeeded } from "../source-mode.js";
 import { escapeHtml, nullableString, safeJson } from "../util.js";
+import { unlockedAdminPassword } from "./admin-access.js";
 import { newAnalyticsId } from "./analytics.js";
-import { llmProvider, llmUnlockPassword, question, statusEl } from "./dom.js";
+import { llmProvider, question, statusEl } from "./dom.js";
 import {
   activePromptPresetId,
   activePromptPresetMetadata,
@@ -271,7 +272,7 @@ async function executeQueryTransformRow(
         llm_provider: llmProvider.value,
         llm_base_url: nullableString(selectedProviderBaseUrl()),
         llm_api_key: nullableString(selectedProviderApiKey()),
-        admin_password: appState.llmModelsUnlocked ? nullableString(llmUnlockPassword.value) : null,
+        admin_password: unlockedAdminPassword(),
       }),
     });
     const data = await safeJson(response);
