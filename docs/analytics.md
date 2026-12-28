@@ -32,7 +32,8 @@ uv run python scripts/usage_report.py --csv > usage.csv
 
 The report skips malformed or unknown-schema lines and prints how many it
 skipped. It supports filters for event, WP, operation, provider, model, endpoint,
-collection, prompt, key source, status, error code, date range and hashed browser id (`--client-id`); see `--help`.
+collection, prompt, key source, status, error code, date range and hashed browser id (`--client-id`); see `--help`. Days are Prague calendar
+days, as in the daily request limit, while the files are split by UTC month.
 
 A turn records the retrieval the request asked for: `retriever`, `collection`
 (only with sources), `retrieval_options` and `top_k` as sent, and the
@@ -80,6 +81,40 @@ a free call. OpenRouter sends `usage` with every answer; many others send it in 
 stream only when asked, which the provider option
 [`stream_usage`](configuration.md) turns on. A stream sends it last, so a
 cancelled one usually has none.
+
+## Admin statistics
+
+`GET /admin/stats` returns overall usage numbers for a logged-in admin. It exists only
+with [user accounts](accounts.md) on; the shared admin password does not open it. It returns
+nothing per user and no browser or session id. Parameters:
+
+- `days`: `7`, `30` (default) or `90` Prague calendar days, today included.
+- `source`: `app` (default) counts only requests from the page (`source: "ui"`), `all` also
+  those sent to the API directly, cache warming included.
+- `provider`: only this provider's id.
+
+`current` and `previous` (the same number of days before) hold:
+
+- `questions`: chat turns. `cached`, `follow_ups` and `failed` are parts of it; a cancelled
+  answer is not a failed one.
+- `retrieval_only`: requests for sources only, not part of `questions`. They use no provider,
+  so it is `null` with a `provider` filter.
+- `tokens_without_cache`: input and output of all upstream calls, the provider's counts where
+  it sent them and otherwise the estimates. `tokens` adds the estimates for answers served from
+  the answer cache.
+- `cost`: the sum of the reported costs, `null` when no call reported one. `cost_since` is the
+  first day with recorded costs when the period also has older calls from before costs were
+  recorded, otherwise `null`. A `previous` period with such calls has the cost `null`.
+- `active_users`: users with at least one counted request, from the accounts database. It leaves
+  out users who only got cached answers, and deleted users, and ignores `source` and `provider`.
+
+The rest covers the current period: `by_day` (questions per day and WP), `wps`, `providers`,
+`models` (the seven with the most questions; the others summed in `other_models`), `prompts` (the
+users' own prompts are one row with the id `null`) and `used_providers` (the choices for the
+provider filter). A question that failed before a model was chosen has the provider and model `null`.
+
+The event files are read at most once a minute (`RecentEvents` in `app/usage_stats.py`), so the
+numbers can be that old.
 
 ## Logs
 

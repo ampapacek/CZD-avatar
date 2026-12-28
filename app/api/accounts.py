@@ -65,7 +65,7 @@ def _require_user() -> User:
     return user
 
 
-def _require_admin() -> User:
+def require_admin() -> User:
     user = _require_user()
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Tato akce vyžaduje administrátora.")
@@ -210,7 +210,7 @@ def auth_change_password(body: PasswordChangeRequest, request: Request) -> dict[
 
 @router.get("/admin/users")
 def admin_list_users() -> dict[str, object]:
-    _require_admin()
+    require_admin()
     store = get_store()
     return {
         "users": store.list_users(),
@@ -228,7 +228,7 @@ def _existing_user(store: AccountStore, user_id: int) -> User:
 
 @router.patch("/admin/users/{user_id}")
 def admin_update_user(user_id: int, body: UserUpdateRequest) -> dict[str, object]:
-    admin = _require_admin()
+    admin = require_admin()
     store = get_store()
     _existing_user(store, user_id)
     if user_id == admin.id and (
@@ -242,7 +242,7 @@ def admin_update_user(user_id: int, body: UserUpdateRequest) -> dict[str, object
 
 @router.post("/admin/users/{user_id}/password")
 def admin_reset_password(user_id: int, body: PasswordResetRequest) -> dict[str, object]:
-    admin = _require_admin()
+    admin = require_admin()
     store = get_store()
     _existing_user(store, user_id)
     if user_id == admin.id:
@@ -257,7 +257,7 @@ def admin_reset_password(user_id: int, body: PasswordResetRequest) -> dict[str, 
 
 @router.delete("/admin/users/{user_id}", status_code=204)
 def admin_delete_user(user_id: int) -> Response:
-    admin = _require_admin()
+    admin = require_admin()
     store = get_store()
     _existing_user(store, user_id)
     if user_id == admin.id:
@@ -268,7 +268,7 @@ def admin_delete_user(user_id: int) -> Response:
 
 @router.put("/admin/registration-mode")
 def admin_set_registration_mode(body: RegistrationModeRequest) -> dict[str, object]:
-    _require_admin()
+    require_admin()
     get_store().set_registration_mode(body.mode)
     return {"registration_mode": body.mode}
 

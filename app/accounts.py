@@ -340,6 +340,14 @@ class AccountStore:
         with self._connect() as conn:
             return conn.execute("SELECT COUNT(*) FROM users WHERE status = ?", (status,)).fetchone()[0]
 
+    def count_active_users(self, first_day: str, last_day: str) -> int:
+        """How many users made a counted request in these Prague days, both included."""
+
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT COUNT(DISTINCT user_id) FROM daily_usage WHERE day BETWEEN ? AND ?", (first_day, last_day)
+            ).fetchone()[0]
+
     def delete_user(self, user_id: int) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))

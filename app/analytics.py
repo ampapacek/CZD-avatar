@@ -71,7 +71,7 @@ class AnalyticsWriter:
         if not self.enabled:
             return
         try:
-            timestamp = now or _parse_timestamp(record.get("ts")) or datetime.now(UTC)
+            timestamp = now or parse_timestamp(record.get("ts")) or datetime.now(UTC)
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(self.directory, 0o700)
             path = self.directory / f"usage-{timestamp:%Y-%m}.jsonl"
@@ -209,7 +209,7 @@ def _clean_header(value: str | None) -> str | None:
     return clean[:200] or None
 
 
-def _parse_timestamp(value: Any) -> datetime | None:
+def parse_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:

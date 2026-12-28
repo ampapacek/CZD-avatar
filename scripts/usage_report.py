@@ -12,28 +12,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-def load_events(paths: Iterable[Path]) -> tuple[list[dict[str, Any]], int]:
-    events: list[dict[str, Any]] = []
-    skipped = 0
-    for path in paths:
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError as exc:
-            print(f"warning: cannot read {path}: {exc}", file=sys.stderr)
-            skipped += 1
-            continue
-        for line in lines:
-            try:
-                event = json.loads(line)
-            except (ValueError, TypeError):
-                skipped += 1
-                continue
-            if not isinstance(event, dict) or event.get("schema_version") != 1 or not event.get("event"):
-                skipped += 1
-                continue
-            events.append(event)
-    return events, skipped
+from app.usage_stats import event_day, load_events  # noqa: E402
 
 
 def percentile(values: Iterable[float], percentile_value: float) -> float | None:
@@ -67,7 +49,7 @@ def filter_events(events: list[dict[str, Any]], args: argparse.Namespace) -> lis
     }
     result = []
     for event in events:
-        day = str(event.get("ts") or "")[:10]
+        day = event_day(event)
         if args.from_date and day < args.from_date:
             continue
         if args.to_date and day > args.to_date:
@@ -97,7 +79,7 @@ def build_report(events: list[dict[str, Any]], skipped: int) -> dict[str, Any]:
     calls = [event for event in events if event.get("event") == "upstream_call"]
     rows: list[dict[str, Any]] = []
     rows += count_rows(
-        [{**event, "day": str(event.get("ts") or "")[:10]} for event in turns],
+        [{**event, "day": event_day(event)} for event in turns],
         ("day", "wp_id"),
         "usage_by_day_wp",
     )

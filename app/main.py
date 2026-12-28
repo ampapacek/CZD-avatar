@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from app.analytics import configure as configure_analytics
 from app.api import (
     accounts,
+    admin_stats,
     answer_cache,
     chat,
     deps,
@@ -153,6 +154,7 @@ for module in (
     retrieval,
     chat,
     answer_cache,
+    admin_stats,
 ):
     app.include_router(module.router)
 
