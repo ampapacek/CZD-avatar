@@ -4933,17 +4933,39 @@ body[data-theme="dark"] .source-highlight {
 /* Fixed columns: a long question or model name is cut with an ellipsis (the
    full text is in the title), so the table never scrolls sideways. */
 .cache-entries {
+  width: 100%;
   table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
 }
 
 .cache-entries th,
 .cache-entries td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
-.cache-entries td:first-child {
-  max-width: none;
+.cache-entries th {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.cache-entries button {
+  width: auto;
+  min-width: 0;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.cache-entries .account-user-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
 }
 
 /* Only text gets the ellipsis; a cut checkbox or button showed a stray "…". */
@@ -4959,10 +4981,10 @@ body[data-theme="dark"] .source-highlight {
   margin: 0 6px 0 0;
 }
 
-.cache-col-wp { width: 10%; }
-.cache-col-profile { width: 10%; }
-.cache-col-collection { width: 11%; }
-.cache-col-model { width: 11%; }
+.cache-col-wp { width: 8%; }
+.cache-col-profile { width: 8%; }
+.cache-col-collection { width: 8%; }
+.cache-col-model { width: 8%; }
 .cache-col-created { width: 140px; }
 .cache-col-hits { width: 64px; }
 .cache-col-size { width: 68px; }
