@@ -107,7 +107,7 @@
             </svg>
             <span>Cache</span>
           </button>
-          <a id="adminLink" class="topbar-button" href="admin" title="Administrace: statistiky používání (admin)." aria-label="Administrace: statistiky používání (admin)." hidden>
+          <a id="adminLink" class="topbar-button" href="admin" title="Administrace: statistiky a uživatelé (admin)." aria-label="Administrace: statistiky a uživatelé (admin)." hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 4v16h16"></path>
               <path d="M8.5 16v-4"></path>
@@ -552,9 +552,10 @@
             <p>Limity tokenů (délky textu) změníš v <code>Nastavení › Modely a tokeny</code>; <code>Obnovit výchozí hodnoty</code> je vrátí.</p>
           </details>
           <details class="help-details" data-admin-help hidden>
-            <summary>Statistiky používání (pro adminy)</summary>
-            <p>Tlačítko <code>Administrace</code> v horní liště (jen s admin účtem) ukáže počty dotazů, uživatelů, tokenů a cenu za 7, 30 nebo 90 dní, celkem i podle poskytovatelů, modelů a promptů. Význam čísla se ukáže po najetí myší nebo klepnutí.</p>
+            <summary>Administrace (pro adminy)</summary>
+            <p>Tlačítko <code>Administrace</code> v horní liště (jen s admin účtem) otevře stránku se dvěma záložkami. <code>Statistiky</code> ukazují počty dotazů, uživatelů, tokenů a cenu za 7, 30 nebo 90 dní, celkem i podle poskytovatelů, modelů a promptů. Význam čísla se ukáže po najetí myší nebo klepnutí.</p>
             <p><code>Z aplikace</code> počítá jen dotazy z této stránky, <code>Vše</code> i dotazy poslané přímo přes API. Statistiky neukazují jednotlivé uživatele ani texty dotazů.</p>
+            <p>Na záložce <code>Uživatelé</code> nastavuješ režim registrace (kdo se může zaregistrovat a zda nové účty schvaluješ) a spravuješ jednotlivé účty: stav, admin oprávnění, nové heslo a smazání. Vidíš tam i počet dotazů dnes a celkem.</p>
           </details>
           <details class="help-details" data-admin-help hidden>
             <summary>Zobrazení jako běžný uživatel (pro adminy)</summary>
@@ -594,7 +595,7 @@
             </div>
             <div data-account-help="admin" hidden>
               <p>Jako administrátor nemáš denní limit dotazů a nepotřebuješ sdílené admin heslo (to se po opakovaných chybných pokusech na 10 minut zablokuje, přihlášeného admina se to netýká).</p>
-              <p>V části <code>Správa uživatelů</code> nastavuješ režim registrace (kdo se může zaregistrovat a zda nové účty schvaluješ) a spravuješ jednotlivé účty. V tabulce vidíš stav, admin oprávnění a počet dotazů dnes i celkem.</p>
+              <p>Účty spravuješ pod tlačítkem <code>Administrace</code> v horní liště, na záložce <code>Uživatelé</code>.</p>
               <p>Heslo si změníš a odhlásíš se tady. Historie se ukládá podle tvé volby pod <code>Úložiště</code> v Historii (výchozí je na serveru); lokální profily a API klíče zůstávají v tomto prohlížeči. Správa uložených odpovědí je pod tlačítkem <code>Cache</code> vpravo nahoře.</p>
             </div>
           </section>
@@ -630,29 +631,6 @@
               <button class="secondary" type="submit">Změnit heslo</button>
             </form>
           </details>
-          <section id="accountAdminSection" class="help-section account-admin" hidden>
-            <h3>Správa uživatelů</h3>
-            <label class="field">
-              <span>Registrace</span>
-              <select id="registrationModeSelect"></select>
-            </label>
-            <p id="adminUsersStatus" class="status" role="status" aria-live="polite"></p>
-            <div class="account-users-scroll">
-              <table class="account-users">
-                <thead>
-                  <tr>
-                    <th scope="col">E-mail</th>
-                    <th scope="col">Stav</th>
-                    <th scope="col">Admin</th>
-                    <th scope="col" title="Dotazy dnes / celkem">Dotazy</th>
-                    <th scope="col">Registrace</th>
-                    <th scope="col" aria-label="Akce"></th>
-                  </tr>
-                </thead>
-                <tbody id="adminUsersBody"></tbody>
-              </table>
-            </div>
-          </section>
         </div>
       </div>
     </dialog>

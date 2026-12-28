@@ -333,9 +333,12 @@ function initChart() {
   let drawnWidth = 0;
   new ResizeObserver(() => {
     const { width } = chart.getBoundingClientRect();
-    if (width && width !== drawnWidth) {
+    // A hidden chart (the other tab) has no width; it is drawn again when it is shown.
+    if (width !== drawnWidth) {
       drawnWidth = width;
-      renderChart();
+      if (width) {
+        renderChart();
+      }
     }
   }).observe(chart);
 }

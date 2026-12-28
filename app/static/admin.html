@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{APP_TITLE}} – statistiky</title>
+    <title>{{APP_TITLE}} – administrace</title>
     <link rel="icon" type="image/svg+xml" href="static/favicon.svg" />
     <link rel="apple-touch-icon" href="static/favicon.svg" />
     <link rel="stylesheet" href="static/styles.css?v=auto" />
@@ -27,7 +27,7 @@
     </script>
     <main class="admin-shell">
       <header class="topbar">
-        <h1>Statistiky</h1>
+        <h1>Administrace</h1>
         <div class="topbar-actions">
           <a class="topbar-button" href="./" title="Zpět do aplikace" aria-label="Zpět do aplikace">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -53,68 +53,100 @@
         </div>
       </header>
 
-      <div class="stats-filters">
-        <div class="stats-switch" role="group" aria-label="Období">
-          <button type="button" data-days="7" aria-pressed="false">7 dní</button>
-          <button type="button" data-days="30" aria-pressed="true">30 dní</button>
-          <button type="button" data-days="90" aria-pressed="false">90 dní</button>
-        </div>
-        <div class="stats-switch" role="group" aria-label="Které dotazy počítat">
-          <button type="button" data-source="app" aria-pressed="true" title="Jen dotazy položené na stránce aplikace">Z aplikace</button>
-          <button type="button" data-source="all" aria-pressed="false" title="I dotazy poslané přímo přes API a předvyplnění cache">Vše</button>
-        </div>
-        <label class="stats-provider">Poskytovatel <select id="statsProvider"><option value="">Všichni</option></select></label>
-        <span id="statsPeriod" class="stats-period"></span>
-        <span id="statsStatus" class="status" role="status" aria-live="polite"></span>
-      </div>
+      <nav class="admin-tabs" aria-label="Části administrace">
+        <a href="#stats" data-admin-tab="stats" aria-current="page">Statistiky</a>
+        <a href="#users" data-admin-tab="users">Uživatelé</a>
+      </nav>
 
-      <div id="statsContent" class="stats-content" hidden>
-        <section class="stats-card stats-summary" aria-label="Souhrn">
-          <div id="statsTiles" class="tiles"></div>
-          <p id="retrievalOnly" class="stats-extra"></p>
-        </section>
-        <section class="stats-card">
-          <div class="stats-head">
-            <h2>Dotazy za den</h2>
-            <div id="dayLegend" class="stats-legend"></div>
+      <div id="statsPanel" class="admin-panel">
+        <div class="stats-filters">
+          <div class="stats-switch" role="group" aria-label="Období">
+            <button type="button" data-days="7" aria-pressed="false">7 dní</button>
+            <button type="button" data-days="30" aria-pressed="true">30 dní</button>
+            <button type="button" data-days="90" aria-pressed="false">90 dní</button>
           </div>
-          <svg id="dayChart" tabindex="0" role="img"></svg>
-          <details>
-            <summary>Zobrazit jako tabulku</summary>
-            <div id="dayTable" class="stats-scroll"></div>
-          </details>
-        </section>
-        <section id="providerCard" class="stats-card">
-          <div class="stats-head"><h2>Poskytovatelé</h2></div>
-          <div id="providerTable" class="stats-scroll"></div>
-        </section>
-        <div class="stats-columns">
+          <div class="stats-switch" role="group" aria-label="Které dotazy počítat">
+            <button type="button" data-source="app" aria-pressed="true" title="Jen dotazy položené na stránce aplikace">Z aplikace</button>
+            <button type="button" data-source="all" aria-pressed="false" title="I dotazy poslané přímo přes API a předvyplnění cache">Vše</button>
+          </div>
+          <label class="stats-provider">Poskytovatel <select id="statsProvider"><option value="">Všichni</option></select></label>
+          <span id="statsPeriod" class="stats-period"></span>
+          <span id="statsStatus" class="status" role="status" aria-live="polite"></span>
+        </div>
+
+        <div id="statsContent" class="stats-content" hidden>
+          <section class="stats-card stats-summary" aria-label="Souhrn">
+            <div id="statsTiles" class="tiles"></div>
+            <p id="retrievalOnly" class="stats-extra"></p>
+          </section>
           <section class="stats-card">
-            <div class="stats-head"><h2>Nejpoužívanější modely</h2></div>
-            <ul id="modelBars" class="bars"></ul>
+            <div class="stats-head">
+              <h2>Dotazy za den</h2>
+              <div id="dayLegend" class="stats-legend"></div>
+            </div>
+            <svg id="dayChart" tabindex="0" role="img"></svg>
             <details>
               <summary>Zobrazit jako tabulku</summary>
-              <div id="modelTable" class="stats-scroll"></div>
+              <div id="dayTable" class="stats-scroll"></div>
             </details>
           </section>
-          <div class="stats-column">
+          <section id="providerCard" class="stats-card">
+            <div class="stats-head"><h2>Poskytovatelé</h2></div>
+            <div id="providerTable" class="stats-scroll"></div>
+          </section>
+          <div class="stats-columns">
             <section class="stats-card">
-              <div class="stats-head"><h2>Nejpoužívanější prompty</h2></div>
-              <ul id="promptBars" class="bars"></ul>
+              <div class="stats-head"><h2>Nejpoužívanější modely</h2></div>
+              <ul id="modelBars" class="bars"></ul>
               <details>
                 <summary>Zobrazit jako tabulku</summary>
-                <div id="promptTable" class="stats-scroll"></div>
+                <div id="modelTable" class="stats-scroll"></div>
               </details>
             </section>
-            <section class="stats-card">
-              <div class="stats-head">
-                <h2>Připravené a vlastní otázky</h2>
-                <span class="stats-hint">bez navazujících dotazů</span>
-              </div>
-              <ul id="kindBars" class="bars"></ul>
-            </section>
+            <div class="stats-column">
+              <section class="stats-card">
+                <div class="stats-head"><h2>Nejpoužívanější prompty</h2></div>
+                <ul id="promptBars" class="bars"></ul>
+                <details>
+                  <summary>Zobrazit jako tabulku</summary>
+                  <div id="promptTable" class="stats-scroll"></div>
+                </details>
+              </section>
+              <section class="stats-card">
+                <div class="stats-head">
+                  <h2>Připravené a vlastní otázky</h2>
+                  <span class="stats-hint">bez navazujících dotazů</span>
+                </div>
+                <ul id="kindBars" class="bars"></ul>
+              </section>
+            </div>
           </div>
         </div>
+      </div>
+
+      <div id="usersPanel" class="admin-panel" hidden>
+        <section class="stats-card" aria-label="Uživatelé">
+          <label class="field users-registration">
+            <span>Registrace</span>
+            <select id="registrationModeSelect"></select>
+          </label>
+          <p id="adminUsersStatus" class="status" role="status" aria-live="polite"></p>
+          <div class="users-scroll">
+            <table class="users">
+              <thead>
+                <tr>
+                  <th scope="col">E-mail</th>
+                  <th scope="col">Stav</th>
+                  <th scope="col">Admin</th>
+                  <th scope="col">Dotazy dnes / celkem</th>
+                  <th scope="col">Registrace</th>
+                  <th scope="col" aria-label="Akce"></th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </main>
     <div id="statsTip" hidden></div>

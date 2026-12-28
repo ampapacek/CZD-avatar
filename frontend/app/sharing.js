@@ -2,7 +2,8 @@
 // the local share markers and the note an entry shares with its shared item.
 import { defaultAuthorName } from "../account.js";
 import { escapeHtml, safeJson } from "../util.js";
-import { accountRequest, currentAccount } from "./account.js";
+import { currentAccount } from "./account.js";
+import { accountRequest } from "./account-request.js";
 import { getBrowserOwnerId, ownerQuery } from "./browser-id.js";
 import { saveHistoryEntriesSafely } from "./browser-storage.js";
 import {

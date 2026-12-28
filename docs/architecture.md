@@ -38,7 +38,7 @@ Rules:
 | --- | --- |
 | `state.js`, `dom.js` | shared values and elements |
 | `analytics.js`, `browser-id.js`, `llm-client.js` | analytics ids on every request, the browser's owner id, chat and retrieve requests with their event streams |
-| `account.js` | the `Účet` dialog and user management |
+| `account.js`, `account-request.js` | the `Účet` dialog; calls to the account endpoints |
 | `wp-select.js`, `labels.js` | WP lookup, the WP selectors and switching the WP; WP and collection names |
 | `retrieval-controls.js` | collections, retriever options and the no-sources mode |
 | `questions.js` | prepared and random questions, the welcome state |
@@ -56,7 +56,7 @@ Rules:
 | `browser-storage.js`, `storage-dialog.js` | writing to `localStorage`; the `Úložiště` dialog |
 | `admin-access.js`, `view-as-user.js` | whether the UI treats the user as an admin and the shared password sent with requests; the admin's view as a regular user |
 | `cache-admin.js` | the admin Cache dialog |
-| `admin-stats.js` | the statistics on the admin page (`/admin`, `app/static/admin.html` and `admin.css`) |
+| `admin.js`, `admin-stats.js`, `admin-users.js` | the admin page (`/admin`, `app/static/admin.html` and `admin.css`): tabs; statistics; accounts |
 
 ## How a turn runs
 

@@ -15,7 +15,8 @@ import {
   historyUsageText,
 } from "../history-store.js";
 import { requestError, safeJson } from "../util.js";
-import { accountRequest, currentAccount, goToLogin, setAccountStatus } from "./account.js";
+import { accountRequest, setAccountStatus } from "./account-request.js";
+import { currentAccount, goToLogin } from "./account.js";
 import {
   CONVERSATION_STORAGE_KEY,
   HISTORY_STORAGE_KEY,

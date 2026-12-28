@@ -349,6 +349,27 @@ def test_admin_statistics_page(page, accounts, scratch: Path) -> None:
         page.wait_for_load_state("networkidle")
 
 
+def test_admin_users_tab(page, accounts) -> None:
+    email = f"{uuid.uuid4().hex[:8]}@example.test"
+    auth.get_store().create_user(email, ADMIN_PASSWORD, status="pending")
+    log_in(page, ADMIN_EMAIL)
+    page.click("#adminLink")
+    page.click('[data-admin-tab="users"]')
+    expect(page.locator("#statsPanel")).to_be_hidden()
+    expect(page.locator("#adminUsersStatus")).to_have_text("Na schválení čeká 1.")
+    own = page.locator("#adminUsersBody tr", has_text=ADMIN_EMAIL)
+    expect(own.locator("select")).to_be_disabled()
+    row = page.locator("#adminUsersBody tr", has_text=email)
+    row.locator("select").select_option("active")
+    expect(page.locator("#adminUsersStatus")).to_have_text(f"Účet {email} upraven.")
+    page.select_option("#registrationModeSelect", "closed")
+    expect(page.locator("#adminUsersStatus")).to_have_text("Režim registrace uložen.")
+    page.reload()
+    expect(page.locator("#registrationModeSelect")).to_have_value("closed")
+    page.click('[data-admin-tab="stats"]')
+    expect(page.locator("#dayChart")).to_be_visible()
+
+
 def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> None:
     log_in(page, ADMIN_EMAIL)
     open_section(page, "#chatForm", "Model")
@@ -357,7 +378,6 @@ def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> Non
     expect(page.locator("#cacheButton")).to_be_visible()
 
     page.click("#accountButton")
-    expect(page.locator("#adminUsersBody tr")).not_to_have_count(0)
     expect(page.locator('[data-view-as-user="password"]')).to_be_hidden()
     start_view_as_user(page, "account")
 
@@ -368,7 +388,7 @@ def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> Non
     with page.expect_response("**/auth/me"):
         page.click("#accountButton")
     expect(page.locator("#accountQuota")).to_contain_text("Denní limit běžného uživatele")
-    for hidden in ("#adminLink", "#accountAdminSection", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
+    for hidden in ("#adminLink", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
         expect(page.locator(hidden)).to_be_hidden()
     close_dialog(page, "#accountDialog", "#closeAccountButton")
 

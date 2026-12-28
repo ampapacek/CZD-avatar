@@ -1,5 +1,6 @@
-// The admin page: the theme toggle and the statistics. The server gives the page only to admins.
+// The admin page: the theme toggle and the tabs. The server gives the page only to admins.
 import { initAdminStats } from "./admin-stats.js";
+import { initAdminUsers, loadAdminUsers } from "./admin-users.js";
 
 const themeToggle = document.querySelector("#themeToggle");
 
@@ -21,5 +22,25 @@ themeToggle.addEventListener("click", () => {
   showThemeAction();
 });
 
+// The tab is in the address (`#users`), so a reload and the back button keep it.
+function showTab() {
+  const users = window.location.hash === "#users";
+  for (const link of document.querySelectorAll("[data-admin-tab]")) {
+    if ((link.dataset.adminTab === "users") === users) {
+      link.setAttribute("aria-current", "page");
+    } else {
+      link.removeAttribute("aria-current");
+    }
+  }
+  document.querySelector("#statsPanel").hidden = users;
+  document.querySelector("#usersPanel").hidden = !users;
+  if (users) {
+    loadAdminUsers();
+  }
+}
+
 showThemeAction();
 initAdminStats();
+initAdminUsers();
+window.addEventListener("hashchange", showTab);
+showTab();

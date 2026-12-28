@@ -92,7 +92,7 @@ cancelled one usually has none.
 ## Admin statistics
 
 The page `/admin` (the `Administrace` button in the app, for logged-in admins) shows the numbers of
-this endpoint.
+this endpoint on its `Statistiky` tab.
 
 `GET /admin/stats` returns overall usage numbers for a logged-in admin. It exists only
 with [user accounts](accounts.md) on; the shared admin password does not open it. It returns

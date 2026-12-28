@@ -27,6 +27,7 @@ body[data-theme="dark"] {
 }
 
 .admin-shell,
+.admin-panel,
 .stats-content,
 .stats-column {
   display: grid;
@@ -50,6 +51,30 @@ body[data-theme="dark"] {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Tabs */
+.admin-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-tabs a {
+  padding: 10px 16px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-tabs a:hover {
+  color: var(--text);
+}
+
+.admin-tabs a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
 }
 
 /* Filters */
@@ -344,6 +369,65 @@ body[data-theme="dark"] .stats-switch button[aria-pressed="true"] {
 
 .stats-scroll :is(th, td):first-child {
   text-align: left;
+}
+
+/* Users */
+.users-registration {
+  max-width: 420px;
+}
+
+.users-scroll {
+  overflow-x: auto;
+}
+
+.users {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.users th,
+.users td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.users th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.users td:first-child {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.users tr.is-pending td:first-child {
+  font-weight: 700;
+}
+
+.users select {
+  width: auto;
+  min-width: 150px;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.users button {
+  width: auto;
+  min-width: 0;
+  padding: 4px 10px;
+  font-size: 14px;
+}
+
+.account-user-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
 }
 
 /* Tooltip */
