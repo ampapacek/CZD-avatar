@@ -13,7 +13,7 @@ from fastapi import APIRouter, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from app.api import deps
-from app.auth import current_user
+from app.auth import current_user, is_admin_user
 from app.instance import instance_config
 from app.models import HealthResponse
 
@@ -73,6 +73,14 @@ def login_page() -> Response:
     if not deps.settings.auth_enabled or current_user.get() is not None:
         return RedirectResponse("./", status_code=303)
     return HTMLResponse(_render_page("login.html"), headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/admin", include_in_schema=False)
+def admin_page() -> Response:
+    # AuthMiddleware sends logged-out visitors to the login page.
+    if not deps.settings.auth_enabled or not is_admin_user():
+        return RedirectResponse("./", status_code=303)
+    return HTMLResponse(_render_page("admin.html"), headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/logo_ufal_110u.png", include_in_schema=False)

@@ -32,10 +32,12 @@ const settingsBackButton = document.querySelector("#viewAsUserSettingsBackButton
 const backButtons = [backButton, settingsBackButton];
 // One switch per source of admin rights: in the account dialog and next to the shared password.
 const switches = Array.from(document.querySelectorAll("[data-view-as-user]"));
-const adminHelp = document.querySelector("[data-admin-help]");
+const adminHelp = document.querySelectorAll("[data-admin-help]");
 
 function renderAdminParts() {
-  adminHelp.hidden = !isAdmin();
+  for (const element of adminHelp) {
+    element.hidden = !isAdmin();
+  }
   for (const element of switches) {
     element.hidden = viewingAsUser() || element.dataset.viewAsUser !== currentAdminSource();
   }

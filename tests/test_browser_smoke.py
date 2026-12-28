@@ -31,9 +31,11 @@ import uvicorn  # noqa: E402
 
 from app import auth, main  # noqa: E402
 from app.accounts import AccountStore  # noqa: E402
-from app.api import deps  # noqa: E402
+from app.analytics import AnalyticsContext, AnalyticsWriter  # noqa: E402
+from app.api import admin_stats, deps  # noqa: E402
 from app.llm.client import ANSWER as ANSWER_PART  # noqa: E402
 from app.retrieval.base import Snippet  # noqa: E402
+from app.usage_stats import RecentEvents  # noqa: E402
 from tests.fake_llm import FakeLLM, FakeStream, fake_llm  # noqa: E402
 
 ANSWER = "Karel IV. byl český král a římský císař [^Z1]."
@@ -314,6 +316,39 @@ def record_request_bodies(page) -> list[str]:
     return bodies
 
 
+def test_admin_statistics_page(page, accounts, scratch: Path) -> None:
+    events = AnalyticsWriter(True, scratch / "stats-events", "test")
+    turn = {
+        "operation": "chat", "status": "ok", "wp_id": "WP1-historie", "provider": "test", "requested_model": "test-model",
+        "prompt_kind": "builtin", "prompt_id": "wp1-ucitel", "is_prepared_question": False, "is_default_question": False,
+    }
+    for source in ("ui", "ui", "api"):
+        context = AnalyticsContext("request", None, None, None, source, "test")
+        events.event("turn", context, **turn)
+        events.event("upstream_call", context, provider="test", requested_model="test-model", input_tokens=900, output_tokens=100, cost=0.5)
+    with patch.object(deps, "analytics", events), patch.object(admin_stats, "recent_events", RecentEvents()):
+        log_in(page, ADMIN_EMAIL)
+        page.click("#adminLink")
+        questions = page.locator(".tile", has_text="Dotazy").first
+        expect(questions.locator(".tile-value")).to_have_text("2")
+        expect(page.locator("#modelBars")).to_contain_text("test-model (Test provider)")
+        expect(page.locator("#promptBars")).to_contain_text("WP1 – Historie: Učitel")
+        expect(page.locator("#dayChart path")).to_have_count(1)
+
+        page.click('[data-source="all"]')
+        expect(questions.locator(".tile-value")).to_have_text("3")
+        questions.hover()
+        expect(page.locator("#statsTip")).to_contain_text("z aplikace")
+        page.select_option("#statsProvider", "test")
+        expect(page.locator("#providerCard")).to_be_hidden()
+        page.click('[data-days="7"]')
+        expect(page.locator("#dayTable tr")).to_have_count(8)
+        page.click('a[href="./"]')
+        expect(page.locator("#adminLink")).to_be_visible()
+        # The app is still loading, and the account endpoints go away with the fixture.
+        page.wait_for_load_state("networkidle")
+
+
 def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> None:
     log_in(page, ADMIN_EMAIL)
     open_section(page, "#chatForm", "Model")
@@ -333,7 +368,7 @@ def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> Non
     with page.expect_response("**/auth/me"):
         page.click("#accountButton")
     expect(page.locator("#accountQuota")).to_contain_text("Denní limit běžného uživatele")
-    for hidden in ("#accountAdminSection", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
+    for hidden in ("#adminLink", "#accountAdminSection", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
         expect(page.locator(hidden)).to_be_hidden()
     close_dialog(page, "#accountDialog", "#closeAccountButton")
 

@@ -106,7 +106,7 @@ class AuthMiddleware:
         user = await run_in_threadpool(store.session_user, request.cookies.get(settings.auth_cookie_name))
         path = _app_path(scope)
         if user is None and not _is_public(path):
-            if path == "/" and request.method in ("GET", "HEAD"):
+            if path in ("/", "/admin") and request.method in ("GET", "HEAD"):
                 # Relative, so it also works when the app is served under a prefix.
                 # The query (e.g. ?shared=<id>) rides along for after the login.
                 query = scope.get("query_string", b"").decode("latin-1")

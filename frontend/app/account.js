@@ -27,6 +27,7 @@ import { setUnlockStatus, verifyUnlockPassword } from "./provider-settings.js";
 // What /settings says about user accounts and the logged-in user.
 export let currentAccount = { enabled: false };
 
+const adminLink = document.querySelector("#adminLink");
 const accountButton = document.querySelector("#accountButton");
 const closeAccountButton = document.querySelector("#closeAccountButton");
 const accountEmail = document.querySelector("#accountEmail");
@@ -74,8 +75,9 @@ export function applyAccount(account) {
   renderAccountHistoryMode();
 }
 
-// The parts of the dialog that depend on admin rights.
+// The link to the admin page and the parts of the dialog that depend on admin rights.
 export function renderAccountRights() {
+  adminLink.hidden = !isAdminAccount();
   accountAdminBadge.hidden = !isAdminAccount();
   accountAdminSection.hidden = !isAdminAccount();
   for (const block of document.querySelectorAll("[data-account-help]")) {

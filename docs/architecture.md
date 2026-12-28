@@ -24,7 +24,7 @@ The Python package and some internal identifiers use the name `rag-avatar`.
 
 ### Frontend modules
 
-The entry points of `frontend/app/` are `main.js` (the app) and `login.js` (the login page). `main.js` only wires the features together: it calls their `init…()` functions, loads `/settings`, handles the help dialog, the theme toggle and the `?` panels, and runs the startup sequence.
+The entry points of `frontend/app/` are `main.js` (the app), `login.js` (the login page) and `admin.js` (the admin page). `main.js` only wires the features together: it calls their `init…()` functions, loads `/settings`, handles the help dialog, the theme toggle and the `?` panels, and runs the startup sequence.
 
 Rules:
 
@@ -56,6 +56,7 @@ Rules:
 | `browser-storage.js`, `storage-dialog.js` | writing to `localStorage`; the `Úložiště` dialog |
 | `admin-access.js`, `view-as-user.js` | whether the UI treats the user as an admin and the shared password sent with requests; the admin's view as a regular user |
 | `cache-admin.js` | the admin Cache dialog |
+| `admin-stats.js` | the statistics on the admin page (`/admin`, `app/static/admin.html` and `admin.css`) |
 
 ## How a turn runs
 

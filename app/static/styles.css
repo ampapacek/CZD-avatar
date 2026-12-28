@@ -389,6 +389,7 @@ h2 {
   box-shadow: none;
   font-size: 14px;
   font-weight: 650;
+  text-decoration: none;
 }
 
 .topbar-button:hover {

@@ -107,6 +107,15 @@
             </svg>
             <span>Cache</span>
           </button>
+          <a id="adminLink" class="topbar-button" href="admin" title="Administrace: statistiky používání (admin)." aria-label="Administrace: statistiky používání (admin)." hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4v16h16"></path>
+              <path d="M8.5 16v-4"></path>
+              <path d="M13 16V7.5"></path>
+              <path d="M17.5 16v-6"></path>
+            </svg>
+            <span>Administrace</span>
+          </a>
           <button id="accountButton" class="topbar-button" type="button" title="Účet: denní limit dotazů, změna hesla a odhlášení." aria-label="Účet: denní limit dotazů, změna hesla a odhlášení." hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="8.5" r="3.8"></circle>
@@ -541,6 +550,11 @@
             <summary>Model a tokeny</summary>
             <p>V části <code>Model</code> vybereš poskytovatele, model a context window (kolik textu se modelu pošle). Vlastního poskytovatele (API kompatibilní s OpenAI) přidáš v <code>Nastavení › Vlastní poskytovatel</code>.</p>
             <p>Limity tokenů (délky textu) změníš v <code>Nastavení › Modely a tokeny</code>; <code>Obnovit výchozí hodnoty</code> je vrátí.</p>
+          </details>
+          <details class="help-details" data-admin-help hidden>
+            <summary>Statistiky používání (pro adminy)</summary>
+            <p>Tlačítko <code>Administrace</code> v horní liště (jen s admin účtem) ukáže počty dotazů, uživatelů, tokenů a cenu za 7, 30 nebo 90 dní, celkem i podle poskytovatelů, modelů a promptů. Význam čísla se ukáže po najetí myší nebo klepnutí.</p>
+            <p><code>Z aplikace</code> počítá jen dotazy z této stránky, <code>Vše</code> i dotazy poslané přímo přes API. Statistiky neukazují jednotlivé uživatele ani texty dotazů.</p>
           </details>
           <details class="help-details" data-admin-help hidden>
             <summary>Zobrazení jako běžný uživatel (pro adminy)</summary>

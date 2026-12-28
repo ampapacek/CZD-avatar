@@ -266,6 +266,23 @@ class AdminStatsEndpointTests(AuthTestCase):
             response = self.client.get("/admin/stats", headers={"X-Admin-Password": "s3cret"})
         self.assertEqual(response.status_code, 403)
 
+    def test_the_page_is_only_for_admins(self) -> None:
+        logged_out = self.client.get("/admin", follow_redirects=False)
+        self.assertEqual((logged_out.status_code, logged_out.headers["location"]), (303, "login"))
+        self.login("jan@seznam.cz", "user password")
+        user = self.client.get("/admin", follow_redirects=False)
+        self.assertEqual((user.status_code, user.headers["location"]), (303, "./"))
+        self.login("admin@seznam.cz", "admin password")
+        page = self.client.get("/admin", follow_redirects=False)
+        self.assertEqual((page.status_code, page.headers["cache-control"]), (200, "no-cache"))
+        self.assertIn("static/admin.bundle.js?v=", page.text)
+        self.assertNotIn("?v=auto", page.text)
+
+    def test_there_is_no_page_without_accounts(self) -> None:
+        with patch.object(deps.settings, "auth_enabled", False):
+            response = self.client.get("/admin", follow_redirects=False)
+        self.assertEqual((response.status_code, response.headers["location"]), (303, "./"))
+
     def test_numbers_names_and_no_browser_ids(self) -> None:
         (Path(self.tmp.name) / "presets.json").write_text(
             json.dumps({"presets": [{"id": "shared-1", "name": "Sdílený", "wp_id": "WP2-média"}]}), encoding="utf-8"
@@ -292,6 +309,7 @@ class AdminStatsEndpointTests(AuthTestCase):
         self.assertEqual([row["label"] for row in body["wps"]], ["WP1 – Historie", "WP-old"])
         self.assertEqual([row["name"] for row in body["providers"]], ["Test provider", "removed"])
         self.assertEqual(body["models"][0]["provider_name"], "Test provider")
+        self.assertEqual(body["models"][0]["display_name"], "")
         self.assertEqual(
             body["prompts"],
             [

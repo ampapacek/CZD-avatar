@@ -91,6 +91,9 @@ cancelled one usually has none.
 
 ## Admin statistics
 
+The page `/admin` (the `Administrace` button in the app, for logged-in admins) shows the numbers of
+this endpoint.
+
 `GET /admin/stats` returns overall usage numbers for a logged-in admin. It exists only
 with [user accounts](accounts.md) on; the shared admin password does not open it. It returns
 nothing per user and no browser or session id. Parameters:
@@ -127,6 +130,8 @@ The rest covers the current period: `by_day` (questions per day and WP), `wps`, 
 `models` (the seven with the most questions; the others summed in `other_models`), `prompts` (the
 users' own prompts are one row with the id `null`) and `used_providers` (the choices for the
 provider filter). A question that failed before a model was chosen has the provider and model `null`.
+
+A model's `display_name` is the one from the instance config, empty when none is set.
 
 The event files are read at most once a minute (`RecentEvents` in `app/usage_stats.py`), so the
 numbers can be that old.

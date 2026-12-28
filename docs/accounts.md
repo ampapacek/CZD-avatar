@@ -89,4 +89,5 @@ The sharing name (`Sdílím jako`) is `user_prefs.author_name`. Until the user s
 - `PUT /me/prefs` (`{"history_mode": "server" | "browser" | "none", "author_name": "..."}`, either field alone; returns both). `/auth/me` carries them as `user.history_mode` and `user.author_name`, `null` until set.
 - `GET /me/history` (`history`, `conversations`, `usage` with the limits), `PUT /me/history/{history|conversations}/{id}` (`{"entry": {...}}`, its `id` must match), `DELETE /me/history/{history|conversations}/{id}`, `POST /me/history/import` (`{"history": [...], "conversations": [...]}`; returns `imported`, `existing`, `over_limit`)
 - `GET /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/password`, `DELETE /admin/users/{id}`, `PUT /admin/registration-mode`
+- `GET /admin`: the page with these numbers; other users are sent to the app, logged-out visitors to the login page
 - `GET /admin/stats`: usage numbers for admins, nothing per user (see [Usage analytics](analytics.md#admin-statistics))

@@ -53,6 +53,9 @@ def _add_names(stats: dict) -> None:
     instance = instance_config()
     wp_labels = {wp.id: wp.label for wp in instance.wps}
     provider_names = {CUSTOM_PROVIDER: "Vlastní poskytovatel"} | {entry.id: entry.name for entry in instance.providers}
+    model_names = {
+        (entry.id, model.id): model.display_name for entry in instance.providers for model in entry.models
+    }
     prompts = {
         preset["id"]: (preset["name"], preset["wp_id"]) for preset in load_prompt_presets(deps.settings.prompt_presets_path)
     }
@@ -63,6 +66,8 @@ def _add_names(stats: dict) -> None:
         row["name"] = provider_names.get(row["id"], row["id"])
     for row in stats["models"]:
         row["provider_name"] = provider_names.get(row["provider"], row["provider"])
+        # Empty unless the config sets one.
+        row["display_name"] = model_names.get((row["provider"], row["model"]), "")
     for row in stats["prompts"]:
         row["name"], row["wp_id"] = prompts.get(row["id"], (row["id"], None))
     stats["used_providers"] = [{"id": key, "name": provider_names.get(key, key)} for key in stats["used_providers"]]
