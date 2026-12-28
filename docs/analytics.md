@@ -105,6 +105,8 @@ nothing per user and no browser or session id. Parameters:
 - `cost`: the sum of the reported costs, `null` when no call reported one. `cost_since` is the
   first day with recorded costs when the period also has older calls from before costs were
   recorded, otherwise `null`. A `previous` period with such calls has the cost `null`.
+- `cost_own_keys`: the part of `cost` for calls made with a user's own API key
+  (`key_source: "browser"`), `null` when there is none.
 - `active_users`: users with at least one counted request, from the accounts database. It leaves
   out users who only got cached answers, and deleted users, and ignores `source` and `provider`.
 

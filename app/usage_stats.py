@@ -34,7 +34,7 @@ STATS_FIELDS = (
     "event", "source", "operation", "status", "wp_id", "provider", "requested_model",
     "prompt_kind", "prompt_id", "cache_hit", "is_follow_up",
     "estimated_total_input_tokens", "answer_tokens_estimated",
-    "input_tokens", "input_tokens_estimated", "output_tokens", "output_tokens_estimated", "cost",
+    "input_tokens", "input_tokens_estimated", "output_tokens", "output_tokens_estimated", "cost", "key_source",
 )
 
 
@@ -128,11 +128,15 @@ def _call_tokens(call: Event) -> int:
     return total
 
 
+def _cost(calls: list[Event]) -> float | None:
+    return round(sum(call["cost"] for call in calls), 6) if calls else None
+
+
 def _totals(events: list[Event]) -> dict[str, Any]:
     questions = [event for event in events if _is_question(event)]
     hits = [event for event in questions if event.get("cache_hit")]
     calls = [event for event in events if _is_call(event)]
-    costs = [call["cost"] for call in calls if call.get("cost") is not None]
+    paid = [call for call in calls if call.get("cost") is not None]
     paid_tokens = sum(_call_tokens(call) for call in calls)
     cached_tokens = sum(
         (hit.get("estimated_total_input_tokens") or 0) + (hit.get("answer_tokens_estimated") or 0) for hit in hits
@@ -144,7 +148,9 @@ def _totals(events: list[Event]) -> dict[str, Any]:
         "failed": sum(event.get("status") == "error" for event in questions),
         "tokens": paid_tokens + cached_tokens,
         "tokens_without_cache": paid_tokens,
-        "cost": round(sum(costs), 6) if costs else None,
+        "cost": _cost(paid),
+        # The part of the cost that the users paid with their own API keys.
+        "cost_own_keys": _cost([call for call in paid if call.get("key_source") == "browser"]),
     }
 
 
@@ -197,7 +203,7 @@ def build_stats(
     unrecorded = any(_is_call(event) and "cost" not in event for event in current)
     current_totals["cost_since"] = min(recorded_days) if unrecorded and recorded_days else None
     if any(_is_call(event) and "cost" not in event for event in previous):
-        previous_totals["cost"] = None
+        previous_totals["cost"] = previous_totals["cost_own_keys"] = None
 
     in_source = [event for event in current if shown(event)]
     selected = [event for event in in_source if provider is None or event.get("provider") == provider]

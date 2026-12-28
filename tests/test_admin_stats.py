@@ -80,6 +80,17 @@ class BuildStatsTests(unittest.TestCase):
         self.assertEqual(stats([call(cost=0)])["current"]["cost"], 0)
         self.assertEqual(stats([call(cost=0.1), call(cost=0.2, purpose="query_rewrite"), call()])["current"]["cost"], 0.3)
 
+    def test_cost_of_users_own_keys_is_a_part_of_the_cost(self) -> None:
+        own = call(cost=0.2, key_source="browser")
+        result = stats([call(cost=0.1, key_source="server"), own, call(key_source="browser")])
+        self.assertEqual((result["current"]["cost"], result["current"]["cost_own_keys"]), (0.3, 0.2))
+        self.assertEqual(result["models"][0]["cost_own_keys"], 0.2)
+        self.assertIsNone(stats([call(cost=0.1, key_source="server")])["current"]["cost_own_keys"])
+        # A previous period that is not covered has neither.
+        old = call(9)
+        del old["cost"]
+        self.assertIsNone(stats([old, {**own, "day": day(8)}])["previous"]["cost_own_keys"])
+
     def test_cost_says_since_when_it_is_recorded(self) -> None:
         old = call(4)
         del old["cost"]
