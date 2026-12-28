@@ -22,6 +22,8 @@ from fastapi import Request
 
 logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
+# Sent with a value of "1" by the requests that fill the answer cache.
+CACHE_WARMING_HEADER = "x-cache-warming"
 _last_write_warning = 0.0
 
 
@@ -116,12 +118,16 @@ def request_context(request: Request, instance_id: str) -> AnalyticsContext:
     browser_id = _clean_header(request.headers.get("x-client-id"))
     client_id = sha256_text(browser_id) if browser_id else None
     session_id = _clean_header(request.headers.get("x-session-id"))
+    if request.headers.get(CACHE_WARMING_HEADER) == "1":
+        source = "cache_warming"
+    else:
+        source = "ui" if client_id or session_id else "api"
     return AnalyticsContext(
         request_id=str(uuid.uuid4()),
         turn_id=_clean_header(request.headers.get("x-turn-id")),
         client_id=client_id,
         session_id=session_id,
-        source="ui" if client_id or session_id else "api",
+        source=source,
         instance_id=instance_id,
     )
 

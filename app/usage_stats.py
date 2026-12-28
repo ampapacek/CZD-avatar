@@ -183,11 +183,18 @@ def build_stats(
     def shown(event: Event) -> bool:
         return not app_only or event.get("source") == "ui"
 
+    def matches_provider(event: Event) -> bool:
+        return provider is None or event.get("provider") == provider
+
     def totals(period: list[Event]) -> dict[str, Any]:
         selected = [event for event in period if shown(event)]
-        by_provider = [event for event in selected if provider is None or event.get("provider") == provider]
         return {
-            **_totals(by_provider),
+            **_totals([event for event in selected if matches_provider(event)]),
+            # Whatever the source filter, so that it can be shown next to the questions from the app.
+            "cache_warming": sum(
+                _is_question(event) and event.get("source") == "cache_warming" and matches_provider(event)
+                for event in period
+            ),
             # A retrieval-only request calls no provider, so it has no number under a provider filter.
             "retrieval_only": None if provider is not None else sum(
                 event["event"] == "turn" and event.get("operation") == "retrieve_only" for event in selected
@@ -206,7 +213,7 @@ def build_stats(
         previous_totals["cost"] = previous_totals["cost_own_keys"] = None
 
     in_source = [event for event in current if shown(event)]
-    selected = [event for event in in_source if provider is None or event.get("provider") == provider]
+    selected = [event for event in in_source if matches_provider(event)]
     questions = [event for event in selected if _is_question(event)]
     per_day: dict[str, Counter[str]] = defaultdict(Counter)
     for event in questions:

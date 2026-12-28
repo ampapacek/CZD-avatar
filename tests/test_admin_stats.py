@@ -121,6 +121,16 @@ class BuildStatsTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in one["providers"]], ["p2"])
         self.assertEqual(one["used_providers"], ["p1", "p2"])
 
+    def test_cache_warming_is_counted_under_both_sources(self) -> None:
+        events = [
+            question(), question(source="api"), question(source="cache_warming"),
+            question(source="cache_warming", provider="p2"), call(source="cache_warming", cost=1),
+        ]
+        app, everything = stats(events)["current"], stats(events, app_only=False)["current"]
+        self.assertEqual((app["questions"], app["cache_warming"], app["cost"]), (1, 2, None))
+        self.assertEqual((everything["questions"], everything["cache_warming"], everything["cost"]), (4, 2, 1))
+        self.assertEqual(stats(events, provider="p2")["current"]["cache_warming"], 1)
+
     def test_by_day_has_every_day_split_by_wp(self) -> None:
         result = stats([question(0), question(0, wp_id="WP2"), question(2)])
         self.assertEqual([row["day"] for row in result["by_day"]], [day(n) for n in range(6, -1, -1)])

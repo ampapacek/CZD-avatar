@@ -10,7 +10,7 @@ from contextlib import closing
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from app.analytics import request_context
+from app.analytics import CACHE_WARMING_HEADER, request_context
 from app.api import deps
 from app.api.streaming import iterate_and_close
 from app.auth import count_request, history_storage_off
@@ -26,8 +26,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-# Warming requests carry no browser headers, so analytics sees them as "api".
-WARM_HTTP_REQUEST = Request({"type": "http", "method": "POST", "path": "/chat/stream", "headers": []})
+# Stands in for the HTTP request of a warming turn; analytics tells it by the header.
+WARM_HTTP_REQUEST = Request(
+    {"type": "http", "method": "POST", "path": "/chat/stream", "headers": [(CACHE_WARMING_HEADER.encode(), b"1")]}
+)
 # Stands in for the HTTP request of a turn answered in-process (scripts).
 LOCAL_HTTP_REQUEST = Request({"type": "http", "method": "POST", "path": "/chat", "headers": []})
 

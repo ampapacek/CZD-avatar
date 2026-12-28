@@ -41,6 +41,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app.analytics import CACHE_WARMING_HEADER  # noqa: E402
 from app.chat import cache_warming  # noqa: E402
 from app.chat.answer_cache import AnswerCache  # noqa: E402
 from app.chat.cache_warming import Fetch, Job, warm  # noqa: E402
@@ -120,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
         # Every request would need a logged-in session.
         raise SystemExit("S účty (AUTH_ENABLED) skript zatím nefunguje.")
 
-    with httpx.Client(base_url=options["url"].rstrip("/"), timeout=httpx.Timeout(30.0, read=600.0)) as client:
+    with httpx.Client(
+        base_url=options["url"].rstrip("/"),
+        headers={CACHE_WARMING_HEADER: "1"},
+        timeout=httpx.Timeout(30.0, read=600.0),
+    ) as client:
 
         def fetch(path: str, params: dict[str, str]) -> Any:
             response = client.get(path, params=params)

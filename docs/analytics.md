@@ -57,6 +57,9 @@ the estimate from when the answer was generated. The report counts
 hits in its `cache_hit` section, leaves them out of the timings (they are a
 fixed-pace replay) and filters them with `--cache-hit yes|no`.
 
+`source` says where a request came from: `ui` (the page), `cache_warming` (filling
+the answer cache; `api` in older records) or `api` (anything else).
+
 Every chat turn, also a cached, failed or cancelled one, has `is_follow_up`:
 true when the question was sent with earlier conversation turns or a summary of
 them. Retrieval-only requests (`operation: "retrieve_only"`) do not have it.
@@ -101,6 +104,9 @@ nothing per user and no browser or session id. Parameters:
 
 - `questions`: chat turns. `cached`, `follow_ups` and `failed` are parts of it; a cancelled
   answer is not a failed one.
+- `cache_warming`: chat turns made to fill the answer cache, whatever `source` is; with
+  `source=all` they are also part of `questions`. Answers a run from the Cache dialog finds
+  already cached make no turn.
 - `retrieval_only`: requests for sources only, not part of `questions`. They use no provider,
   so it is `null` with a `provider` filter.
 - `tokens_without_cache`: input and output of all upstream calls, the provider's counts where

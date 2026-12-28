@@ -1,7 +1,7 @@
 import logging
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app import main
 from app.api import answer_cache as answer_cache_api
@@ -119,6 +119,13 @@ class WarmEndpointTests(AdminTestCase):
         self.warm(questions=["Kdo byl Jan Hus?"], force=True)
         self.assertEqual(self.finish()["generated"], 1)
         self.assertEqual(len(self.llm.calls), 3)
+
+    def test_warming_is_recorded_as_its_own_source(self) -> None:
+        with patch.object(deps, "analytics", MagicMock()) as analytics:
+            self.warm(questions=["Kdo byl Jan Hus?"])
+            self.finish()
+        (event,) = analytics.event.call_args_list
+        self.assertEqual((event.args[0], event.args[1].source), ("turn", "cache_warming"))
 
     def test_cached_answers_are_pinned_and_counted_up_front(self) -> None:
         self.warm(questions=["Kdo byl Jan Hus?"])
