@@ -229,6 +229,35 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertEqual(calls[0]["turn_id"], "turn-stream-1")
         self.assertEqual(calls[0]["purpose"], "answer")
 
+    def test_a_users_own_api_url_is_recorded_as_a_custom_provider(self):
+        def respond(request):
+            if json.loads(request.content).get("stream"):
+                return httpx.Response(200, request=request, text='data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: [DONE]\n\n')
+            return httpx.Response(200, request=request, json={"choices": [{"message": {"content": "a"}}]})
+
+        own = {
+            "question": "q", "wp_id": "WP1-historie", "llm_provider": "custom", "model": "own-model",
+            "llm_api_key": "own-key", "llm_base_url": "https://own.example/v1",
+        }
+        action = {"id": "a", "label": "A", "type": "llm", "description": "", "prompt_template": "Uprav: {question}"}
+        for fields, provider in (({}, "custom"), ({"llm_base_url": "https://llm.test.invalid/v1/"}, "test")):
+            before = len(self.events())
+            with (
+                patch("app.chat.request.check_public_base_url"),
+                patch("app.chat.request.validate_api_key"),
+                patch("app.llm.client.httpx.post", side_effect=lambda url, **kw: respond(httpx.Request("POST", url, json=kw["json"]))),
+                patch("app.llm.client.httpx.Client", return_value=httpx.Client(transport=httpx.MockTransport(respond))),
+            ):
+                chat = self.client.post("/chat/stream", json={**own, **fields, "use_sources": False})
+                transform = self.client.post("/query-transform", json={**own, **fields, "prompt_preset_id": "local-1", "action": action})
+            self.assertIn("event: done", chat.text)
+            self.assertEqual(transform.status_code, 200, transform.text)
+            events = self.events()[before:]
+            self.assertEqual(
+                [(event.get("purpose") or event["event"], event["provider"]) for event in events],
+                [("answer", provider), ("turn", provider), ("query_transform", provider)],
+            )
+
     def test_chat_stream_logs_policy_rejection(self):
         from fastapi import HTTPException
 

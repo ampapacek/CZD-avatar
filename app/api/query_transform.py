@@ -12,6 +12,7 @@ from app.api import deps
 from app.api.chat import WARM_HTTP_REQUEST
 from app.auth import history_storage_off
 from app.chat.analytics_fields import key_source as turn_key_source
+from app.chat.analytics_fields import recorded_provider
 from app.chat.answer_cache import AnswerCache, cache_key, transform_key_input
 from app.chat.query_transforms import clean_transformed_query, render_query_transform_prompt, valid_lindat_model
 from app.models import QueryTransformRequest, QueryTransformResponse
@@ -133,7 +134,7 @@ def transform_query(request: QueryTransformRequest, http_request: Request) -> Qu
             else:
                 with bind_context(
                     context,
-                    provider=resolved_provider,
+                    provider=recorded_provider(resolved_provider, resolved_base_url),
                     key_source=turn_key_source(request, resolved_api_key),
                     purpose="query_transform",
                 ):

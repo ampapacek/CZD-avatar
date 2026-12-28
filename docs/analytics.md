@@ -35,6 +35,10 @@ skipped. It supports filters for event, WP, operation, provider, model, endpoint
 collection, prompt, key source, status, error code, date range and hashed browser id (`--client-id`); see `--help`. Days are Prague calendar
 days, as in the daily request limit, while the files are split by UTC month.
 
+`provider` is the id of the configured provider the request went to. A request to
+a user's own API URL has `custom`; older records may name a configured provider
+there, but their `endpoint_host` is right.
+
 A turn records the retrieval the request asked for: `retriever`, `collection`
 (only with sources), `retrieval_options` and `top_k` as sent, and the
 `rerank_*` values; an omitted one is the server default. Older records name the

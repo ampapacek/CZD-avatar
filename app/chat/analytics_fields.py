@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.analytics import endpoint_host, question_metadata
 from app.config import Settings
-from app.instance import builtin_prompt_names, default_collection, resolve_wp_id
+from app.instance import builtin_prompt_names, default_collection, instance_config, resolve_wp_id
 from app.models import ChatRequest, RetrieveRequest
 
 
@@ -15,6 +15,21 @@ def prompt_kind(prompt_id: str | None) -> str:
     if clean.startswith(("local-", "draft-")) or not clean:
         return "custom"
     return "shared"
+
+
+# The provider recorded for a user's own API URL.
+CUSTOM_PROVIDER = "custom"
+
+
+def recorded_provider(provider: str, base_url: str | None) -> str:
+    """The provider id to record. A request to a URL that is not configured is
+    resolved to a configured provider, which it never reaches."""
+
+    entry = instance_config().provider(provider)
+    url = (base_url or "").strip().rstrip("/")
+    if entry is not None and url and url != entry.base_url.strip().rstrip("/"):
+        return CUSTOM_PROVIDER
+    return provider
 
 
 def key_source(request: ChatRequest, resolved_api_key: str | None) -> str:

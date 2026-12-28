@@ -11,6 +11,7 @@ from app.accounts import quota_day
 from app.api import deps
 from app.api.accounts import require_admin
 from app.auth import get_store
+from app.chat.analytics_fields import CUSTOM_PROVIDER
 from app.instance import instance_config
 from app.stores.prompt_presets import load_prompt_presets
 from app.usage_stats import PERIODS, RecentEvents, build_stats
@@ -51,7 +52,7 @@ def _add_names(stats: dict) -> None:
 
     instance = instance_config()
     wp_labels = {wp.id: wp.label for wp in instance.wps}
-    provider_names = {entry.id: entry.name for entry in instance.providers}
+    provider_names = {CUSTOM_PROVIDER: "Vlastní poskytovatel"} | {entry.id: entry.name for entry in instance.providers}
     prompts = {
         preset["id"]: (preset["name"], preset["wp_id"]) for preset in load_prompt_presets(deps.settings.prompt_presets_path)
     }

@@ -36,6 +36,7 @@ from app.analytics import (
 from app.analytics import error_code as analytics_error_code
 from app.chat import answer_cache
 from app.chat.analytics_fields import key_source as turn_key_source
+from app.chat.analytics_fields import recorded_provider
 from app.chat.answer_cache import AnswerCache, replay_pieces
 from app.chat.answer_cleanup import strip_model_source_list
 from app.chat.conversation import conversation_compaction_needed, is_follow_up, resolve_conversation_context
@@ -84,6 +85,10 @@ class ResolvedLLM:
     model: str
     api_key: str | None
     base_url: str | None
+
+    @property
+    def recorded_provider(self) -> str:
+        return recorded_provider(self.provider, self.base_url)
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +205,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         rewrite_attempted = rewrite_skip is None
         if rewrite_attempted:
             yield TurnEvent(STATUS, {"phase": "query_rewrite"})
-        with bind_context(ctx.analytics_context, provider=llm.provider, key_source=ctx.key_source, purpose="query_rewrite"):
+        with bind_context(ctx.analytics_context, provider=llm.recorded_provider, key_source=ctx.key_source, purpose="query_rewrite"):
             retrieval_query = rewrite_query(
                 pipeline.llm,
                 request.question,
@@ -272,7 +277,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
         budget_config=budget_config,
     ):
         yield TurnEvent(STATUS, {"phase": "conversation_compaction"})
-    with bind_context(ctx.analytics_context, provider=llm.provider, key_source=ctx.key_source, purpose="conversation_summary"):
+    with bind_context(ctx.analytics_context, provider=llm.recorded_provider, key_source=ctx.key_source, purpose="conversation_summary"):
         conversation = resolve_conversation_context(
             pipeline.llm,
             request.conversation_history,
@@ -313,7 +318,7 @@ def answer_with_retrieval(ctx: AnswerContext, progress: AnswerProgress) -> Itera
     )
     generation_started = time.perf_counter()
     first_token_at = None
-    with bind_context(ctx.analytics_context, provider=llm.provider, key_source=ctx.key_source, purpose="answer"):
+    with bind_context(ctx.analytics_context, provider=llm.recorded_provider, key_source=ctx.key_source, purpose="answer"):
         stream = pipeline.llm.stream_generate(
             budget.messages,
             model=llm.model,
@@ -479,7 +484,7 @@ def run_turn(
 
     def resolved_fields() -> dict[str, object]:
         return {
-            "provider": llm.provider,
+            "provider": llm.recorded_provider,
             "requested_model": llm.model,
             "endpoint_host": endpoint_host(llm.base_url),
             "key_source": turn_key_source(request, llm.api_key),
