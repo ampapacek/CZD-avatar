@@ -485,91 +485,67 @@
           <section class="help-start">
             <h3>Jak začít</h3>
             <ol class="help-steps">
-              <li><strong>Zeptej se.</strong> Vyber oblast a podobu odpovědi, napiš otázku a klikni na <code>Odpovědět</code>. Můžeš také použít náhodnou nebo připravenou otázku.</li>
-              <li><strong>Přečti si odpověď.</strong> Avatar nejdřív najde odpovídající pasáže a potom z nich sestaví odpověď. Horní indexy v textu odkazují na použité podklady.</li>
-              <li><strong>Ověř ji ve zdrojích.</strong> Kliknutím na citaci přejdeš ke kartě zdroje; kliknutím na citovanou kartu zvýrazníš odpovídající místa v textu. Zvýraznění zrušíš dalším kliknutím nebo klávesou <code>Esc</code>.</li>
+              <li><strong>Zeptej se.</strong> Vyber oblast, napiš otázku a klikni na <code>Odpovědět</code>.</li>
+              <li><strong>Přečti si odpověď.</strong> Horní indexy v textu odkazují na použité zdroje.</li>
+              <li><strong>Ověř ji.</strong> Klikni na citaci a podívej se na zdroj. </li>
             </ol>
           </section>
 
           <aside class="help-verification">
-            <strong>Odpovědi ověřuj.</strong> Aplikace je v beta fázi a jazykové modely mohou chybovat. U důležitých odpovědí vždy otevři zdroje a zkontroluj, zda citace skutečně podporují tvrzení v textu.
+            <strong>Odpovědi ověřuj.</strong> Aplikace je v beta fázi a jazykové modely chybují. Zkontroluj, že zdroj opravdu říká to, co tvrdí text.
           </aside>
 
           <section class="help-section">
-            <h3>Zdroje a kolekce</h3>
-            <p>Oblast určuje dostupné kolekce dokumentů. Kolekce vybírá konkrétní sadu podkladů a s ní i vyhledávač, který ji prohledává (například vzdálenou službu nebo místní index, pokud ho server nabízí). Během generování jsou zdroje řazené podle relevance; po dokončení se mohou seřadit podle citací a necitované zdroje lze skrýt nebo znovu zobrazit.</p>
-            <p>Které oblasti, vestavěné profily a připravené otázky server nabízí, určuje jeho konfigurace. Nabízí-li server jen jednu oblast, výběr oblasti se nezobrazuje. Některé oblasti mohou být omezené jen na určité poskytovatele modelu; v takové oblasti nabízí výběr <code>Poskytovatel</code> jen je. Po přepnutí do jiné oblasti se vrátí dříve zvolený poskytovatel.</p>
-            <p>Volba <code>Bez zdrojů</code> v poli <code>Kolekce</code> (v <code>Pokročilém nastavení</code>) nic nevyhledává a odpověď napíše jazykový model ze svých znalostí, což se hodí pro porovnání s odpověďmi ze zdrojů. Chová se stejně jako <code>Dokumentů: 0</code>. Profil zůstává stejný; místo nalezených zdrojů dostane model větu „Nebyly nalezeny žádné zdroje. Odpověz podle svých znalostí.“ Profil, který zdroje vůbec nepoužívá (například <code>Obecný asistent</code>), přepne Kolekci na <code>Bez zdrojů</code> sám a po návratu k profilu se zdroji se kolekce vrátí. Funguje to i v konverzaci, kde se otázky se zdroji a bez nich mohou střídat.</p>
-            <p>Karta zdroje nese název díla nebo sbírky, pod ním plnou citaci, pokud ji kolekce obsahuje, a pak stránku s odkazem na dokument. Citace se použije i při kopírování odpovědi se zdroji. Každý zdroj má jedno označení (například <code>Z3</code>), stejné v textu odpovědi, v seznamu <code>Poznámky a zdroje</code> i na kartě zdroje. Ve zkopírované odpovědi jsou citované zdroje očíslované 1, 2, 3 podle prvního výskytu.</p>
-            <p>Sloupec Zdroje můžeš sbalit. Kompaktní ovládací prvek <code>Zdroje (n)</code> ukazuje počet nalezených podkladů a sloupec kdykoli znovu otevře.</p>
-            <p>Na telefonu jsou zdroje pod odpovědí. Po klepnutí na citaci se nahoře objeví tlačítko <code>↑ Zpět k textu</code>, které tě vrátí na místo v odpovědi.</p>
-          </section>
-
-          <section class="help-section">
-            <h3>Profil</h3>
-            <p>Profil je uložené nastavení promptu, které určuje způsob odpovědi a případnou úpravu dotazu před vyhledáváním. Profily a jejich proměnné lze spravovat v <code>Nastavení</code>.</p>
-            <h4>Jak vytvořit vlastní profil</h4>
+            <h3>Vlastní profil</h3>
+            <p>Profil určuje, jak avatar odpovídá. Pro jednoduché instrukce či úpravu stylu lze použít i pole <code>Vlastní instrukce</code> v sekci <code>Podoba odpovědi</code>, např. „Odpověz v pěti bodech a jednoduchým jazykem“.</p>
             <ol class="help-steps">
-              <li>Otevři <code>Nastavení</code> → <code>Profily</code> a nahoře vyber pracovní balíček (WP), pod který se profil uloží (výběr je jen tam, kde server nabízí víc oblastí).</li>
-              <li>V části <code>Profily</code> vyber existující profil, který se ti blíží. Uživatelský prompt by měl obsahovat <code>{question}</code> a <code>{retrieved_snippets}</code>, jinak by model neviděl otázku ani podklady.</li>
-              <li>Klikni na <code>Nový profil</code>, zadej název a vyber, zda začít z kopie vybraného profilu, nebo z prázdného. Nový profil se uloží lokálně hned a otevře se k úpravám; změny potvrdíš tlačítkem <code>Uložit</code>. Pokud profil opustíš nebo zavřeš nastavení s neuloženými změnami, aplikace se zeptá, zda je uložit. Vlastní profil později upravíš tlačítkem <code>Upravit</code>, nepotřebný smažeš tlačítkem <code>Smazat</code>. Vestavěné a cizí sdílené profily nejdou přepsat, upravuješ vždy svou kopii.</li>
-              <li>Na hlavní stránce profil vyber v poli <code>Profil</code>.</li>
+              <li>Otevři <code>Nastavení</code> → <code>Profily</code>. Vyber oblast, pro kterou profil bude.</li>
+              <li>Vyber profil, ze kterého chceš vycházet, klikni na <code>Nový profil</code>, zadej název a začni z jeho kopie.</li>
+              <li>Uprav text promptu a klikni na <code>Uložit</code>. Ponech v něm <code>{question}</code> (tvoje otázka) a <code>{retrieved_snippets}</code> (nalezené zdroje).</li>
+              <li>Na hlavní stránce ho vyber v poli <code>Profil</code>.</li>
             </ol>
-            <p><strong>Profil bez zdrojů:</strong> odstraň z promptu proměnnou <code>{retrieved_snippets}</code> (a případně pravidla pro citace). Takový profil nic nevyhledává a při jeho výběru se Kolekce nastaví na <code>Bez zdrojů</code>.</p>
-            <p><strong>Tip:</strong> pro jednorázové přání nemusíš vytvářet profil. Do pole <code>Vlastní instrukce</code> v sekci <code>Podoba odpovědi</code> napiš např. „Odpověz v pěti větách“ nebo „Vysvětli to jako žákovi základní školy“; text se přidá k otázce jako dodatečná instrukce a citace zůstávají zachované. Pokud ji chceš mít vždy, přidej do profilu vlastní proměnnou <code>custom_instructions</code> s požadovaným výchozím textem (profilová verze má přednost před globální).</p>
-            <h4>Jak profil sdílet</h4>
-            <p>Nový profil je zpočátku jen v tomto prohlížeči (štítek <code>Lokální</code>). Tlačítko <code>Sdílet s ostatními</code> ho po potvrzení uloží na server a objeví se v seznamu profilů všem uživatelům (štítek <code>Sdílený</code>). Tlačítko <code>Přestat sdílet</code> ho ze serveru odstraní a ponechá ti lokální kopii. Server může sdílené profily vypnout; pak se tlačítko nezobrazí a v seznamu jsou jen vestavěné a lokální profily. Poznámka je u sdíleného profilu viditelná ostatním (modelu se neposílá). Upravovat nebo mazat ho může jen jeho vlastník, případně administrátor. Proměnné přidané přímo k profilu (<code>Pokročilé nastavení profilu</code> → <code>Vlastní proměnné promptu</code>) se sdílejí spolu s ním. Globální proměnné, které profil používá, sdílej zvlášť zaškrtnutím <code>Sdílet s ostatními</code> v jejich editoru – jinak budou mít ostatní jen výchozí verzi.</p>
           </section>
 
-          <h3 class="help-advanced-title">Pokročilé a technické</h3>
-          <p class="help-advanced-note">Tyto možnosti nejsou nutné pro běžné položení otázky a ověření odpovědi.</p>
+          <h3 class="help-advanced-title">Další témata</h3>
 
           <details class="help-details">
+            <summary>Zdroje a kolekce</summary>
+            <p><code>Kolekce</code> (v <code>Pokročilém nastavení</code>) je sada dokumentů, ve které se hledá. Volba <code>Bez zdrojů</code> nic nehledá a model odpoví jen ze svých znalostí.</p>
+            <p>Sloupec <code>Zdroje</code> můžeš sbalit a znovu otevřít. Na telefonu jsou zdroje pod odpovědí a tlačítko <code>↑ Zpět k textu</code> tě vrátí zpět.</p>
+          </details>
+          <details class="help-details">
+            <summary>Úpravy a sdílení profilů</summary>
+            <p>Vlastní profil upravíš tlačítkem <code>Upravit</code> a smažeš tlačítkem <code>Smazat</code>. Vestavěné a cizí profily přepsat nejde, upravuješ vždy svou kopii.</p>
+            <p>Nový profil je jen v tomto prohlížeči. <code>Sdílet s ostatními</code> ho zpřístupní všem, <code>Přestat sdílet</code> ho vrátí jen k tobě.</p>
+            <p>Profil bez <code>{retrieved_snippets}</code> nehledá žádné zdroje.</p>
+          </details>
+          <details class="help-details">
             <summary>Konverzace</summary>
-            <p>Konverzace slouží pro navazující otázky: avatar si pamatuje předchozí otázky a odpovědi a při každé další otázce znovu vyhledá podklady. Když se konverzace prodlouží, starší část se automaticky shrne, aby se vešla do context window. Osobní konverzace se ukládají stejně jako historie (viz Historie a sdílení odpovědí).</p>
-            <p>Tlačítko <code>Pokračovat v konverzaci</code> u hotové odpovědi nebo u položky v historii (i sdílené) založí z otázky a odpovědi novou konverzaci se stejným nastavením, takže na ni můžeš rovnou navázat.</p>
-            <p>Na telefonu zůstává pole pro otázku dole na obrazovce, zatímco čteš konverzaci, a nastavení konverzace (štítky nad polem) se otevře zespodu přes celou šířku.</p>
+            <p>Slouží pro navazující otázky: avatar si pamatuje předchozí a ke každé nové znovu hledá zdroje. Z hotové odpovědi ji založíš tlačítkem <code>Pokračovat v konverzaci</code>.</p>
           </details>
           <details class="help-details">
             <summary>Historie a sdílení odpovědí</summary>
-            <p>Historie ukládá odpovědi, zdroje a nastavení v tomto prohlížeči, nebo s uživatelským účtem u účtu na serveru. Tlačítko „Sdílet“ vedle kopírovacích tlačítek (u odpovědi i v historii) nabídne sdílení všem, kdy se položka objeví v záložce Sdílené, nebo jen odkazem, kdy ji otevře jen ten, komu odkaz pošleš. U sdílené položky ukáže odkaz a umožní sdílení změnit nebo zrušit; víc položek najednou sdílíš přes Hromadné akce. API klíče a lokální profily zůstávají v prohlížeči; historie je vidět jen tobě, dokud ji nesdílíš.</p>
-            <p>S uživatelským účtem vybereš v Historii pod <code>Úložiště</code>, kam se historie a konverzace ukládají: <code>Na serveru</code> (u účtu, vidíš ji na každém zařízení; výchozí, pokud v prohlížeči ještě žádnou historii nemáš), <code>Jen v tomto prohlížeči</code> (jako bez účtu) nebo <code>Neukládat</code> (vydrží jen do zavření nebo obnovení stránky a odpovědi se neukládají ani do sdílené cache). Přepnutím se nic nepřesune ani nesmaže, jen se mění, kam se ukládají nové položky a kterou historii vidíš. Kdo už historii v prohlížeči má, zůstává po přihlášení u ní, dokud sám nezvolí jinak: nad seznamem v Historii se nabídne <code>Ukládat na server</code> (historie z prohlížeče se nahraje na server) nebo <code>Nechat v prohlížeči</code>. Při ukládání na server nabídne Historie i Úložiště nahrát položky, které jsou jen v prohlížeči; přidají se k těm na serveru a kopie v prohlížeči zůstane. Jméno pro sdílení (<code>Sdílím jako</code>) se s účtem pamatuje u účtu; dokud ho nezměníš, je to část e-mailu před zavináčem. Co jsi sdílel(a) z prohlížeče před přihlášením, zůstává tvoje i z jiných zařízení. Historie na serveru má horní limit; když se naplní, nová položka se neuloží a nic starého se nesmaže.</p>
-            <p>Na telefonu se seznam a detail střídají: klepnutím na položku otevřeš její detail a tlačítkem <code>← Zpět na seznam</code> se vrátíš. Filtry kromě hledání jsou schované pod tlačítkem <code>Filtry</code>, které ukazuje, kolik položek z celkového počtu filtr zobrazuje.</p>
+            <p>Bez účtu se historie ukládá v tomto prohlížeči. S účtem zvolíš v Historii pod <code>Úložiště</code>: na serveru, jen v prohlížeči, nebo neukládat.</p>
+            <p>Historii vidíš jen ty, dokud něco nenasdílíš. Tlačítkem <code>Sdílet</code> nabídneš odpověď všem (záložka <code>Sdílené</code>), nebo jen přes odkaz. Sdílení můžeš kdykoli zrušit.</p>
           </details>
           <details class="help-details">
-            <summary>Uložené odpovědi (Cache / mezipaměť)</summary>
-            <p>Když někdo položí stejnou první otázku se stejným nastavením (profil, model, kolekce, délka, vlastní instrukce…), jako už dříve někdo jiný, aplikace nemusí model ptát znovu. Odpověď i se zdroji načte z cache (mezipaměti) a zobrazí ji postupně jako obvykle, jen rychleji. Pod odpovědí pak stojí <code>Odpověď z mezipaměti</code> s časem, kdy byla vygenerovaná, a v konverzaci štítek <code>z mezipaměti</code>.</p>
-            <p>Tlačítko <code>Vygenerovat znovu</code> vedle tohoto štítku nechá model odpovědět znovu s aktuálním nastavením; nová odpověď uloženou nahradí i pro ostatní. Navazující otázky v konverzaci se z cache (mezipaměti) nikdy neberou. Uložené odpovědi po čase vyprší. Odpověď, kterou model nedokončil (např. kvůli limitu modelu nebo serveru), se do cache (mezipaměti) neuloží a pod ní stojí <code>Odpověď nebyla dokončena</code>.</p>
+            <summary>Uložené odpovědi (cache)</summary>
+            <p>Pokud už někdo položil stejnou první otázku se stejným nastavením, dostaneš uloženou odpověď. Poznáš ji podle štítku <code>Odpověď z mezipaměti</code>. <code>Vygenerovat znovu</code> nechá model odpovědět nově.</p>
           </details>
           <details class="help-details">
-            <summary>Pouze vyhledat zdroje</summary>
-            <p>Tlačítko <code>Pouze vyhledat zdroje</code> spustí vyhledávání bez generování odpovědi. Hodí se pro kontrolu obsahu kolekce nebo nastavení vyhledávání. Při volbě <code>Bez zdrojů</code> nebo <code>Dokumentů: 0</code> se nezobrazuje.</p>
+            <summary>Vyhledávání</summary>
+            <p><code>Pouze vyhledat zdroje</code> najde zdroje, ale nepíše odpověď.</p>
+            <p>V <code>Pokročilém nastavení</code> změníš počet dokumentů a další volby vyhledávání. Re-ranking může zlepšit pořadí zdrojů. Pokud profil upravuje dotaz před hledáním, můžeš úpravu vypnout nebo ručně opravit.</p>
           </details>
           <details class="help-details">
-            <summary>Úprava dotazu před vyhledáváním</summary>
-            <p>Pokud ji vybraný profil nabízí, transformace se provede automaticky. V <code>Pokročilém nastavení</code> ji lze pro aktuální dotaz vypnout, změnit nebo spustit předem a výsledek ručně upravit. Při volbě <code>Bez zdrojů</code> nebo <code>Dokumentů: 0</code> se úprava, která mění jen dotaz pro vyhledávání, nespouští; úprava použitá i pro odpověď proběhne.</p>
+            <summary>Model a tokeny</summary>
+            <p>V části <code>Model</code> vybereš poskytovatele, model a context window (kolik textu se modelu pošle). Vlastního poskytovatele (API kompatibilní s OpenAI) přidáš v <code>Nastavení › Vlastní poskytovatel</code>.</p>
+            <p>Limity tokenů (délky textu) změníš v <code>Nastavení › Modely a tokeny</code>; <code>Obnovit výchozí hodnoty</code> je vrátí.</p>
           </details>
-          <details class="help-details">
-            <summary>Vyhledávání a re-ranking</summary>
-            <p>Počet dokumentů a nastavení vyhledávače vybrané kolekce (například minimální confidence a relativní skóre) určují, které pasáže se použijí. Jaká nastavení se nabízejí, záleží na vyhledávači: po změně kolekce na jiný vyhledávač se zobrazí jeho volby, společné hodnoty zůstanou a ostatní dostanou výchozí hodnoty serveru. Re-ranking může zpřesnit pořadí pasáží, ale prodlouží vyhledávání a pracuje s jinou škálou skóre.</p>
-          </details>
-          <details class="help-details">
-            <summary>Model, context window a tokeny</summary>
-            <p>V části <code>Model</code> vybereš poskytovatele, model a context window. Context window zde řídí balení promptu a zdrojů; nejde o skutečný limit modelu. Při nedostatku místa se nejméně relevantní zdroje vynechají nebo zkrátí.</p>
-            <p>Zvolený model si prohlížeč pamatuje pro každého poskytovatele zvlášť, i po obnovení stránky a po přepnutí na jiného poskytovatele a zpět. Pokud zapamatovaný model už v seznamu není, vybere se výchozí model poskytovatele.</p>
-            <p>Vlastního poskytovatele (libovolné API kompatibilní s OpenAI) nastavíš v <code>Nastavení › Vlastní poskytovatel</code>. V seznamu poskytovatelů se objeví, jakmile vyplníš jeho Base URL; samotný název nebo klíč nestačí.</p>
-            <p>Tokenový rozpočet (v <code>Nastavení › Modely a tokeny</code>) se pamatuje v prohlížeči a mění klíč odpovědí v cache (mezipaměti). Tlačítko <code>Obnovit výchozí hodnoty</code> ho vrátí na výchozí, aby se otázky znovu trefovaly do předpřipravených odpovědí.</p>
-            <p>U poskytovatelů, kteří mají v konfiguraci zapnutý výběr modelů, ukazuje odemčený seznam standardně nejnovější verze GPT, Gemini, Claude Sonnet/Haiku a DeepSeek, odděleně podle varianty. GPT s příponou <code>-pro</code> jsou skryté. Volba <code>Zobrazit v seznamu všechny modely</code> zpřístupní i starší verze a ostatní rodiny. Aktuálně vybraný model zůstane viditelný i po vypnutí této volby.</p>
-          </details>
-          <details class="help-details">
-            <summary>Prompty, proměnné a sdílení</summary>
-            <p>Prompt může používat proměnné jako <code>{length}</code> nebo <code>{custom_instructions}</code>. Lokální profily a proměnné zůstávají v tomto prohlížeči; sdílené položky jsou uložené na serveru a řídí se stávajícím vlastnictvím a admin přístupem.</p>
-          </details>
-          <details class="help-details">
+          <details class="help-details" data-admin-help hidden>
             <summary>Zobrazení jako běžný uživatel (pro adminy)</summary>
-            <p>Kdo má admin přístup, může si stránku ukázat tak, jak ji vidí uživatel bez něj: tlačítkem <code>Zobrazit jako běžný uživatel</code> v okně <code>Účet</code>, nebo u sdíleného admin hesla v <code>Nastavení › API a přístup</code>. Zmizí neveřejné modely, <code>Cache</code>, správa uživatelů i úpravy cizích sdílených položek. Vlastní API klíče platí dál, takže odemykají modely stejně jako běžnému uživateli.</p>
-            <p>Otázky, historie a sdílení fungují jako obvykle a odpovědi se ukládají do tvé historie. Změny modelu, API klíčů, tokenového rozpočtu a nastavení existujících konverzací se během zobrazení neukládají; výjimkou je volba <code>Upravit dotazy pro vyhledání zdrojů</code> u konverzace, ta se uloží. Tlačítko <code>Zpět</code> v horní liště, <code>Zpět do admin zobrazení</code> v <code>Nastavení › API a přístup</code> nebo obnovení stránky vrátí admin přístup i původní nastavení.</p>
-            <p>S admin účtem tě server dál vidí jako admina, takže denní limit ani odmítnutí ze strany serveru si takto nevyzkoušíš.</p>
+            <p>Tlačítko <code>Zobrazit jako běžný uživatel</code> (v okně <code>Účet</code>, u sdíleného hesla v <code>Nastavení › API a přístup</code>) ukáže stránku bez admin funkcí. Vrátíš se tlačítkem <code>Zpět</code> nebo obnovením stránky.</p>
+            <p>Změny modelu, klíčů, tokenů a nastavení konverzací se přitom neukládají (kromě volby <code>Upravit dotazy pro vyhledání zdrojů</code>). S admin účtem tě server dál vidí jako admina, takže limity si takto nevyzkoušíš.</p>
           </details>
         </div>
       </div>

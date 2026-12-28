@@ -93,16 +93,14 @@ describe("selected Settings and Help organization", () => {
     expect(verification.compareDocumentPosition(firstDetails) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("documents profile creation and sharing, and keeps conversation and history separate", () => {
+  it("shows profile creation openly and the other topics folded", () => {
     const helpBody = document.querySelector(".help-body");
-    const profile = [...helpBody.querySelectorAll(".help-section")].find((s) => s.querySelector("h3").textContent.trim() === "Profil");
-    const headings = [...profile.querySelectorAll("h4")].map((h) => h.textContent.trim());
-    expect(headings).toEqual(["Jak vytvořit vlastní profil", "Jak profil sdílet"]);
+    const headings = [...helpBody.querySelectorAll(".help-section h3")].map((h) => h.textContent.trim());
+    expect(headings).toEqual(["Vlastní profil"]);
     const summaries = [...helpBody.querySelectorAll("details.help-details > summary")].map((s) => s.textContent.trim());
-    // Everyday features lead the disclosed sections; the technical ones follow.
-    expect(summaries[0]).toBe("Konverzace");
-    expect(summaries[1].startsWith("Historie")).toBe(true);
-    expect(summaries.some((t) => t.includes("Konverzace, historie"))).toBe(false);
+    expect(summaries).toContain("Úpravy a sdílení profilů");
+    expect(summaries).toContain("Konverzace");
+    expect(helpBody.querySelector("[data-admin-help]").hidden).toBe(true);
   });
 });
 

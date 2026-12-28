@@ -4,6 +4,7 @@
 import { renderAccountRights } from "./account.js";
 import {
   currentAdminSource,
+  isAdmin,
   onAdminAccessChange,
   setViewingAsUser,
   viewingAsUser,
@@ -31,8 +32,10 @@ const settingsBackButton = document.querySelector("#viewAsUserSettingsBackButton
 const backButtons = [backButton, settingsBackButton];
 // One switch per source of admin rights: in the account dialog and next to the shared password.
 const switches = Array.from(document.querySelectorAll("[data-view-as-user]"));
+const adminHelp = document.querySelector("[data-admin-help]");
 
-function renderSwitches() {
+function renderAdminParts() {
+  adminHelp.hidden = !isAdmin();
   for (const element of switches) {
     element.hidden = viewingAsUser() || element.dataset.viewAsUser !== currentAdminSource();
   }
@@ -126,7 +129,7 @@ async function endViewAsUser() {
 }
 
 export function initViewAsUser() {
-  onAdminAccessChange(renderSwitches);
+  onAdminAccessChange(renderAdminParts);
   for (const element of switches) {
     element.querySelector("button").addEventListener("click", startViewAsUser);
   }
