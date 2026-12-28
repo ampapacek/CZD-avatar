@@ -116,13 +116,6 @@
             </svg>
             <span>Administrace</span>
           </a>
-          <button id="accountButton" class="topbar-button" type="button" title="Účet: denní limit dotazů, změna hesla a odhlášení." aria-label="Účet: denní limit dotazů, změna hesla a odhlášení." hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8.5" r="3.8"></circle>
-              <path d="M4.5 20a7.5 7.5 0 0 1 15 0"></path>
-            </svg>
-            <span>Účet</span>
-          </button>
         </div>
         <div id="viewAsUserBanner" class="view-as-user-banner" role="status" hidden>
           <span>Zobrazeno jako běžný uživatel</span>
@@ -538,6 +531,13 @@
             <p>Historii vidíš jen ty, dokud něco nenasdílíš. Tlačítkem <code>Sdílet</code> nabídneš odpověď všem (záložka <code>Sdílené</code>), nebo jen přes odkaz. Sdílení můžeš kdykoli zrušit.</p>
           </details>
           <details class="help-details">
+            <summary>Účet</summary>
+            <p>Týká se instalací s přihlášením. Přihlašuješ se e-mailem a heslem. Nový účet může před prvním přihlášením vyžadovat schválení administrátorem; zapomenuté heslo ti nastaví administrátor.</p>
+            <p>V <code>Nastavení › Účet</code> vidíš, kolik dotazů ti dnes zbývá, změníš heslo a odhlásíš se.</p>
+            <p>Každý účet má denní limit dotazů, který se obnoví o půlnoci. Počítá se každá odpověď, otázka v konverzaci, <code>Pouze vyhledat zdroje</code> i úprava dotazu před vyhledáváním, a to i s vlastním API klíčem. Odpověď s úpravou dotazu tak spotřebuje dva dotazy. Odpověď z cache (mezipaměti) se nepočítá. Administrátor limit nemá.</p>
+            <p>Lokální profily a API klíče zůstávají v tomto prohlížeči, ne u účtu.</p>
+          </details>
+          <details class="help-details">
             <summary>Uložené odpovědi (cache)</summary>
             <p>Pokud už někdo položil stejnou první otázku se stejným nastavením, dostaneš uloženou odpověď. Poznáš ji podle štítku <code>Odpověď z mezipaměti</code>. <code>Vygenerovat znovu</code> nechá model odpovědět nově.</p>
           </details>
@@ -553,83 +553,15 @@
           </details>
           <details class="help-details" data-admin-help hidden>
             <summary>Administrace (pro adminy)</summary>
+            <p>Jako administrátor nepotřebuješ sdílené admin heslo (to se po opakovaných chybných pokusech na 10 minut zablokuje, přihlášeného admina se to netýká). Správa uložených odpovědí je pod tlačítkem <code>Cache</code> vpravo nahoře.</p>
             <p>Tlačítko <code>Administrace</code> v horní liště (jen s admin účtem) otevře stránku se dvěma záložkami. <code>Statistiky</code> ukazují počty dotazů, uživatelů, tokenů a cenu za 7, 30 nebo 90 dní, celkem i podle poskytovatelů, modelů a promptů. Význam čísla se ukáže po najetí myší nebo klepnutí.</p>
             <p><code>Z aplikace</code> počítá jen dotazy z této stránky, <code>Vše</code> i dotazy poslané přímo přes API. Statistiky neukazují jednotlivé uživatele ani texty dotazů.</p>
             <p>Na záložce <code>Uživatelé</code> nastavuješ režim registrace (kdo se může zaregistrovat a zda nové účty schvaluješ) a spravuješ jednotlivé účty: stav, admin oprávnění, nové heslo a smazání. Vidíš tam i počet dotazů dnes a celkem.</p>
           </details>
           <details class="help-details" data-admin-help hidden>
             <summary>Zobrazení jako běžný uživatel (pro adminy)</summary>
-            <p>Tlačítko <code>Zobrazit jako běžný uživatel</code> (v okně <code>Účet</code>, u sdíleného hesla v <code>Nastavení › API a přístup</code>) ukáže stránku bez admin funkcí. Vrátíš se tlačítkem <code>Zpět</code> nebo obnovením stránky.</p>
+            <p>Tlačítko <code>Zobrazit jako běžný uživatel</code> (v <code>Nastavení › Účet</code>, u sdíleného hesla v <code>Nastavení › API a přístup</code>) ukáže stránku bez admin funkcí. Vrátíš se tlačítkem <code>Zpět</code> nebo obnovením stránky.</p>
             <p>Změny modelu, klíčů, tokenů a nastavení konverzací se přitom neukládají (kromě volby <code>Upravit dotazy pro vyhledání zdrojů</code>). S admin účtem tě server dál vidí jako admina, takže limity si takto nevyzkoušíš.</p>
-          </details>
-        </div>
-      </div>
-    </dialog>
-
-    <dialog id="accountDialog" class="help-dialog account-dialog">
-      <div class="help-content">
-        <div class="help-header">
-          <h2>Účet</h2>
-          <div class="help-header-actions">
-            <button id="accountHelpButton" class="icon-button help-close" type="button" aria-label="Nápověda" title="Nápověda" aria-expanded="false" aria-controls="accountHelpPanel">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="M9.6 9.2a2.58 2.58 0 0 1 5.1.72c0 1.6-1.45 2.2-2.23 2.76-.57.42-.87.82-.87 1.62"></path>
-                <circle cx="12" cy="17.4" r="0.9" fill="currentColor" stroke="none"></circle>
-              </svg>
-            </button>
-            <button id="closeAccountButton" class="icon-button help-close" type="button" aria-label="Zavřít účet" title="Zavřít">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-              <path d="M6 6l12 12"></path>
-              <path d="M18 6 6 18"></path>
-            </svg>
-          </button>
-          </div>
-        </div>
-        <div class="help-body">
-          <section id="accountHelpPanel" class="help-section help-panel" hidden>
-            <div data-account-help="user">
-              <p>Přihlašuješ se e-mailem a heslem. Nový účet může před prvním přihlášením vyžadovat schválení administrátorem; zapomenuté heslo ti nastaví administrátor.</p>
-              <p>Každý účet má denní limit dotazů, který se obnoví o půlnoci. Počítá se každá odpověď, otázka v konverzaci, <code>Pouze vyhledat zdroje</code> i úprava dotazu před vyhledáváním, a to i s vlastním API klíčem. Odpověď s úpravou dotazu tak spotřebuje dva dotazy. Odpověď z cache (mezipaměti) se nepočítá. Kolik dotazů dnes zbývá, vidíš výše pod e-mailem.</p>
-              <p>Tady také změníš heslo nebo se odhlásíš. Historie a konverzace se ukládají u účtu na serveru; v Historii pod <code>Úložiště</code> to můžeš změnit na „jen v tomto prohlížeči“ nebo „neukládat“. Lokální profily a API klíče zůstávají v tomto prohlížeči, ne u účtu.</p>
-            </div>
-            <div data-account-help="admin" hidden>
-              <p>Jako administrátor nemáš denní limit dotazů a nepotřebuješ sdílené admin heslo (to se po opakovaných chybných pokusech na 10 minut zablokuje, přihlášeného admina se to netýká).</p>
-              <p>Účty spravuješ pod tlačítkem <code>Administrace</code> v horní liště, na záložce <code>Uživatelé</code>.</p>
-              <p>Heslo si změníš a odhlásíš se tady. Historie se ukládá podle tvé volby pod <code>Úložiště</code> v Historii (výchozí je na serveru); lokální profily a API klíče zůstávají v tomto prohlížeči. Správa uložených odpovědí je pod tlačítkem <code>Cache</code> vpravo nahoře.</p>
-            </div>
-          </section>
-
-          <section class="help-section account-summary">
-            <p>Přihlášen(a) jako <strong id="accountEmail"></strong><span id="accountAdminBadge" class="account-badge" hidden>admin</span></p>
-            <p id="accountQuota" class="field-note"></p>
-            <p class="field-note account-history-line">Historie se ukládá: <strong id="accountHistoryMode"></strong> <button id="accountHistoryModeButton" class="history-author-edit" type="button">Změnit</button></p>
-            <div class="form-actions">
-              <button id="logoutButton" class="secondary" type="button">Odhlásit se</button>
-            </div>
-            <div data-view-as-user="account" hidden>
-              <button class="secondary" type="button" title="Ukáže stránku tak, jak ji vidí uživatel bez admin přístupu.">Zobrazit jako běžný uživatel</button>
-              <p class="field-note" role="status" aria-live="polite"></p>
-            </div>
-          </section>
-          <details class="help-details">
-            <summary>Změnit heslo</summary>
-            <form id="passwordChangeForm" class="account-form" novalidate>
-              <label class="field">
-                <span>Současné heslo</span>
-                <input id="currentPassword" type="password" autocomplete="current-password" />
-              </label>
-              <label class="field">
-                <span>Nové heslo</span>
-                <input id="newPassword" type="password" autocomplete="new-password" />
-              </label>
-              <label class="field">
-                <span>Nové heslo znovu</span>
-                <input id="newPasswordConfirm" type="password" autocomplete="new-password" />
-              </label>
-              <p id="passwordChangeStatus" class="status" role="status" aria-live="polite"></p>
-              <button class="secondary" type="submit">Změnit heslo</button>
-            </form>
           </details>
         </div>
       </div>
@@ -836,6 +768,7 @@
           <div id="settingsCategoryTabs" class="settings-category-tabs" role="tablist" aria-label="Kategorie nastavení">
             <button id="settingsProfilesTab" class="settings-category-tab" type="button" role="tab" aria-selected="true" aria-controls="settingsProfilesPanel" tabindex="0" data-settings-category="profiles">Profily</button>
             <button id="settingsModelsTab" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsModelsPanel" tabindex="-1" data-settings-category="models">Modely a tokeny</button>
+            <button id="settingsAccountTab" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsAccountPanel" tabindex="-1" data-settings-category="account" hidden>Účet</button>
             <button id="settingsAccessTab" class="settings-category-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsAccessPanel" tabindex="-1" data-settings-category="access">API a přístup</button>
           </div>
           <div id="settingsProfilesPanel" class="settings-category-panel" role="tabpanel" aria-labelledby="settingsProfilesTab" data-settings-panel="profiles">
@@ -1035,6 +968,40 @@
             <div class="settings-actions">
               <button id="resetTokenBudgetButton" class="secondary" type="button" title="Smaže hodnoty uložené v tomto prohlížeči a vrátí výchozí hodnoty serveru (a context window podle vybraného modelu).">Obnovit výchozí hodnoty</button>
             </div>
+          </section>
+          </div>
+
+          <div id="settingsAccountPanel" class="settings-category-panel" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" hidden>
+          <section class="settings-section account-summary">
+            <p>Přihlášen(a) jako <strong id="accountEmail"></strong><span id="accountAdminBadge" class="account-badge" hidden>admin</span></p>
+            <p id="accountQuota" class="field-note"></p>
+            <p class="field-note account-history-line">Historie se ukládá: <strong id="accountHistoryMode"></strong> <button id="accountHistoryModeButton" class="history-author-edit" type="button">Změnit</button></p>
+            <div class="form-actions">
+              <button id="logoutButton" class="secondary" type="button">Odhlásit se</button>
+            </div>
+            <div data-view-as-user="account" hidden>
+              <button class="secondary" type="button" title="Ukáže stránku tak, jak ji vidí uživatel bez admin přístupu.">Zobrazit jako běžný uživatel</button>
+              <p class="field-note" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+          <section class="settings-section">
+            <h3>Změnit heslo</h3>
+            <form id="passwordChangeForm" class="account-form" novalidate>
+              <label class="field">
+                <span>Současné heslo</span>
+                <input id="currentPassword" type="password" autocomplete="current-password" />
+              </label>
+              <label class="field">
+                <span>Nové heslo</span>
+                <input id="newPassword" type="password" autocomplete="new-password" />
+              </label>
+              <label class="field">
+                <span>Nové heslo znovu</span>
+                <input id="newPasswordConfirm" type="password" autocomplete="new-password" />
+              </label>
+              <p id="passwordChangeStatus" class="status" role="status" aria-live="polite"></p>
+              <button class="secondary" type="submit">Změnit heslo</button>
+            </form>
           </section>
           </div>
 

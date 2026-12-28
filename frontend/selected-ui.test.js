@@ -69,16 +69,17 @@ describe("selected main-screen structure", () => {
 });
 
 describe("selected Settings and Help organization", () => {
-  it("has exactly three Settings categories with one panel each", () => {
+  it("has four Settings categories with one panel each", () => {
     const tabs = [...document.querySelectorAll("#settingsCategoryTabs [role='tab']")];
     const panels = [...document.querySelectorAll(".settings-body > [role='tabpanel']")];
     expect(tabs.map((tab) => tab.textContent.trim())).toEqual([
       "Profily",
       "Modely a tokeny",
+      "Účet",
       "API a přístup",
     ]);
-    expect(panels).toHaveLength(3);
-    expect(panels.map((panel) => panel.dataset.settingsPanel)).toEqual(["profiles", "models", "access"]);
+    expect(panels).toHaveLength(4);
+    expect(panels.map((panel) => panel.dataset.settingsPanel)).toEqual(["profiles", "models", "account", "access"]);
     expect(document.querySelector(".settings-wp-section").closest("[role='tabpanel']")).toBe(panels[0]);
   });
 

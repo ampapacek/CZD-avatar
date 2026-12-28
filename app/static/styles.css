@@ -4474,7 +4474,7 @@ body[data-theme="dark"] .source-highlight {
     flex: 1 1 auto;
   }
 
-  /* Still one row: a stacked column of three tabs took a third of the screen. */
+  /* Still one row: a stacked column of tabs took a third of the screen. */
   .settings-category-tabs {
     gap: 2px;
     padding: 4px;

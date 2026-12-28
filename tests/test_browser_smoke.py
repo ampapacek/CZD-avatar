@@ -248,17 +248,18 @@ def accounts(scratch: Path) -> Iterator[None]:
     auth.set_store(None)
 
 
-def test_account_and_cache_dialogs(page, accounts) -> None:
+def test_account_tab_and_cache_dialog(page, accounts) -> None:
     page.goto("/")
     page.fill("input[type=email]", ADMIN_EMAIL)
     page.fill("input[type=password]", ADMIN_PASSWORD)
     page.locator("button[type=submit]").first.click()
     expect(page.locator("#wpSelect option")).not_to_have_count(0)
 
-    page.click("#accountButton")
-    expect(page.locator("#accountDialog")).to_be_visible()
-    expect(page.locator("#accountDialog")).to_contain_text(ADMIN_EMAIL)
-    close_dialog(page, "#accountDialog", "#closeAccountButton")
+    open_account(page)
+    expect(page.locator("#settingsAccountPanel")).to_contain_text(ADMIN_EMAIL)
+    page.click("#accountHistoryModeButton")
+    expect(page.locator("#settingsDialog")).to_be_hidden()
+    close_dialog(page, "#storageDialog", "#closeStorageButton")
 
     ask(page, "Kdo byl Karel IV.?")
     page.click("#cacheButton")
@@ -281,6 +282,11 @@ def log_in(page, email: str) -> None:
     page.fill("input[type=password]", ADMIN_PASSWORD)
     page.locator("button[type=submit]").first.click()
     expect(page.locator("#wpSelect option")).not_to_have_count(0)
+
+
+def open_account(page) -> None:
+    page.click("#settingsButton")
+    page.click("#settingsAccountTab")
 
 
 def unlock_with_password(page) -> None:
@@ -377,7 +383,7 @@ def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> Non
     before = stored_llm_settings(page)
     expect(page.locator("#cacheButton")).to_be_visible()
 
-    page.click("#accountButton")
+    open_account(page)
     expect(page.locator('[data-view-as-user="password"]')).to_be_hidden()
     start_view_as_user(page, "account")
 
@@ -386,11 +392,11 @@ def test_view_as_user_with_an_admin_account(page, accounts, llm: FakeLLM) -> Non
     expect(page.locator("#cacheButton")).to_be_hidden()
     # Opening the dialog loads the account again, which must not bring the admin parts back.
     with page.expect_response("**/auth/me"):
-        page.click("#accountButton")
+        open_account(page)
     expect(page.locator("#accountQuota")).to_contain_text("Denní limit běžného uživatele")
     for hidden in ("#adminLink", "#accountAdminBadge", '[data-view-as-user="account"]', "#cacheButton"):
         expect(page.locator(hidden)).to_be_hidden()
-    close_dialog(page, "#accountDialog", "#closeAccountButton")
+    close_dialog(page, "#settingsDialog", "#closeSettingsButton")
 
     question = unique_question()
     ask(page, question)
@@ -499,9 +505,9 @@ def test_view_as_user_with_a_regular_account_and_the_shared_password(page, accou
     email = f"{uuid.uuid4().hex[:8]}@example.test"
     auth.get_store().create_user(email, ADMIN_PASSWORD)
     log_in(page, email)
-    page.click("#accountButton")
+    open_account(page)
     expect(page.locator('[data-view-as-user="account"]')).to_be_hidden()
-    close_dialog(page, "#accountDialog", "#closeAccountButton")
+    close_dialog(page, "#settingsDialog", "#closeSettingsButton")
     unlock_with_password(page)
     start_view_as_user(page, "password")
     expect(page.locator("#cacheButton")).to_be_hidden()
@@ -554,7 +560,7 @@ def test_view_as_user_warns_about_unsaved_history(page, accounts) -> None:
     expect(page.locator("#historyModeStatus")).not_to_be_empty()
     close_dialog(page, "#storageDialog", "#closeStorageButton")
     close_dialog(page, "#historyDialog", "#closeHistoryButton")
-    page.click("#accountButton")
+    open_account(page)
     start_view_as_user(page, "account")
     ask(page, unique_question())
 

@@ -38,7 +38,7 @@ Rules:
 | --- | --- |
 | `state.js`, `dom.js` | shared values and elements |
 | `analytics.js`, `browser-id.js`, `llm-client.js` | analytics ids on every request, the browser's owner id, chat and retrieve requests with their event streams |
-| `account.js`, `account-request.js` | the `Účet` dialog; calls to the account endpoints |
+| `account.js`, `account-request.js` | the `Účet` tab of Settings; calls to the account endpoints |
 | `wp-select.js`, `labels.js` | WP lookup, the WP selectors and switching the WP; WP and collection names |
 | `retrieval-controls.js` | collections, retriever options and the no-sources mode |
 | `questions.js` | prepared and random questions, the welcome state |

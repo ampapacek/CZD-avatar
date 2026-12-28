@@ -35,7 +35,6 @@ export const conversationQuestion = document.querySelector("#conversationQuestio
 export const convContextWindowTokens = document.querySelector("#convContextWindowTokens");
 export const convRetrievalOptionsBox = document.querySelector("#convRetrievalOptions");
 export const settingsDialog = document.querySelector("#settingsDialog");
-export const accountDialog = document.querySelector("#accountDialog");
 export const storageDialog = document.querySelector("#storageDialog");
 export const shareAnswerButton = document.querySelector("#shareAnswerButton");
 export const copyAnswerStatus = document.querySelector("#copyAnswerStatus");

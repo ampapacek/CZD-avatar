@@ -206,15 +206,13 @@ themeToggle.addEventListener("click", () => {
   localStorage.setItem("theme", nextTheme);
 });
 
-// Each dialog's "?" button toggles its help panel; the panel starts closed.
-for (const [buttonId, panelId] of [["accountHelpButton", "accountHelpPanel"], ["cacheHelpButton", "cacheHelpPanel"]]) {
-  const helpToggle = document.querySelector(`#${buttonId}`);
-  const helpPanel = document.querySelector(`#${panelId}`);
-  helpToggle.addEventListener("click", () => {
-    helpPanel.hidden = !helpPanel.hidden;
-    helpToggle.setAttribute("aria-expanded", String(!helpPanel.hidden));
-  });
-}
+// The cache dialog's "?" button toggles its help panel; the panel starts closed.
+const cacheHelpToggle = document.querySelector("#cacheHelpButton");
+const cacheHelpPanel = document.querySelector("#cacheHelpPanel");
+cacheHelpToggle.addEventListener("click", () => {
+  cacheHelpPanel.hidden = !cacheHelpPanel.hidden;
+  cacheHelpToggle.setAttribute("aria-expanded", String(!cacheHelpPanel.hidden));
+});
 
 const sharedItemRequest = fetchSharedItemFromUrl();
 refreshStoragePressure();

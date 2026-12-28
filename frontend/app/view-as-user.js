@@ -30,7 +30,7 @@ const backButton = document.querySelector("#viewAsUserBackButton");
 // The same action in Settings, whose dialog covers the banner.
 const settingsBackButton = document.querySelector("#viewAsUserSettingsBackButton");
 const backButtons = [backButton, settingsBackButton];
-// One switch per source of admin rights: in the account dialog and next to the shared password.
+// One switch per source of admin rights: on the account tab and next to the shared password.
 const switches = Array.from(document.querySelectorAll("[data-view-as-user]"));
 const adminHelp = document.querySelectorAll("[data-admin-help]");
 

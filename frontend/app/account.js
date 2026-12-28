@@ -16,7 +16,6 @@ import {
   viewingAsUser,
 } from "./admin-access.js";
 import { renderCacheButton } from "./cache-admin.js";
-import { accountDialog } from "./dom.js";
 import { renderAccountHistoryMode } from "./history-mode.js";
 import { setUnlockStatus, verifyUnlockPassword } from "./provider-settings.js";
 
@@ -24,8 +23,7 @@ import { setUnlockStatus, verifyUnlockPassword } from "./provider-settings.js";
 export let currentAccount = { enabled: false };
 
 const adminLink = document.querySelector("#adminLink");
-const accountButton = document.querySelector("#accountButton");
-const closeAccountButton = document.querySelector("#closeAccountButton");
+const accountTab = document.querySelector("#settingsAccountTab");
 const accountEmail = document.querySelector("#accountEmail");
 const accountAdminBadge = document.querySelector("#accountAdminBadge");
 const accountQuota = document.querySelector("#accountQuota");
@@ -53,11 +51,10 @@ export function applyAccount(account) {
     goToLogin();
     return;
   }
-  accountButton.hidden = !currentAccount.enabled;
+  accountTab.hidden = !currentAccount.enabled;
   if (!currentAccount.enabled) {
     return;
   }
-  accountButton.title = `Účet ${currentAccount.user.email}: denní limit dotazů, změna hesla a odhlášení.`;
   accountEmail.textContent = currentAccount.user.email;
   renderAccountRights();
   if (isAdminAccount()) {
@@ -67,13 +64,10 @@ export function applyAccount(account) {
   renderAccountHistoryMode();
 }
 
-// The link to the admin page and the parts of the dialog that depend on admin rights.
+// The link to the admin page and the parts of the account tab that depend on admin rights.
 export function renderAccountRights() {
   adminLink.hidden = !isAdminAccount();
   accountAdminBadge.hidden = !isAdminAccount();
-  for (const block of document.querySelectorAll("[data-account-help]")) {
-    block.hidden = (block.dataset.accountHelp === "admin") !== isAdminAccount();
-  }
   renderAccountQuota();
 }
 
@@ -107,9 +101,9 @@ async function refreshAccount() {
   }
 }
 
-async function openAccountDialog() {
+// The account tab was opened: a fresh request count and no old password message.
+export async function showAccount() {
   setAccountStatus(passwordChangeStatus, "");
-  accountDialog.showModal();
   await refreshAccount();
 }
 
@@ -140,13 +134,6 @@ async function logoutAccount() {
 }
 
 export function initAccount() {
-  accountButton.addEventListener("click", () => openAccountDialog());
-  closeAccountButton.addEventListener("click", () => accountDialog.close());
-  accountDialog.addEventListener("click", (event) => {
-    if (event.target === accountDialog) {
-      accountDialog.close();
-    }
-  });
   logoutButton.addEventListener("click", () => logoutAccount());
   passwordChangeForm.addEventListener("submit", changeOwnPassword);
 }

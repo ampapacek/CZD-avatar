@@ -31,9 +31,10 @@ import { applyConversationSettings } from "./conversation-settings-sync.js";
 import { activeConversationController } from "./conversation-turn.js";
 import { renderConversationWorkspace } from "./conversation-view.js";
 import { ensureSelectedConversation } from "./conversation.js";
-import { accountDialog, statusEl, storageDialog } from "./dom.js";
+import { statusEl, storageDialog } from "./dom.js";
 import { readBrowserEntries } from "./history-data.js";
 import { activeHistoryTab, renderHistory, selectedShareIds } from "./history.js";
+import { requestCloseSettings } from "./settings-dialog.js";
 import { setHistoryShareStatus } from "./sharing.js";
 import { appState } from "./state.js";
 import {
@@ -423,8 +424,10 @@ export function initHistoryMode() {
     }
   });
   historyImportButton?.addEventListener("click", () => importBrowserHistoryFromDialog());
-  document.querySelector("#accountHistoryModeButton")?.addEventListener("click", () => {
-    accountDialog.close();
+  document.querySelector("#accountHistoryModeButton")?.addEventListener("click", async () => {
+    if (!(await requestCloseSettings())) {
+      return;
+    }
     setHistoryModeStatus("");
     openStorageDialog();
   });

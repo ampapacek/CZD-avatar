@@ -1,6 +1,7 @@
 // The Settings dialog: its categories, opening it for the active WP and closing it without
 // leaving unsaved profile edits behind.
 import { nextTabIndex } from "../ui-state.js";
+import { showAccount } from "./account.js";
 import {
   cancelScheduledSettingsDialogSync,
   captureSettingsSnapshot,
@@ -51,14 +52,19 @@ function selectSettingsCategory(category, { focus = false } = {}) {
   if (focus) {
     selectedButton.focus();
   }
+  if (selectedButton.dataset.settingsCategory === "account") {
+    showAccount();
+  }
 }
 
 // Every user-initiated close goes through here so unsaved profile edits are
-// either saved or dropped before the dialog goes away.
-async function requestCloseSettings() {
-  if (await resolvePendingPromptEdits()) {
-    settingsDialog.close();
+// either saved or dropped before the dialog goes away. False when the dialog stays open.
+export async function requestCloseSettings() {
+  if (!(await resolvePendingPromptEdits())) {
+    return false;
   }
+  settingsDialog.close();
+  return true;
 }
 
 export function initSettingsDialog() {
@@ -71,16 +77,18 @@ export function initSettingsDialog() {
 
   settingsCategoryTabs?.addEventListener("keydown", (event) => {
     const current = event.target.closest("[role='tab'][data-settings-category]");
-    const currentIndex = settingsCategoryButtons.indexOf(current);
+    // The account tab is hidden without accounts.
+    const tabs = settingsCategoryButtons.filter((button) => !button.hidden);
+    const currentIndex = tabs.indexOf(current);
     if (currentIndex < 0) {
       return;
     }
-    const nextIndex = nextTabIndex(currentIndex, event.key, settingsCategoryButtons.length);
+    const nextIndex = nextTabIndex(currentIndex, event.key, tabs.length);
     if (nextIndex === currentIndex && !["Home", "End"].includes(event.key)) {
       return;
     }
     event.preventDefault();
-    selectSettingsCategory(settingsCategoryButtons[nextIndex].dataset.settingsCategory, { focus: true });
+    selectSettingsCategory(tabs[nextIndex].dataset.settingsCategory, { focus: true });
   });
 
   settingsButton.addEventListener("click", () => {
