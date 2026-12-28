@@ -52,6 +52,9 @@ class ProviderEntry:
     # Every listed model is public, not only the ones marked `public`.
     all_models_public: bool = False
     streaming: bool = True
+    # Ask for token counts in a streamed answer (`stream_options`), for a
+    # provider that sends them only on request.
+    stream_usage: bool = False
     # Read the model list from `models_url` (default `<base_url>/models`).
     discover_models: bool = False
     models_url: str = ""
@@ -90,6 +93,7 @@ _PROVIDER_KEYS = {
     "default_model",
     "all_models_public",
     "streaming",
+    "stream_usage",
     "discover_models",
     "models_url",
     "model_info_url",
@@ -156,6 +160,7 @@ def _parse_provider(raw: Any, index: int) -> ProviderEntry:
         default_model=_string(raw, "default_model", where),
         all_models_public=_bool(raw, "all_models_public", where, False),
         streaming=_bool(raw, "streaming", where, True),
+        stream_usage=_bool(raw, "stream_usage", where, False),
         discover_models=_bool(raw, "discover_models", where, False),
         models_url=_string(raw, "models_url", where),
         model_info_url=_string(raw, "model_info_url", where),

@@ -26,6 +26,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
+from app.chat.conversation import is_follow_up
 from app.chat.prompts import default_system_prompt_template, default_user_prompt_template, substitute_value
 from app.chat.token_budget import PromptBudgetConfig
 from app.config import Settings
@@ -95,9 +96,9 @@ TRANSFORM_CACHE_VERSION = 1
 
 
 def is_cacheable(request: Any) -> bool:
-    """Only first turns: no history and no summary of an earlier one."""
+    """Only first turns."""
 
-    return not request.conversation_history and not (request.conversation_summary or "").strip()
+    return not is_follow_up(request)
 
 
 def key_input(request: Any, **resolved: Any) -> dict[str, Any]:

@@ -346,6 +346,30 @@ class EndpointTests(EndpointTestCase):
         turns = [call.kwargs for call in event.call_args_list if call.args[0] == "turn"]
         self.assertEqual([turn["cache_hit"] for turn in turns], [False, True])
         self.assertEqual([turn["status"] for turn in turns], ["ok", "ok"])
+        self.assertEqual([turn["is_follow_up"] for turn in turns], [False, False])
+        generated, hit = (turn["estimated_total_input_tokens"] for turn in turns)
+        self.assertGreater(generated, 0)
+        self.assertEqual(hit, generated)
+
+    def test_a_cancelled_hit_records_its_input_tokens_but_a_refused_one_does_not(self) -> None:
+        from fastapi import HTTPException
+
+        self.ask()
+        with patch.object(deps.analytics, "event") as event:
+            events, _ = chat_api._turn_events(
+                ChatRequest(question="Kdo byl Jan Hus?"), chat_api.LOCAL_HTTP_REQUEST, mode="streaming"
+            )
+            next(events)
+            events.close()
+            with patch.object(
+                deps, "enforce_collection_policy", side_effect=HTTPException(status_code=400, detail="Not allowed.")
+            ):
+                self.ask()
+        cancelled, refused = [call.kwargs for call in event.call_args_list if call.args[0] == "turn"]
+        self.assertEqual((cancelled["status"], cancelled["cache_hit"]), ("cancelled", True))
+        self.assertGreater(cancelled["estimated_total_input_tokens"], 0)
+        self.assertEqual((refused["status"], refused["cache_hit"]), ("error", True))
+        self.assertNotIn("estimated_total_input_tokens", refused)
 
 
 class QuotaTests(EndpointTestCase):

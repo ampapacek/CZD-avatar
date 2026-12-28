@@ -10,8 +10,15 @@ from dataclasses import dataclass
 from app.analytics import bind_context, current_context
 from app.chat.token_budget import PromptBudgetConfig, conversation_history_tokens, truncate_text_to_token_limit
 from app.llm.client import LLMClient
+from app.models import ChatRequest
 
 logger = logging.getLogger(__name__)
+
+
+def is_follow_up(request: ChatRequest) -> bool:
+    """Whether the question comes with earlier turns, or a summary of them."""
+
+    return bool(request.conversation_history or (request.conversation_summary or "").strip())
 
 
 @dataclass(frozen=True, slots=True)

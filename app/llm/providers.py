@@ -676,6 +676,13 @@ def provider_concurrency_limits(entries: Sequence[ProviderEntry] | None = None) 
     }
 
 
+def provider_stream_usage_urls(entries: Sequence[ProviderEntry] | None = None) -> set[str]:
+    """Base URLs of the providers with ``stream_usage``, read from the instance config."""
+
+    resolved_entries = configured_provider_entries() if entries is None else entries
+    return {entry.base_url.rstrip("/") for entry in resolved_entries if entry.stream_usage}
+
+
 def available_llm_providers(
     entries: Sequence[ProviderEntry] | None = None,
     env: dict[str, str] | None = None,

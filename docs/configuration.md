@@ -38,6 +38,7 @@ Each provider has:
 - which models are public, that is usable without admin access: `all_models_public = true`, or `public = true` on single model entries; with neither, only the default model
 - `exclude_models`: glob patterns (case-insensitive) of model ids that are never offered, such as embedding or helper models a gateway lists
 - `streaming` (default `true`) and `models_cache_ttl_seconds` (default `LLM_MODELS_CACHE_TTL_SECONDS`)
+- `stream_usage = true`: ask for the token counts of a streamed answer (`stream_options`), for a provider that sends them only on request; they go into the [usage analytics](analytics.md#tokens-and-cost). Off by default, because some servers refuse fields they do not know.
 - `max_concurrency` (optional): the most requests in flight per API key. A request over it waits for a free slot, up to the LLM timeout, instead of being refused with a 429 by a gateway that limits parallel requests. Counted per uvicorn worker process.
 - `curated_model_filter = true`: the UI shows a compact "newest per family" list by default (see [Curated model list](#curated-model-list))
 - metadata the provider does not publish (see [Reasoning and context metadata](#reasoning-and-context-metadata))

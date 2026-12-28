@@ -127,6 +127,31 @@ class RunTurnTest(unittest.TestCase):
         self.assertIn("kód ", detail)
         self.assertEqual(self.analytics.records[0]["status"], "error")
 
+    def test_every_turn_records_whether_it_is_a_follow_up(self) -> None:
+        def failing(ctx, progress):
+            raise RuntimeError("upstream died")
+            yield
+
+        requests = {
+            "first": ({}, False),
+            "blank summary": ({"conversation_summary": " "}, False),
+            "history": ({"conversation_history": [{"role": "user", "content": "Ahoj"}]}, True),
+            "summary": ({"conversation_summary": "Mluvili jsme o Husovi."}, True),
+        }
+        for name, (conversation, expected) in requests.items():
+            with self.subTest(name):
+                self.analytics.records.clear()
+                request = ChatRequest(question="A kdy zemřel?", **conversation)
+                list(self.run_turn(self.strategy, request)[0])
+                list(self.run_turn(failing, request)[0])
+                cancelled, _ = self.run_turn(self.strategy, request)
+                next(cancelled)
+                cancelled.close()
+                self.assertEqual(
+                    [(record["status"], record["is_follow_up"]) for record in self.analytics.records],
+                    [("ok", expected), ("error", expected), ("cancelled", expected)],
+                )
+
     def test_an_unresolved_model_is_reported_inside_the_stream(self) -> None:
         def refuse(request):
             raise HTTPException(status_code=400, detail="Neznámý model.")

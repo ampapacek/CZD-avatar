@@ -3,10 +3,11 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import math
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -79,6 +80,47 @@ def _reasoning_text(payload: dict | None) -> str:
         if isinstance(value, str) and value:
             return value
     return ""
+
+
+def _usage_fields(usage: object) -> dict[str, int | float | None]:
+    """What a provider's ``usage`` object reports, as ``upstream_call`` fields.
+
+    ``cost`` is not part of the OpenAI format; some providers (OpenRouter) add
+    it. A value that is missing or not a sensible number is None: a cost of 0
+    means the provider said the call was free.
+    """
+
+    usage = usage if isinstance(usage, dict) else {}
+
+    def number(source: object, name: str) -> int | float | None:
+        value = source.get(name) if isinstance(source, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return value if math.isfinite(value) and value >= 0 else None
+
+    return {
+        "input_tokens": number(usage, "prompt_tokens"),
+        "cached_input_tokens": number(usage.get("prompt_tokens_details"), "cached_tokens"),
+        "output_tokens": number(usage, "completion_tokens"),
+        "reasoning_tokens": number(usage.get("completion_tokens_details"), "reasoning_tokens"),
+        "cost": number(usage, "cost"),
+    }
+
+
+#: Where a LiteLLM gateway reports the cost of an answer that is not streamed.
+COST_HEADER = "x-litellm-response-cost"
+
+
+def _usage_with_header_cost(usage: object, headers: Mapping[str, str]) -> object:
+    """``usage`` with the cost from the response header when it has none itself."""
+
+    usage = usage if isinstance(usage, dict) else {}
+    if usage.get("cost") is not None:
+        return usage
+    try:
+        return {**usage, "cost": float(headers[COST_HEADER])}
+    except (KeyError, ValueError):
+        return usage
 
 
 ANSWER = "answer"
@@ -175,6 +217,7 @@ class OpenAICompatibleLLM(LLMClient):
         base_url: str,
         timeout: float = 120.0,
         concurrency_limits: dict[str, int] | None = None,
+        stream_usage_urls: Collection[str] = (),
     ) -> None:
         self.api_key = api_key
         self.model = model
@@ -182,6 +225,8 @@ class OpenAICompatibleLLM(LLMClient):
         self.timeout = timeout
         # Base URL -> max requests in flight per API key (a provider's `max_concurrency`).
         self.concurrency_limits = {url.rstrip("/"): n for url, n in (concurrency_limits or {}).items()}
+        # Base URLs asked for token counts when streaming (a provider's `stream_usage`).
+        self.stream_usage_urls = {url.rstrip("/") for url in stream_usage_urls}
 
     def _timeout(self) -> float:
         return _timeout_override.get() or self.timeout
@@ -220,6 +265,7 @@ class OpenAICompatibleLLM(LLMClient):
         )
         started = time.perf_counter()
         response = None
+        usage: object = None
         try:
             limit = self.concurrency_limits.get(resolved_base_url)
             # Waiting for a slot gets the same budget as the request itself.
@@ -232,6 +278,8 @@ class OpenAICompatibleLLM(LLMClient):
                 )
             response.raise_for_status()
             data = response.json()
+            # Read first: an answer that cannot be used below was still paid for.
+            usage = _usage_with_header_cost(data.get("usage"), response.headers)
             message = data["choices"][0]["message"]
             answer = message["content"].strip()
             reasoning_text = _reasoning_text(message).strip()
@@ -239,7 +287,8 @@ class OpenAICompatibleLLM(LLMClient):
             _emit_upstream(
                 started, messages, answer, resolved_model, upstream_model, resolved_base_url,
                 streaming=False, status="ok", upstream_http_status=response.status_code,
-                finish_reason=data["choices"][0].get("finish_reason"),
+                finish_reason=data["choices"][0].get("finish_reason"), usage=usage,
+                reasoning=reasoning_text,
             )
             return LLMGeneration(answer=answer, model=upstream_model, reasoning=reasoning_text)
         except Exception as exc:
@@ -247,7 +296,7 @@ class OpenAICompatibleLLM(LLMClient):
             _emit_upstream(
                 started, messages, "", resolved_model, None, resolved_base_url,
                 streaming=False, status="error", upstream_http_status=status,
-                event_error_code=error_code(exc, status),
+                event_error_code=error_code(exc, status), usage=usage,
             )
             if isinstance(exc, httpx.HTTPStatusError) and response is not None:
                 message = _extract_error_message(response)
@@ -272,6 +321,7 @@ class OpenAICompatibleLLM(LLMClient):
             analytics_context=current_context(),
             reasoning=reasoning,
             concurrency_limit=self.concurrency_limits.get(resolved_base_url),
+            include_usage=resolved_base_url in self.stream_usage_urls,
         )
 
 
@@ -350,8 +400,10 @@ class _OpenAICompatibleStream:
         analytics_context=None,
         reasoning: dict[str, object] | None = None,
         concurrency_limit: int | None = None,
+        include_usage: bool = False,
     ) -> None:
         self.api_key = api_key
+        self.include_usage = include_usage
         self.concurrency_limit = concurrency_limit
         self.model = model
         self.base_url = base_url
@@ -371,11 +423,13 @@ class _OpenAICompatibleStream:
         started = time.perf_counter()
         answer_parts: list[str] = []
         reasoning_parts: list[str] = []
+        usage: object = None
         payload = _chat_payload(
             model=self.model,
             messages=self.messages,
             stream=True,
             reasoning=self.reasoning,
+            include_usage=self.include_usage,
         )
         headers = {
             "Content-Type": "application/json",
@@ -414,6 +468,8 @@ class _OpenAICompatibleStream:
                         event_model = event.get("model")
                         if isinstance(event_model, str) and event_model.strip():
                             self.upstream_model = event_model.strip()
+                        # Sent once near the end, with or without choices in the same chunk.
+                        usage = event.get("usage") or usage
                         choices = event.get("choices") or []
                         if not choices:
                             yield (IDLE, "")
@@ -439,7 +495,7 @@ class _OpenAICompatibleStream:
                     started, self.messages, "".join(answer_parts), self.model,
                     self.upstream_model or self.model, self.base_url, streaming=True,
                     status="ok", upstream_http_status=response.status_code if response else None,
-                    finish_reason=self.finish_reason,
+                    finish_reason=self.finish_reason, usage=usage, reasoning=self.reasoning_text,
                 )
         except GeneratorExit:
             context_manager = bind_context(self.analytics_context) if self.analytics_context else nullcontext()
@@ -448,7 +504,7 @@ class _OpenAICompatibleStream:
                     started, self.messages, "".join(answer_parts), self.model, self.upstream_model,
                     self.base_url, streaming=True, status="cancelled",
                     upstream_http_status=response.status_code if response else None,
-                    event_error_code="client_cancelled",
+                    event_error_code="client_cancelled", usage=usage, reasoning=self.reasoning_text,
                 )
             raise
         except Exception as exc:
@@ -458,7 +514,7 @@ class _OpenAICompatibleStream:
                 _emit_upstream(
                     started, self.messages, "".join(answer_parts), self.model, self.upstream_model,
                     self.base_url, streaming=True, status="error", upstream_http_status=status,
-                    event_error_code=error_code(exc, status),
+                    event_error_code=error_code(exc, status), usage=usage, reasoning=self.reasoning_text,
                 )
             if isinstance(exc, httpx.HTTPStatusError) and response is not None:
                 message = _extract_error_message(response)
@@ -479,6 +535,8 @@ def _emit_upstream(
     upstream_http_status: int | None,
     event_error_code: str | None = None,
     finish_reason: str | None = None,
+    usage: object = None,
+    reasoning: str = "",
 ) -> None:
     context = current_context()
     input_text = "\n".join(str(message.get("content") or "") for message in messages)
@@ -497,7 +555,10 @@ def _emit_upstream(
         input_chars=len(input_text),
         input_tokens_estimated=estimated_tokens(input_text),
         output_chars=len(answer),
-        output_tokens_estimated=estimated_tokens(answer),
+        # With the reasoning the provider let us see, as in its own output count.
+        output_tokens_estimated=estimated_tokens(answer) + estimated_tokens(reasoning),
+        reasoning_tokens_estimated=estimated_tokens(reasoning),
+        **_usage_fields(usage),
         finish_reason=finish_reason,
         error_code=event_error_code,
     )
@@ -556,6 +617,7 @@ def _chat_payload(
     messages: list[dict[str, str]],
     stream: bool = False,
     reasoning: dict[str, object] | None = None,
+    include_usage: bool = False,
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "model": model,
@@ -563,6 +625,8 @@ def _chat_payload(
     }
     if stream:
         payload["stream"] = True
+        if include_usage:
+            payload["stream_options"] = {"include_usage": True}
     if _supports_custom_temperature(model):
         payload["temperature"] = 0.2
     # Only ever what the model's declared metadata produced; strict servers 400

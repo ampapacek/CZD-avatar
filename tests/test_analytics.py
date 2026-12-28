@@ -264,6 +264,116 @@ class AnalyticsEndpointTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class ProviderUsageTests(unittest.TestCase):
+    """The token counts and cost a provider reports, in the ``upstream_call`` event."""
+
+    MESSAGES = [{"role": "user", "content": "q"}]
+    USAGE = {
+        "prompt_tokens": 84,
+        "completion_tokens": 54,
+        "total_tokens": 138,
+        "cost": 3.372e-05,
+        "prompt_tokens_details": {"cached_tokens": 10},
+        "completion_tokens_details": {"reasoning_tokens": 44},
+    }
+    RECORDED = {
+        "input_tokens": 84,
+        "cached_input_tokens": 10,
+        "output_tokens": 54,
+        "reasoning_tokens": 44,
+        "cost": 3.372e-05,
+    }
+    NOTHING = dict.fromkeys(RECORDED)
+
+    def setUp(self):
+        self.client = OpenAICompatibleLLM("key", "m", "https://provider.example/v1")
+        patcher = patch("app.llm.client.emit")
+        self.emit = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def recorded(self):
+        """The status and usage fields of the one event since the last call."""
+
+        self.emit.assert_called_once()
+        fields = self.emit.call_args.kwargs
+        self.emit.reset_mock()
+        return fields["status"], {name: fields[name] for name in self.RECORDED}
+
+    def generate(self, content="a", headers=None, reasoning="", **body):
+        response = httpx.Response(
+            200,
+            request=httpx.Request("POST", "https://provider.example/v1/chat/completions"),
+            headers=headers,
+            json={"choices": [{"message": {"content": content, "reasoning": reasoning}}], **body},
+        )
+        with patch("app.llm.client.httpx.post", return_value=response):
+            return self.client.generate(self.MESSAGES)
+
+    def stream(self, *chunks, tail="data: [DONE]\n\n"):
+        text = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + tail
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, request=request, text=text))
+        real_client = httpx.Client(transport=transport)
+        with patch("app.llm.client.httpx.Client", return_value=real_client):
+            yield from self.client.stream_generate(self.MESSAGES)
+
+    def test_blocking_call(self):
+        self.generate(usage=self.USAGE)
+        self.assertEqual(self.recorded(), ("ok", self.RECORDED))
+
+    def test_the_cost_may_come_in_a_header(self):
+        usage = {"prompt_tokens": 5}
+        for value, body_cost, expected in (("9e-05", None, 9e-05), ("9e-05", 0.5, 0.5), ("free", None, None)):
+            with self.subTest(value=value, body_cost=body_cost):
+                self.generate(headers={"x-litellm-response-cost": value}, usage={**usage, "cost": body_cost})
+                self.assertEqual(self.recorded(), ("ok", {**self.NOTHING, "input_tokens": 5, "cost": expected}))
+
+    def test_the_output_estimate_includes_the_visible_reasoning(self):
+        self.generate(content="a" * 28, reasoning="b" * 56)
+        blocking = self.emit.call_args.kwargs
+        list(self.stream(
+            {"choices": [{"delta": {"reasoning_content": "b" * 56}}]}, {"choices": [{"delta": {"content": "a" * 28}}]}
+        ))
+        for fields in (blocking, self.emit.call_args.kwargs):
+            self.assertEqual((fields["output_tokens_estimated"], fields["reasoning_tokens_estimated"]), (30, 20))
+            self.assertEqual(fields["output_chars"], 28)
+
+    def test_a_paid_answer_without_text_keeps_its_usage(self):
+        with self.assertRaises(AttributeError):
+            self.generate(content=None, usage=self.USAGE)
+        self.assertEqual(self.recorded(), ("error", self.RECORDED))
+
+    def test_streamed_call(self):
+        token = {"choices": [{"delta": {"content": "a"}}], "usage": None}
+        # OpenRouter repeats the last choice in the usage chunk; the OpenAI format has none there.
+        for choices in ([{"delta": {"content": ""}, "finish_reason": "stop"}], []):
+            with self.subTest(choices=choices):
+                chunks = list(self.stream(token, {"choices": choices, "usage": self.USAGE}, token))
+                self.assertEqual([text for kind, text in chunks if kind == "answer"], ["a", "a"])
+                self.assertEqual(self.recorded(), ("ok", self.RECORDED))
+
+    def test_a_stream_cancelled_before_the_usage_chunk_has_none(self):
+        stream = self.stream({"choices": [{"delta": {"content": "a"}}]}, {"choices": [], "usage": self.USAGE})
+        next(stream)
+        stream.close()
+        self.assertEqual(self.recorded(), ("cancelled", self.NOTHING))
+
+    def test_a_stream_cancelled_after_the_usage_chunk_keeps_it(self):
+        stream = self.stream({"choices": [], "usage": self.USAGE}, {"choices": [{"delta": {"content": "a"}}]})
+        next(stream)
+        stream.close()
+        self.assertEqual(self.recorded(), ("cancelled", self.RECORDED))
+
+    def test_missing_or_malformed_values_are_not_recorded(self):
+        for usage in (None, "none", [], {}, {"prompt_tokens": "84", "completion_tokens": True, "cost": -1}):
+            with self.subTest(usage=usage):
+                self.generate(usage=usage)
+                self.assertEqual(self.recorded(), ("ok", self.NOTHING))
+        self.generate(usage={"prompt_tokens": 5, "completion_tokens": 0, "cost": 0})
+        self.assertEqual(
+            self.recorded(), ("ok", {**self.NOTHING, "input_tokens": 5, "output_tokens": 0, "cost": 0})
+        )
+
+
 class UsageReportTests(unittest.TestCase):
     def test_report_counts_percentiles_and_skips_bad_rows(self):
         with tempfile.TemporaryDirectory() as tmp:

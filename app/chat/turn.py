@@ -38,7 +38,7 @@ from app.chat import answer_cache
 from app.chat.analytics_fields import key_source as turn_key_source
 from app.chat.answer_cache import AnswerCache, replay_pieces
 from app.chat.answer_cleanup import strip_model_source_list
-from app.chat.conversation import conversation_compaction_needed, resolve_conversation_context
+from app.chat.conversation import conversation_compaction_needed, is_follow_up, resolve_conversation_context
 from app.chat.errors import public_error
 from app.chat.query_transforms import clean_transformed_query
 from app.chat.request import output_budget_length, resolve_chat_placeholders, resolve_retrieval, retrieval_enabled
@@ -422,7 +422,7 @@ def run_turn(
     placeholder_defs, selections = resolve_chat_placeholders(request, settings.placeholders_path)
     length = output_budget_length(placeholder_defs, selections)
     use_sources = retrieval_enabled(request)
-    initial_fields = {**fields, "cache_hit": False}
+    initial_fields = {**fields, "cache_hit": False, "is_follow_up": is_follow_up(request)}
     # Resolved before the stream starts, for the cache key; a refused retriever
     # or a bad option is reported from inside the stream. Without sources the
     # retrieval settings do not matter.
@@ -510,6 +510,10 @@ def run_turn(
             "cache_hit": True,
         }
         answer_text = str(cached.get("answer") or "")
+        # What generating the replayed answer sent to the model.
+        input_tokens = {
+            "estimated_total_input_tokens": (cached.get("token_budget") or {}).get("estimated_total_input_tokens")
+        }
         try:
             # The policy may have changed since the answer was stored.
             enforce_policy()
@@ -548,6 +552,7 @@ def run_turn(
             report(
                 started, turn_fields, "ok", error_code=None,
                 **text_lengths(answer_text, "answer"), answer_tokens_estimated=estimated_tokens(answer_text),
+                **input_tokens,
             )
         except HTTPException as exc:
             logger.info("Chat rejected: %s", exc.detail)
@@ -557,7 +562,7 @@ def run_turn(
                 http_status=exc.status_code, error_code=analytics_error_code(exc, exc.status_code),
             )
         except GeneratorExit:
-            report(started, turn_fields, "cancelled", error_code="client_cancelled")
+            report(started, turn_fields, "cancelled", error_code="client_cancelled", **input_tokens)
             raise
 
     def generate() -> Iterator[TurnEvent]:

@@ -47,9 +47,39 @@ cancels is recorded as cancelled and also logged in the server log.
 
 An answer served from the [answer cache](architecture.md#answer-cache)
 is still a `turn` event, with `cache_hit: true` (other chat turns have
-`false`). It makes no `upstream_call`. The report counts
+`false`). It makes no `upstream_call`. Its `estimated_total_input_tokens` is
+the estimate from when the answer was generated. The report counts
 hits in its `cache_hit` section, leaves them out of the timings (they are a
 fixed-pace replay) and filters them with `--cache-hit yes|no`.
+
+Every chat turn, also a cached, failed or cancelled one, has `is_follow_up`:
+true when the question was sent with earlier conversation turns or a summary of
+them. Retrieval-only requests (`operation: "retrieve_only"`) do not have it.
+
+### Tokens and cost
+
+An `upstream_call` event has two kinds of token counts:
+
+- `input_tokens_estimated`, `output_tokens_estimated` and
+  `reasoning_tokens_estimated` are always there, estimated as one token per 2.8
+  characters. Reasoning is part of the output, but can be estimated only from a
+  trace the provider sends; some models reason without sending one.
+- `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`
+  are the provider's own counts, from the `usage` object of its response.
+  `cached_input_tokens` (served from the provider's prompt cache) is part of the
+  input, `reasoning_tokens` part of the output. Some providers count reasoning
+  in the output without giving `reasoning_tokens`.
+
+`cost` is the price the provider reports for the call, in `usage` or in LiteLLM's
+`x-litellm-response-cost` header. It need not be what you are billed. The event does
+not record a currency; OpenRouter reports US dollars. Sum it over `upstream_call`
+events, not turns, so that query rewrites and conversation summaries count too.
+
+A value the provider did not send is `null`, while a cost of `0` means it reported
+a free call. OpenRouter sends `usage` with every answer; many others send it in a
+stream only when asked, which the provider option
+[`stream_usage`](configuration.md) turns on. A stream sends it last, so a
+cancelled one usually has none.
 
 ## Logs
 

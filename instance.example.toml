@@ -47,6 +47,9 @@ all_models_public = true                   # every model without the admin unloc
 discover_models = true                     # read the list from <base_url>/models
 # models_url = ""                          # a different list endpoint
 # streaming = true
+# For a gateway that sends token counts of a streamed answer only on request
+# (LiteLLM, Open WebUI, OpenAI): ask for them, for the usage analytics.
+# stream_usage = true
 # Glob patterns (case-insensitive) of model ids that are never offered, e.g.
 # embedding or helper models a gateway lists next to the chat models.
 exclude_models = ["rag-*", "*-embedding-*"]

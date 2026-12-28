@@ -152,9 +152,13 @@ def text_lengths(text: str, prefix: str) -> dict[str, int]:
     }
 
 
+# Measured on Czech prompts and answers: most models are at 2.6 to 3.0.
+CHARS_PER_TOKEN = 2.8
+
+
 def estimated_tokens(text: str) -> int:
     clean = text.strip()
-    return 0 if not clean else max(1, math.ceil(len(clean) / 3.2))
+    return 0 if not clean else max(1, math.ceil(len(clean) / CHARS_PER_TOKEN))
 
 
 def question_metadata(question: str, questions: list[str] | None) -> dict[str, Any]:

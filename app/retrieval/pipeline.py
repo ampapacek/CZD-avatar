@@ -13,6 +13,7 @@ from app.llm.providers import (
     provider_api_key,
     provider_concurrency_limits,
     provider_preset,
+    provider_stream_usage_urls,
     resolve_llm_provider,
 )
 from app.retrieval.base import RetrievalParams, Snippet
@@ -71,6 +72,7 @@ class RAGPipeline:
                 base_url=str(provider_config.get("base_url") or ""),
                 timeout=self.settings.llm_timeout_seconds,
                 concurrency_limits=provider_concurrency_limits(),
+                stream_usage_urls=provider_stream_usage_urls(),
             )
         return self._llm
 
